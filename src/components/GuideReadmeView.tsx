@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { BookOpen, Download, RotateCcw, Save } from 'lucide-react';
+import { BookOpen, Download, KeyRound, RotateCcw, Save } from 'lucide-react';
 import type { PaymentChannelConfig } from '../hooks/useMicrocreditStore';
 
 interface GuideReadmeViewProps {
   isAdmin: boolean;
+  adminPin: string;
+  onUpdateAdminPin: (nextPin: string) => void;
   paymentConfig: PaymentChannelConfig;
   onUpdatePaymentConfig: (next: PaymentChannelConfig) => void;
   onExportBackup: () => void;
@@ -12,6 +14,8 @@ interface GuideReadmeViewProps {
 
 export function GuideReadmeView({
   isAdmin,
+  adminPin,
+  onUpdateAdminPin,
   paymentConfig,
   onUpdatePaymentConfig,
   onExportBackup,
@@ -19,12 +23,22 @@ export function GuideReadmeView({
 }: GuideReadmeViewProps) {
   const [form, setForm] = useState(paymentConfig);
   const [savedMsg, setSavedMsg] = useState(false);
+  const [pinInput, setPinInput] = useState(adminPin);
+  const [pinSavedMsg, setPinSavedMsg] = useState(false);
 
   const handleSavePayment = (e: React.FormEvent) => {
     e.preventDefault();
     onUpdatePaymentConfig(form);
     setSavedMsg(true);
     setTimeout(() => setSavedMsg(false), 2000);
+  };
+
+  const handleSavePin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pinInput.trim().length < 4) return;
+    onUpdateAdminPin(pinInput.trim());
+    setPinSavedMsg(true);
+    setTimeout(() => setPinSavedMsg(false), 2000);
   };
 
   return (
@@ -45,13 +59,13 @@ export function GuideReadmeView({
         <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2">
             <h2 className="text-sm font-bold text-slate-900">
-              ১. গ্রাহক কিস্তি ট্র্যাকিং নিয়ম
+              ১. গ্রাহক ওয়েবসাইট বনাম অ্যাডমিন প্যানেল
             </h2>
             <p className="text-xs text-slate-600 leading-relaxed">
-              সদস্যরা ফোন নম্বর ছাড়াই নিজেদের <strong>SMP আইডি</strong>, <strong>নাম</strong>,{' '}
-              <strong>পিতার নাম</strong> বা <strong>ঠিকানা</strong> লিখে সার্চ করতে পারবেন। একই নামের
-              একাধিক ব্যক্তি থাকলে সবার তালিকা একসাথে প্রদর্শিত হয় — পিতার নাম বা ঠিকানা দেখে নিজের
-              পাসবুক বেছে নেওয়া যাবে।
+              ওয়েবসাইটে প্রবেশ করলে শুরুতে সবার জন্য উন্মুক্ত <strong>গ্রাহক পোর্টাল (ফ্রন্ট পেজ)</strong>{' '}
+              খুলবে। সেখানে গ্রাহকেরা কিস্তি ট্র্যাকিং, বাংলা QR পেমেন্ট ও নিয়মাবলি দেখতে পারবেন।
+              উপরের <strong>অ্যাডমিন লগইন</strong> বাটন দিয়ে পিন কোড দিয়ে ড্যাশবোর্ড ও হিসাব ব্যবস্থাপনায়
+              প্রবেশ করা যাবে।
             </p>
           </div>
 
@@ -92,7 +106,7 @@ export function GuideReadmeView({
         </div>
       </div>
 
-      {/* Admin Payment Numbers & Backup Settings */}
+      {/* Admin Payment Numbers, PIN & Backup Settings */}
       {isAdmin && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <form
@@ -161,34 +175,65 @@ export function GuideReadmeView({
             </div>
           </form>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-5 flex flex-col justify-between space-y-4">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
-                ডেটা ব্যাকআপ ও রিসেট ব্যবস্থাপনা
-              </h2>
-              <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                আপনার করা নতুন কিস্তি জমা, নতুন ঋণ বা আয়-ব্যয় এই ব্রাউজারে সংরক্ষিত থাকে। চাইলে
-                যেকোনো সময় সম্পূর্ণ JSON ব্যাকআপ ডাউনলোড করতে পারেন অথবা মূল পিডিএফের যাচাইকৃত
-                তথ্যে ফিরে যেতে পারেন।
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                onClick={onExportBackup}
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-800 hover:bg-slate-50"
-              >
-                <Download className="h-4 w-4 text-teal-700" />
-                ব্যাকআপ ডাউনলোড (JSON)
-              </button>
-              <button
-                type="button"
-                onClick={onResetToSeed}
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 text-xs font-semibold text-rose-800 hover:bg-rose-100"
-              >
-                <RotateCcw className="h-4 w-4" />
-                মূল পিডিএফ ডেটায় রিসেট
-              </button>
+          <div className="space-y-4">
+            <form
+              onSubmit={handleSavePin}
+              className="rounded-xl border border-slate-200 bg-white p-5 space-y-3"
+            >
+              <div className="flex items-center gap-2">
+                <KeyRound className="h-4 w-4 text-teal-700" />
+                <h2 className="text-base font-bold text-slate-900">অ্যাডমিন পিন কোড পরিবর্তন</h2>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <input
+                  type="text"
+                  minLength={4}
+                  required
+                  value={pinInput}
+                  onChange={(e) => setPinInput(e.target.value)}
+                  className="min-h-[40px] w-40 rounded-lg border border-slate-200 px-3 font-mono text-sm"
+                  placeholder="কমপক্ষে ৪ সংখ্যা"
+                />
+                <button
+                  type="submit"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800"
+                >
+                  পিন আপডেট করুন
+                </button>
+                {pinSavedMsg && (
+                  <span className="text-xs font-medium text-emerald-700">পিন পরিবর্তন হয়েছে।</span>
+                )}
+              </div>
+            </form>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  ডেটা ব্যাকআপ ও রিসেট ব্যবস্থাপনা
+                </h2>
+                <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                  চাইলে সম্পূর্ণ JSON ব্যাকআপ ডাউনলোড করতে পারেন অথবা মূল পিডিএফের যাচাইকৃত তথ্যে
+                  ফিরে যেতে পারেন।
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={onExportBackup}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                >
+                  <Download className="h-4 w-4 text-teal-700" />
+                  ব্যাকআপ ডাউনলোড (JSON)
+                </button>
+                <button
+                  type="button"
+                  onClick={onResetToSeed}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 text-xs font-semibold text-rose-800 hover:bg-rose-100"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  মূল পিডিএফ ডেটায় রিসেট
+                </button>
+              </div>
             </div>
           </div>
         </div>
