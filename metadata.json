@@ -1,0 +1,6 @@
+{
+  "name": "সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প",
+  "description": "সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প (Sunrise Microcredit Program) — ঋণ, কিস্তি, সঞ্চয়, উদ্যোক্তা মুনাফা হিসাব ও গ্রাহক ট্র্যাকিং অ্যাপ্লিকেশন।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
