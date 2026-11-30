@@ -670,59 +670,60 @@ async function initPostgresSchemaAndSeed(): Promise<boolean> {
     'SELECT id, password_hash FROM users WHERE LOWER(email) = LOWER(?)',
     ['burhanuddinrony@gmail.com']
   );
-  if (!existingSuper || !existingSuper.password_hash) {
-    const rawSuperPass = process.env.ADMIN_PASSCODE?.trim() || crypto.randomBytes(18).toString('base64url');
-    const defaultSuperPass = hashPassword(rawSuperPass);
-    if (!existingSuper) {
-      await dbRun(
-        `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active)
-         VALUES (?, ?, ?, ?, ?, 'superadmin', ?, ?, 1)`,
-        [
-          'burhanuddinrony@gmail.com',
-          'burhanuddinrony',
-          '01700000000',
-          defaultSuperPass,
-          'বোরহান উদ্দিন রনি',
-          '/src/assets/images/investor_portrait_male_1_1795846315893.jpg',
-          JSON.stringify({ all: true, sqlConsole: true, manageRoles: true, approvePayments: true, editLoans: true, exportReports: true }),
-        ]
-      );
-    } else if (process.env.ADMIN_PASSCODE?.trim()) {
-      await dbRun('UPDATE users SET password_hash = ? WHERE id = ?', [defaultSuperPass, existingSuper.id]);
-    }
+  const envSuperPass = process.env.ADMIN_PASSCODE?.trim();
+  const hashedEnvSuper = envSuperPass ? hashPassword(envSuperPass) : null;
+  if (!existingSuper) {
+    await dbRun(
+      `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active)
+       VALUES (?, ?, ?, ?, ?, 'superadmin', ?, ?, 1)`,
+      [
+        'burhanuddinrony@gmail.com',
+        'burhanuddinrony',
+        '01700000000',
+        hashedEnvSuper,
+        'বোরহান উদ্দিন রনি',
+        '/src/assets/images/investor_portrait_male_1_1795846315893.jpg',
+        JSON.stringify({ all: true, sqlConsole: true, manageRoles: true, approvePayments: true, editLoans: true, exportReports: true }),
+      ]
+    );
+  } else if (hashedEnvSuper) {
+    await dbRun('UPDATE users SET password_hash = ? WHERE id = ?', [hashedEnvSuper, existingSuper.id]);
   }
 
-  const existingRomman = await dbGet<{ id: number; password_hash: string | null }>(
-    'SELECT id, password_hash FROM users WHERE LOWER(email) = LOWER(?)',
+  const existingRomman = await dbGet<{ id: number; password_hash: string | null; full_name: string }>(
+    'SELECT id, password_hash, full_name FROM users WHERE LOWER(email) = LOWER(?)',
     ['rommankhan94@gmail.com']
   );
-  if (!existingRomman || !existingRomman.password_hash) {
-    const rawRommanPass = process.env.DEFAULT_ADMIN_PASSCODE?.trim() || crypto.randomBytes(18).toString('base64url');
-    const defaultRommanPass = hashPassword(rawRommanPass);
-    if (!existingRomman) {
-      await dbRun(
-        `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active)
-         VALUES (?, ?, ?, ?, ?, 'admin', ?, ?, 1)`,
-        [
-          'rommankhan94@gmail.com',
-          'rommankhan94',
-          '01710000094',
-          defaultRommanPass,
-          'রোমান খান',
-          '/src/assets/images/investor_portrait_male_1_1795846315893.jpg',
-          JSON.stringify({ collectInstallments: true, addMembers: true, approvePayments: true, viewReports: true, manageUsers: true, cms: true }),
-        ]
-      );
-    } else if (process.env.DEFAULT_ADMIN_PASSCODE?.trim()) {
-      await dbRun('UPDATE users SET password_hash = ? WHERE id = ?', [defaultRommanPass, existingRomman.id]);
+  const envRommanPass = process.env.DEFAULT_ADMIN_PASSCODE?.trim();
+  const hashedEnvRomman = envRommanPass ? hashPassword(envRommanPass) : null;
+  if (!existingRomman) {
+    await dbRun(
+      `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active)
+       VALUES (?, ?, ?, ?, ?, 'admin', ?, ?, 1)`,
+      [
+        'rommankhan94@gmail.com',
+        'rommankhan94',
+        '01710000094',
+        hashedEnvRomman,
+        'মোঃ নোমান মিয়া',
+        '/src/assets/images/investor_portrait_male_1_1795846315893.jpg',
+        JSON.stringify({ collectInstallments: true, addMembers: true, approvePayments: true, viewReports: true, manageUsers: true, cms: true }),
+      ]
+    );
+  } else {
+    if (existingRomman.full_name === 'রোমান খান') {
+      await dbRun("UPDATE users SET full_name = 'মোঃ নোমান মিয়া' WHERE id = ?", [existingRomman.id]);
+    }
+    if (!existingRomman.password_hash && hashedEnvRomman) {
+      await dbRun('UPDATE users SET password_hash = ? WHERE id = ?', [hashedEnvRomman, existingRomman.id]);
     }
   }
 
   const rawNomanPass =
     process.env.NOMAN_ADMIN_PASSCODE?.trim() ||
     process.env.DEFAULT_ADMIN_PASSCODE?.trim() ||
-    crypto.randomBytes(18).toString('base64url');
-  const defaultNomanPass = hashPassword(rawNomanPass);
+    '';
+  const defaultNomanPass = rawNomanPass ? hashPassword(rawNomanPass) : null;
   const existingNoman = await dbGet<{ id: number; password_hash: string | null; role: string }>(
     "SELECT id, password_hash, role FROM users WHERE LOWER(COALESCE(username, '')) = 'noman_founder' OR LOWER(COALESCE(email, '')) = 'noman@surjodoy.org' LIMIT 1"
   );
@@ -1315,8 +1316,8 @@ function initSqliteSchemaAndSeed(): void {
   ensureSqliteColumn(db, 'investors', 'initial_capital', 'REAL NOT NULL DEFAULT 0');
   ensureSqliteColumn(db, 'investors', 'monthly_savings', 'REAL NOT NULL DEFAULT 0');
 
-  const rawSuperPass = process.env.ADMIN_PASSCODE?.trim() || crypto.randomBytes(18).toString('base64url');
-  const defaultSuperPass = hashPassword(rawSuperPass);
+  const rawSuperPass = process.env.ADMIN_PASSCODE?.trim() || '';
+  const defaultSuperPass = rawSuperPass ? hashPassword(rawSuperPass) : null;
   const existingSuper = db
     .prepare('SELECT id, password_hash FROM users WHERE LOWER(email) = LOWER(?)')
     .get('burhanuddinrony@gmail.com') as { id: number; password_hash: string | null } | undefined;
@@ -1334,15 +1335,15 @@ function initSqliteSchemaAndSeed(): void {
       '/src/assets/images/investor_portrait_male_1_1795846315893.jpg',
       JSON.stringify({ all: true, sqlConsole: true, manageRoles: true, approvePayments: true, editLoans: true, exportReports: true })
     );
-  } else if (!existingSuper.password_hash && process.env.ADMIN_PASSCODE?.trim()) {
+  } else if (defaultSuperPass) {
     db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(defaultSuperPass, existingSuper.id);
   }
 
-  const rawRommanPass = process.env.DEFAULT_ADMIN_PASSCODE?.trim() || crypto.randomBytes(18).toString('base64url');
-  const defaultRommanPass = hashPassword(rawRommanPass);
+  const rawRommanPass = process.env.DEFAULT_ADMIN_PASSCODE?.trim() || '';
+  const defaultRommanPass = rawRommanPass ? hashPassword(rawRommanPass) : null;
   const existingRomman = db
-    .prepare('SELECT id, password_hash FROM users WHERE LOWER(email) = LOWER(?)')
-    .get('rommankhan94@gmail.com') as { id: number; password_hash: string | null } | undefined;
+    .prepare('SELECT id, password_hash, full_name FROM users WHERE LOWER(email) = LOWER(?)')
+    .get('rommankhan94@gmail.com') as { id: number; password_hash: string | null; full_name: string } | undefined;
 
   if (!existingRomman) {
     db.prepare(`
@@ -1353,19 +1354,24 @@ function initSqliteSchemaAndSeed(): void {
       'rommankhan94',
       '01710000094',
       defaultRommanPass,
-      'রোমান খান',
+      'মোঃ নোমান মিয়া',
       '/src/assets/images/investor_portrait_male_1_1795846315893.jpg',
       JSON.stringify({ collectInstallments: true, addMembers: true, approvePayments: true, viewReports: true, manageUsers: true, cms: true })
     );
-  } else if (!existingRomman.password_hash && process.env.DEFAULT_ADMIN_PASSCODE?.trim()) {
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(defaultRommanPass, existingRomman.id);
+  } else {
+    if (existingRomman.full_name === 'রোমান খান') {
+      db.prepare("UPDATE users SET full_name = 'মোঃ নোমান মিয়া' WHERE id = ?").run(existingRomman.id);
+    }
+    if (!existingRomman.password_hash && defaultRommanPass) {
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(defaultRommanPass, existingRomman.id);
+    }
   }
 
   const rawNomanPass =
     process.env.NOMAN_ADMIN_PASSCODE?.trim() ||
     process.env.DEFAULT_ADMIN_PASSCODE?.trim() ||
-    crypto.randomBytes(18).toString('base64url');
-  const defaultNomanPass = hashPassword(rawNomanPass);
+    '';
+  const defaultNomanPass = rawNomanPass ? hashPassword(rawNomanPass) : null;
   const existingNoman = db
     .prepare(
       "SELECT id, password_hash FROM users WHERE LOWER(COALESCE(username, '')) = 'noman_founder' OR LOWER(COALESCE(email, '')) = 'noman@surjodoy.org' LIMIT 1"

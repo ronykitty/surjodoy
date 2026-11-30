@@ -196,10 +196,18 @@ export function PrintModal({
                   <span>{toBanglaDigits(data.member.phone)}</span>
                 </div>
                 {data.loan && (
-                  <div className="flex justify-between">
-                    <span>ঋণ কোড:</span>
-                    <span>{data.loan.loan_code}</span>
-                  </div>
+                  <>
+                    <div className="flex justify-between">
+                      <span>ঋণ কোড:</span>
+                      <span>{data.loan.loan_code}</span>
+                    </div>
+                    {data.loan.start_date && (
+                      <div className="flex justify-between">
+                        <span>লোন গ্রহণের তারিখ:</span>
+                        <span className="font-sans font-semibold">{formatBanglaDate(data.loan.start_date)}</span>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -248,6 +256,14 @@ export function PrintModal({
                       {toBanglaDigits(data.loan.paid_installments)} / {toBanglaDigits(data.loan.total_installments)}
                     </span>
                   </div>
+                  {!isLoanFullyPaid && data.loan.next_due_date && (
+                    <div className="flex justify-between pt-0.5">
+                      <span>পরবর্তী কিস্তি:</span>
+                      <span className="font-sans font-semibold text-red-600">
+                        {formatBanglaDate(data.loan.next_due_date)}
+                      </span>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -304,7 +320,7 @@ export function PrintModal({
                   )}
                   <div className="text-right text-xs text-slate-600 space-y-0.5">
                     <div className="text-sm font-bold text-slate-900">গ্রাহক হিসাব ও কিস্তি স্টেটমেন্ট</div>
-                    <div>প্রিন্টের তারিখ: {formatBanglaDate(new Date().toISOString())}</div>
+                    <div className="font-sans">প্রিন্টের তারিখ: {formatBanglaDate(new Date().toISOString())}</div>
                     <div className="font-mono font-semibold">সদস্য নং: {data.member.member_no}</div>
                   </div>
                 </div>
@@ -337,11 +353,17 @@ export function PrintModal({
 
               {/* Loan Summary */}
               {data.loan && (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 border border-slate-200 rounded-lg p-4 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 border border-slate-200 rounded-lg p-4 text-xs">
                   <div>
                     <div className="text-slate-500">ঋণ কোড ও আসল</div>
                     <div className="font-semibold text-slate-900 mt-0.5 tabular-nums">
                       {data.loan.loan_code} · {formatBDT(data.loan.principal_amount)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">লোন গ্রহণের তারিখ</div>
+                    <div className="font-sans font-semibold text-slate-900 mt-0.5">
+                      {data.loan.start_date ? formatBanglaDate(data.loan.start_date) : '—'}
                     </div>
                   </div>
                   <div>
@@ -360,8 +382,16 @@ export function PrintModal({
                   </div>
                   <div>
                     <div className="text-slate-500">অবশিষ্ট বকেয়া</div>
-                    <div className="font-semibold text-orange-700 mt-0.5 font-mono tabular-nums">
+                    <div className="font-semibold text-red-600 mt-0.5 font-mono tabular-nums">
                       {formatBDT(remaining)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">পরবর্তী কিস্তির তারিখ</div>
+                    <div className="font-sans font-semibold text-red-600 mt-0.5">
+                      {!isLoanFullyPaid && data.loan.next_due_date
+                        ? formatBanglaDate(data.loan.next_due_date)
+                        : 'পরিশোধিত'}
                     </div>
                   </div>
                 </div>
@@ -389,7 +419,7 @@ export function PrintModal({
                     ).map((ins, i) => (
                       <tr key={i} className="border-b border-slate-200">
                         <td className="border border-slate-200 px-3 py-2 font-mono">{ins.receipt_no}</td>
-                        <td className="border border-slate-200 px-3 py-2">{formatBanglaDate(ins.paid_at)}</td>
+                        <td className="border border-slate-200 px-3 py-2 font-sans">{formatBanglaDate(ins.paid_at)}</td>
                         <td className="border border-slate-200 px-3 py-2">{toBanglaDigits(ins.installment_no)} তম</td>
                         <td className="border border-slate-200 px-3 py-2 uppercase">{ins.payment_method}</td>
                         <td className="border border-slate-200 px-3 py-2 text-right font-mono tabular-nums font-semibold">
@@ -440,7 +470,7 @@ export function PrintModal({
                   )}
                   <div className="text-right text-xs text-slate-600">
                     <div className="font-bold text-slate-900">সদস্য নং: {data.member.member_no}</div>
-                    <div>তারিখ: {formatBanglaDate(new Date().toISOString())}</div>
+                    <div className="font-sans">তারিখ: {formatBanglaDate(new Date().toISOString())}</div>
                   </div>
                 </div>
               </div>
@@ -473,7 +503,7 @@ export function PrintModal({
                   </div>
                   <div>
                     <div className="text-slate-500">ঠিকানা ও যোগদান</div>
-                    <div className="font-medium text-slate-800">
+                    <div className="font-sans font-medium text-slate-800">
                       {data.member.address || '—'}
                       {data.member.joined_at ? ` · ${formatBanglaDate(data.member.joined_at)}` : ''}
                     </div>
@@ -516,7 +546,7 @@ export function PrintModal({
                   <thead className="bg-slate-100">
                     <tr>
                       <th className="border border-slate-200 px-3 py-2 text-left">ঋণ কোড</th>
-                      <th className="border border-slate-200 px-3 py-2 text-left">তারিখ</th>
+                      <th className="border border-slate-200 px-3 py-2 text-left">লোন গ্রহণের তারিখ</th>
                       <th className="border border-slate-200 px-3 py-2 text-right">আসল</th>
                       <th className="border border-slate-200 px-3 py-2 text-right">মোট প্রদেয়</th>
                       <th className="border border-slate-200 px-3 py-2 text-right">আদায়</th>
@@ -531,7 +561,7 @@ export function PrintModal({
                       return (
                         <tr key={l.loan_code}>
                           <td className="border border-slate-200 px-3 py-2 font-mono font-bold">{l.loan_code}</td>
-                          <td className="border border-slate-200 px-3 py-2">
+                          <td className="border border-slate-200 px-3 py-2 font-sans">
                             {l.start_date ? formatBanglaDate(l.start_date) : '—'}
                           </td>
                           <td className="border border-slate-200 px-3 py-2 text-right font-mono tabular-nums">
@@ -581,7 +611,7 @@ export function PrintModal({
                         <tr key={ins.id || i}>
                           <td className="border border-slate-200 px-2.5 py-1.5 font-mono">{ins.receipt_no}</td>
                           <td className="border border-slate-200 px-2.5 py-1.5 font-mono">{ins.loan_code || '—'}</td>
-                          <td className="border border-slate-200 px-2.5 py-1.5">{formatBanglaDate(ins.paid_at)}</td>
+                          <td className="border border-slate-200 px-2.5 py-1.5 font-sans">{formatBanglaDate(ins.paid_at)}</td>
                           <td className="border border-slate-200 px-2.5 py-1.5">{toBanglaDigits(ins.installment_no)} তম</td>
                           <td className="border border-slate-200 px-2.5 py-1.5 text-right font-mono tabular-nums font-semibold">
                             {formatBDT(ins.amount)}

@@ -1,10 +1,10 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-export const SUPABASE_URL =
-  import.meta.env.VITE_SUPABASE_URL || 'https://emlqdupekpnckvslphws.supabase.co';
+export const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || '';
 
 export const SUPABASE_PUBLISHABLE_KEY =
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  import.meta.env.VITE_ANON_KEY ||
   import.meta.env.VITE_SUPABASE_ANON_KEY ||
   '';
 
@@ -20,14 +20,21 @@ export const supabase: SupabaseClient | null =
 export async function checkSupabaseConnectivity(): Promise<{ connected: boolean; detail: string }> {
   try {
     const res = await fetch('/api/auth/status');
-    const data = (await res.json()) as { dbEngine?: string; supabaseUrl?: string };
+    const data = (await res.json()) as {
+      dbEngine?: string;
+      supabaseUrl?: string;
+      postgresHost?: string;
+    };
     if (data.dbEngine === 'postgres') {
-      return { connected: true, detail: 'Supabase PostgreSQL সরাসরি সংযুক্ত রয়েছে।' };
+      return {
+        connected: true,
+        detail: `নতুন Supabase PostgreSQL সংযুক্ত (${data.postgresHost || 'Direct Pooler'})।`,
+      };
     }
-    if (!SUPABASE_PUBLISHABLE_KEY) {
+    if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
       return {
         connected: false,
-        detail: 'প্রিভিউ মোডে SQLite চলছে; Supabase-এর জন্য DATABASE_URL ও VITE_SUPABASE_PUBLISHABLE_KEY সেট করুন।',
+        detail: 'বর্তমানে SQLite চলছে; নতুন Supabase প্রজেক্টের জন্য DATABASE_URL ও VITE_SUPABASE_URL সেট করুন।',
       };
     }
     const restRes = await fetch(`${SUPABASE_URL}/rest/v1/`, {

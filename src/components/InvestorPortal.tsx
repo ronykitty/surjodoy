@@ -166,7 +166,8 @@ export function InvestorPortal({ authToken, authUser, onLogout, onBackHome }: In
                 </div>
                 <div>
                   <div className="text-xs text-slate-500 font-mono">
-                    {investor.investor_code} · @{investor.username} · যোগদান: {formatBanglaDate(investor.joined_at)}
+                    {investor.investor_code} · @{investor.username} ·{' '}
+                    <span className="font-sans">যোগদান: {formatBanglaDate(investor.joined_at)}</span>
                   </div>
                   <h1 className="text-xl font-bold text-slate-900 mt-0.5">{investor.full_name}</h1>
                   <div className="text-xs text-slate-600 mt-0.5 flex flex-wrap gap-x-3">

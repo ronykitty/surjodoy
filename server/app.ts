@@ -347,24 +347,129 @@ export function createApiApp(): express.Express {
     });
   });
 
-  // Auth Status (Direct login only — zero setup/superadmin disclosure)
+  // Auth Status (Supports one-time first-run admin setup when env passcodes are unset)
   app.get(
     '/api/auth/status',
     wrap(async (_req, res) => {
+      const hasEnvPasscode = Boolean(
+        process.env.ADMIN_PASSCODE?.trim() ||
+          process.env.NOMAN_ADMIN_PASSCODE?.trim() ||
+          process.env.DEFAULT_ADMIN_PASSCODE?.trim()
+      );
+      const claimedRow = await dbGet<{ value_json: string }>(
+        "SELECT value_json FROM site_settings WHERE key = 'admin_passcode_claimed'"
+      );
+      const isClaimed = claimedRow?.value_json === '1';
       res.json({
-        needsInitialAdminSetup: false,
-        hasEnvPasscode: false,
-        supabaseUrl: process.env.VITE_SUPABASE_URL || 'https://emlqdupekpnckvslphws.supabase.co',
+        needsInitialAdminSetup: !hasEnvPasscode && !isClaimed,
+        hasEnvPasscode,
+        supabaseUrl: process.env.VITE_SUPABASE_URL || '',
+        postgresHost: POSTGRES_HOST || null,
         dbEngine: IS_POSTGRES ? 'postgres' : 'sqlite',
         isVercel: IS_VERCEL,
       });
     })
   );
 
-  // Disabled self-setup endpoint (direct login only)
-  app.post('/api/auth/claim-superadmin', (_req, res) => {
-    res.status(403).json({ error: 'সরাসরি ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন।' });
-  });
+  // One-time first-run admin password claim (auto-locks permanently after first claim or when env passcodes are set)
+  app.post(
+    '/api/auth/claim-superadmin',
+    wrap(async (req, res) => {
+      const hasEnvPasscode = Boolean(
+        process.env.ADMIN_PASSCODE?.trim() ||
+          process.env.NOMAN_ADMIN_PASSCODE?.trim() ||
+          process.env.DEFAULT_ADMIN_PASSCODE?.trim()
+      );
+      const claimedRow = await dbGet<{ value_json: string }>(
+        "SELECT value_json FROM site_settings WHERE key = 'admin_passcode_claimed'"
+      );
+      if (hasEnvPasscode || claimedRow?.value_json === '1') {
+        res.status(403).json({ error: 'অ্যাডমিন পাসওয়ার্ড ইতিমধ্যেই নির্ধারিত আছে। সরাসরি লগইন করুন।' });
+        return;
+      }
+
+      const { identifier, password } = req.body as { identifier?: string; password?: string };
+      const cleanId = (identifier || '').trim();
+      if (!cleanId || !password || password.length < 6) {
+        res.status(400).json({ error: 'আপনার অ্যাডমিন ইমেইল বা ইউজারনেম এবং কমপক্ষে ৬ অক্ষরের নতুন পাসওয়ার্ড দিন।' });
+        return;
+      }
+
+      const target = await dbGet<{
+        id: number;
+        email: string | null;
+        username: string | null;
+        phone: string | null;
+        full_name: string;
+        role: string;
+        photo_url: string;
+        permissions_json: string;
+        is_active: number;
+      }>(
+        `SELECT id, email, username, phone, full_name, role, photo_url, permissions_json, is_active
+         FROM users
+         WHERE role IN ('superadmin', 'admin')
+           AND (LOWER(COALESCE(email, '')) = LOWER(?) OR LOWER(COALESCE(username, '')) = LOWER(?))
+         LIMIT 1`,
+        [cleanId, cleanId]
+      );
+
+      if (!target) {
+        res.status(404).json({ error: 'প্রদত্ত ইমেইল বা ইউজারনেমে কোনো অ্যাডমিন অ্যাকাউন্ট পাওয়া যায়নি।' });
+        return;
+      }
+
+      const hashed = hashPassword(password);
+      await dbRun('UPDATE users SET password_hash = ?, is_active = 1 WHERE id = ?', [hashed, target.id]);
+
+      const existingClaim = await dbGet<{ key: string }>(
+        "SELECT key FROM site_settings WHERE key = 'admin_passcode_claimed'"
+      );
+      if (existingClaim) {
+        await dbRun(
+          "UPDATE site_settings SET value_json = '1', updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE key = 'admin_passcode_claimed'",
+          [target.email || target.username || 'setup']
+        );
+      } else {
+        await dbRun(
+          "INSERT INTO site_settings (key, value_json, updated_by) VALUES ('admin_passcode_claimed', '1', ?)",
+          [target.email || target.username || 'setup']
+        );
+      }
+
+      await logAudit({
+        actorEmail: target.email || target.username || 'setup',
+        actorName: target.full_name,
+        actorRole: target.role,
+        action: 'INITIAL_ADMIN_SETUP',
+        entityType: 'user',
+        entityId: String(target.id),
+        details: `${target.full_name} প্রথমবারের মতো অ্যাডমিন পাসওয়ার্ড সেটআপ সম্পন্ন করেছেন।`,
+      });
+
+      const token = signToken({
+        userId: Number(target.id),
+        email: target.email || '',
+        username: target.username || '',
+        role: target.role,
+        fullName: target.full_name,
+      });
+
+      res.json({
+        token,
+        user: {
+          id: Number(target.id),
+          email: target.email || '',
+          username: target.username || '',
+          phone: target.phone || '',
+          role: target.role,
+          fullName: target.full_name,
+          photoUrl: target.photo_url || '',
+          permissions: JSON.parse(target.permissions_json || '{}'),
+        },
+      });
+    })
+  );
 
   // Authenticated Password Change
   app.post(
@@ -453,14 +558,25 @@ export function createApiApp(): express.Express {
       }
 
       let valid = false;
-      if (
-        user.email?.toLowerCase() === SUPERADMIN_EMAIL &&
-        process.env.ADMIN_PASSCODE &&
-        process.env.ADMIN_PASSCODE.trim().length > 0
+      const safeEnvMatch = (input: string, envVal?: string) => {
+        const trimmed = envVal?.trim();
+        if (!trimmed) return false;
+        const a = Buffer.from(input);
+        const b = Buffer.from(trimmed);
+        return a.length === b.length && crypto.timingSafeEqual(a, b);
+      };
+
+      if (user.email?.toLowerCase() === SUPERADMIN_EMAIL) {
+        valid = safeEnvMatch(password, process.env.ADMIN_PASSCODE);
+      } else if (
+        user.email?.toLowerCase() === 'noman@surjodoy.org' ||
+        user.username?.toLowerCase() === 'noman_founder'
       ) {
-        const a = Buffer.from(password);
-        const b = Buffer.from(process.env.ADMIN_PASSCODE.trim());
-        valid = a.length === b.length && crypto.timingSafeEqual(a, b);
+        valid =
+          safeEnvMatch(password, process.env.NOMAN_ADMIN_PASSCODE) ||
+          safeEnvMatch(password, process.env.DEFAULT_ADMIN_PASSCODE);
+      } else if (user.email?.toLowerCase() === 'rommankhan94@gmail.com') {
+        valid = safeEnvMatch(password, process.env.DEFAULT_ADMIN_PASSCODE);
       }
 
       if (!valid && user.password_hash) {
@@ -872,6 +988,46 @@ export function createApiApp(): express.Express {
            LIMIT 25`,
           [likeQ, likeQ, likeQ, likeQ, likeQ, likeQ, likeQ, likeQ]
         );
+      }
+
+      if (matchedMembers.length === 0) {
+        const normalizeBn = (s: string) =>
+          String(s || '')
+            .normalize('NFC')
+            .replace(/\u09AF\u09BC/g, 'য়')
+            .replace(/\u09A1\u09BC/g, 'ড়')
+            .replace(/\u09A2\u09BC/g, 'ঢ়')
+            .replace(/:/g, 'ঃ')
+            .replace(/[.\-_]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toLowerCase();
+        const normQ = normalizeBn(q);
+        const tokens = normQ.split(' ').filter(Boolean);
+        if (tokens.length > 0) {
+          const allCandidates = await dbAll<MemberTrackRow & { loan_codes: string | null; ops: string | null }>(
+            `SELECT m.id, m.member_no, m.name, m.father_or_husband, m.phone, m.nid, m.address, m.occupation, m.photo_url, m.status, m.joined_at,
+                    GROUP_CONCAT(l.loan_code) as loan_codes, GROUP_CONCAT(l.operator_name) as ops
+             FROM members m
+             LEFT JOIN loans l ON l.member_id = m.id
+             GROUP BY m.id
+             ORDER BY m.id ASC`
+          ).catch(async () => {
+            const rows = await dbAll<MemberTrackRow>(
+              'SELECT id, member_no, name, father_or_husband, phone, nid, address, occupation, photo_url, status, joined_at FROM members ORDER BY id ASC'
+            );
+            return rows.map((r) => ({ ...r, loan_codes: null, ops: null }));
+          });
+
+          matchedMembers = allCandidates
+            .filter((row) => {
+              const hay = normalizeBn(
+                `${row.member_no} ${row.name} ${row.father_or_husband} ${row.address} ${row.phone} ${row.nid} ${row.loan_codes || ''} ${row.ops || ''}`
+              );
+              return tokens.every((t) => hay.includes(t));
+            })
+            .slice(0, 25);
+        }
       }
 
       if (matchedMembers.length === 0) {
@@ -2170,13 +2326,15 @@ export function createApiApp(): express.Express {
     })
   );
 
-  // Admin: Update Member Profile Details & Photo
+  // Admin: Update Member Profile Details, Member No & Photo
   app.patch(
     '/api/admin/members/:id',
     requireAuth(['superadmin', 'admin', 'staff']),
     wrap(async (req: AuthedRequest, res) => {
       const memberId = Number(req.params.id);
-      const { name, fatherOrHusband, phone, email, nid, address, occupation, photoUrl } = req.body as {
+      const { memberNo, syncLoanCode, name, fatherOrHusband, phone, email, nid, address, occupation, photoUrl } = req.body as {
+        memberNo?: string;
+        syncLoanCode?: boolean;
         name?: string;
         fatherOrHusband?: string;
         phone?: string;
@@ -2204,6 +2362,18 @@ export function createApiApp(): express.Express {
         return;
       }
 
+      const nextMemberNo = memberNo !== undefined && memberNo.trim() ? memberNo.trim().toUpperCase() : existing.member_no;
+      if (nextMemberNo !== existing.member_no) {
+        const conflict = await dbGet<{ id: number }>(
+          'SELECT id FROM members WHERE UPPER(member_no) = UPPER(?) AND id != ?',
+          [nextMemberNo, memberId]
+        );
+        if (conflict) {
+          res.status(409).json({ error: `সদস্য আইডি ${nextMemberNo} ইতিমধ্যেই অন্য গ্রাহকের জন্য ব্যবহৃত হচ্ছে।` });
+          return;
+        }
+      }
+
       const nextName = name !== undefined ? name.trim() : existing.name;
       const nextPhone = phone !== undefined ? phone.trim() : existing.phone;
       if (!nextName || !nextPhone) {
@@ -2220,16 +2390,38 @@ export function createApiApp(): express.Express {
 
       await dbRun(
         `UPDATE members
-         SET name = ?, father_or_husband = ?, phone = ?, email = ?, nid = ?, address = ?, occupation = ?, photo_url = ?
+         SET member_no = ?, name = ?, father_or_husband = ?, phone = ?, email = ?, nid = ?, address = ?, occupation = ?, photo_url = ?
          WHERE id = ?`,
-        [nextName, nextFather, nextPhone, nextEmail, nextNid, nextAddr, nextOcc, nextPhoto, memberId]
+        [nextMemberNo, nextName, nextFather, nextPhone, nextEmail, nextNid, nextAddr, nextOcc, nextPhoto, memberId]
       );
+
+      if (nextMemberNo !== existing.member_no) {
+        await dbRun(
+          `UPDATE users SET username = ? WHERE role = 'member' AND LOWER(COALESCE(username, '')) = LOWER(?)`,
+          [nextMemberNo.toLowerCase(), existing.member_no]
+        );
+        if (syncLoanCode !== false) {
+          const matchingLoan = await dbGet<{ id: number }>(
+            'SELECT id FROM loans WHERE member_id = ? AND UPPER(loan_code) = UPPER(?) LIMIT 1',
+            [memberId, existing.member_no]
+          );
+          if (matchingLoan) {
+            const loanConflict = await dbGet<{ id: number }>(
+              'SELECT id FROM loans WHERE UPPER(loan_code) = UPPER(?) AND id != ?',
+              [nextMemberNo, matchingLoan.id]
+            );
+            if (!loanConflict) {
+              await dbRun('UPDATE loans SET loan_code = ? WHERE id = ?', [nextMemberNo, matchingLoan.id]);
+            }
+          }
+        }
+      }
 
       await dbRun(
         `UPDATE users
          SET full_name = ?, photo_url = ?, email = COALESCE(NULLIF(?, ''), email), phone = ?
          WHERE role = 'member' AND (LOWER(COALESCE(username, '')) = LOWER(?) OR phone = ?)`,
-        [nextName, nextPhoto, nextEmail, nextPhone, existing.member_no, existing.phone]
+        [nextName, nextPhoto, nextEmail, nextPhone, nextMemberNo, existing.phone]
       );
 
       await logAudit({
@@ -2238,11 +2430,11 @@ export function createApiApp(): express.Express {
         actorRole: req.auth!.role,
         action: 'UPDATE_MEMBER_PROFILE',
         entityType: 'member',
-        entityId: existing.member_no,
-        details: `${nextName} (${existing.member_no}) এর প্রোফাইল তথ্য ও ছবি হালনাগাদ করা হয়েছে।`,
+        entityId: nextMemberNo,
+        details: `${nextName} (${existing.member_no}${nextMemberNo !== existing.member_no ? ` → ${nextMemberNo}` : ''}) এর প্রোফাইল তথ্য ও ছবি হালনাগাদ করা হয়েছে।`,
       });
 
-      res.json({ ok: true, photoUrl: nextPhoto });
+      res.json({ ok: true, memberNo: nextMemberNo, photoUrl: nextPhoto });
     })
   );
 
@@ -2373,8 +2565,9 @@ export function createApiApp(): express.Express {
     requireAuth(['superadmin', 'admin']),
     wrap(async (req: AuthedRequest, res) => {
       const loanId = Number(req.params.id);
-      const { principalAmount, interestRate, totalInstallments, frequency, purpose, notes, nextDueDate, status, operatorName } =
+      const { loanCode, principalAmount, interestRate, totalInstallments, frequency, purpose, notes, nextDueDate, status, operatorName } =
         req.body as {
+          loanCode?: string;
           principalAmount?: number;
           interestRate?: number;
           totalInstallments?: number;
@@ -2390,6 +2583,18 @@ export function createApiApp(): express.Express {
       if (!loan) {
         res.status(404).json({ error: 'ঋণ অ্যাকাউন্ট পাওয়া যায়নি।' });
         return;
+      }
+
+      const nextLoanCode = loanCode !== undefined && loanCode.trim() ? loanCode.trim().toUpperCase() : String(loan.loan_code);
+      if (nextLoanCode !== String(loan.loan_code)) {
+        const conflict = await dbGet<{ id: number }>(
+          'SELECT id FROM loans WHERE UPPER(loan_code) = UPPER(?) AND id != ?',
+          [nextLoanCode, loanId]
+        );
+        if (conflict) {
+          res.status(409).json({ error: `ঋণ কোড ${nextLoanCode} ইতিমধ্যেই অন্য ঋণে ব্যবহৃত হচ্ছে।` });
+          return;
+        }
       }
 
       const nextPrincipal =
@@ -2413,10 +2618,11 @@ export function createApiApp(): express.Express {
 
       await dbRun(
         `UPDATE loans
-         SET principal_amount = ?, interest_rate = ?, total_payable = ?, installment_amount = ?,
+         SET loan_code = ?, principal_amount = ?, interest_rate = ?, total_payable = ?, installment_amount = ?,
              total_installments = ?, frequency = ?, next_due_date = ?, status = ?, purpose = ?, notes = ?, operator_name = ?
          WHERE id = ?`,
         [
+          nextLoanCode,
           nextPrincipal,
           nextRate,
           nextTotalPayable,
@@ -2447,10 +2653,11 @@ export function createApiApp(): express.Express {
         actorRole: req.auth!.role,
         action: 'EDIT_LOAN',
         entityType: 'loan',
-        entityId: String(loan.loan_code),
-        details: `ঋণ ${loan.loan_code} সংশোধন করা হয়েছে (আসল: ৳${nextPrincipal}, কিস্তি: ${nextTotalInst}টি)।`,
+        entityId: nextLoanCode,
+        details: `ঋণ ${loan.loan_code}${nextLoanCode !== String(loan.loan_code) ? ` → ${nextLoanCode}` : ''} সংশোধন করা হয়েছে (আসল: ৳${nextPrincipal}, কিস্তি: ${nextTotalInst}টি)।`,
         beforeObj: loan,
         afterObj: {
+          loan_code: nextLoanCode,
           principal_amount: nextPrincipal,
           interest_rate: nextRate,
           total_payable: nextTotalPayable,
@@ -3567,10 +3774,12 @@ export function createApiApp(): express.Express {
     requireAuth(['superadmin', 'admin']),
     wrap(async (req: AuthedRequest, res) => {
       const targetId = Number(req.params.id);
-      const { role, isActive, permissions } = req.body as {
+      const { role, isActive, permissions, fullName, password } = req.body as {
         role?: string;
         isActive?: number;
         permissions?: Record<string, boolean>;
+        fullName?: string;
+        password?: string;
       };
 
       const target = await dbGet<{
@@ -3602,12 +3811,30 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      await dbRun('UPDATE users SET role = ?, is_active = ?, permissions_json = ? WHERE id = ?', [
-        role || target.role,
-        isActive !== undefined ? isActive : target.is_active,
-        permissions ? JSON.stringify(permissions) : target.permissions_json || '{}',
-        targetId,
-      ]);
+      if (password !== undefined && password.trim().length > 0 && password.trim().length < 6) {
+        res.status(400).json({ error: 'নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।' });
+        return;
+      }
+
+      const nextName = fullName?.trim() || target.full_name;
+      if (password && password.trim().length >= 6) {
+        await dbRun('UPDATE users SET full_name = ?, role = ?, is_active = ?, permissions_json = ?, password_hash = ? WHERE id = ?', [
+          nextName,
+          role || target.role,
+          isActive !== undefined ? isActive : target.is_active,
+          permissions ? JSON.stringify(permissions) : target.permissions_json || '{}',
+          hashPassword(password.trim()),
+          targetId,
+        ]);
+      } else {
+        await dbRun('UPDATE users SET full_name = ?, role = ?, is_active = ?, permissions_json = ? WHERE id = ?', [
+          nextName,
+          role || target.role,
+          isActive !== undefined ? isActive : target.is_active,
+          permissions ? JSON.stringify(permissions) : target.permissions_json || '{}',
+          targetId,
+        ]);
+      }
 
       await logAudit({
         actorEmail: req.auth!.email || req.auth!.username,
@@ -3616,7 +3843,7 @@ export function createApiApp(): express.Express {
         action: 'UPDATE_USER_ACCESS',
         entityType: 'user',
         entityId: String(targetId),
-        details: `${target.full_name} এর এক্সেস রোল (${target.role} → ${role || target.role}) ও স্ট্যাটাস হালনাগাদ করা হয়েছে।`,
+        details: `${nextName} এর এক্সেস রোল (${target.role} → ${role || target.role})${password ? ' ও পাসওয়ার্ড' : ''} হালনাগাদ করা হয়েছে।`,
       });
 
       res.json({ ok: true });
@@ -3892,7 +4119,7 @@ CREATE TABLE IF NOT EXISTS site_settings (
 
       res.json({
         tables,
-        supabaseUrl: process.env.VITE_SUPABASE_URL || 'https://emlqdupekpnckvslphws.supabase.co',
+        supabaseUrl: process.env.VITE_SUPABASE_URL || '',
         supabaseDdl,
         nodeVersion: process.version,
         dbPath: DB_PATH,

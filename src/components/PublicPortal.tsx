@@ -460,6 +460,13 @@ export function PublicPortal({
           </nav>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <a
+              href="#lookup"
+              className="md:hidden inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-[#0B5D38] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Search className="w-3.5 h-3.5" />
+              কিস্তি যাচাই
+            </a>
             {authUser ? (
               <div className="flex items-center gap-1.5 sm:gap-2">
                 {['superadmin', 'admin', 'staff', 'viewer'].includes(authUser.role) && (
@@ -506,7 +513,7 @@ export function PublicPortal({
                   setAuthTab('login');
                   setAuthModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 গ্রাহক লগইন
@@ -664,10 +671,10 @@ export function PublicPortal({
                 <div className="lg:col-span-5 space-y-2">
                   <div className="text-xs font-semibold text-[#0B5D38]">গ্রাহক স্ব-সেবা ও ডিজিটাল পাসবুক</div>
                   <h2 className="text-xl sm:text-2xl font-bold text-slate-900">
-                    তাৎক্ষণিক কিস্তি ও বকেয়া যাচাই
+                    তাৎক্ষণিক কিস্তি ও বকেয়া যাচাই (নাম বা আইডি দিয়ে খুঁজুন)
                   </h2>
                   <p className="text-sm text-slate-600">
-                    ঋণ আইডি (<span className="font-mono">SMP-01</span>), নিজের নাম, পিতার নাম, ঠিকানা বা মোবাইল নম্বর দিয়ে নিজের হিসাব দেখুন ও অনলাইনে কিস্তি জমা দিন।
+                    সদস্যের <strong>নাম</strong>, ঋণ আইডি (<span className="font-mono">SMP-01</span>), পিতার নাম, ঠিকানা বা মোবাইল নম্বর দিয়ে নিজের হিসাব দেখুন ও অনলাইনে কিস্তি জমা দিন।
                   </p>
                 </div>
 
@@ -685,7 +692,7 @@ export function PublicPortal({
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="SMP আইডি (SMP-58), নাম (রনি), পিতার নাম বা ঠিকানা লিখুন..."
+                        placeholder="সদস্যের নাম লিখুন (যেমন: রনি, করিম) অথবা SMP আইডি / মোবাইল..."
                         className="w-full pl-10 pr-4 py-3 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B5D38]/30 focus:border-[#0B5D38]"
                       />
                     </div>
@@ -694,13 +701,13 @@ export function PublicPortal({
                       disabled={trackLoading}
                       className="px-6 py-3 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
                     >
-                      {trackLoading ? 'খোঁজা হচ্ছে...' : 'হিসাব দেখুন'}
+                      {trackLoading ? 'খোঁজা হচ্ছে...' : 'নাম / আইডি খুঁজুন'}
                     </button>
                   </form>
 
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                     <span>নমুনা অনুসন্ধান:</span>
-                    {['SMP-01', 'SMP-58', 'রনি', 'মালিভিটা', '01972807001'].map((sample) => (
+                    {['রনি', 'SMP-01', 'SMP-58', 'মালিভিটা', '01972807001'].map((sample) => (
                       <button
                         key={sample}
                         type="button"
@@ -708,7 +715,7 @@ export function PublicPortal({
                           setSearchQuery(sample);
                           handleTrackSearch(sample);
                         }}
-                        className="font-mono text-slate-700 hover:text-[#0B5D38] underline underline-offset-2 px-1"
+                        className="font-sans text-slate-700 hover:text-[#0B5D38] underline underline-offset-2 px-1"
                       >
                         {sample}
                       </button>
@@ -795,7 +802,7 @@ export function PublicPortal({
                             : toBanglaDigits(activeLedger.member.phone)}
                         </span>
                         <span>·</span>
-                        <span>যোগদান: {formatBanglaDate(activeLedger.member.joined_at)}</span>
+                        <span className="font-sans">যোগদান: {formatBanglaDate(activeLedger.member.joined_at)}</span>
                       </div>
                       <h2 className="text-xl font-bold text-slate-900 mt-0.5">{activeLedger.member.name}</h2>
                       <div className="text-xs text-slate-600 mt-0.5">
@@ -985,8 +992,11 @@ export function PublicPortal({
                           {loan.status !== 'closed' && (
                             <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200">
                               <div className="text-xs text-slate-600">
-                                পরবর্তী কিস্তি: <span className="font-medium">{formatBanglaDate(loan.next_due_date)}</span> (
-                                <span className="font-mono tabular-nums">{formatBDT(loan.installment_amount)}</span>)
+                                পরবর্তী কিস্তি:{' '}
+                                <span className="font-sans font-semibold text-red-600">
+                                  {formatBanglaDate(loan.next_due_date)}
+                                </span>{' '}
+                                (<span className="font-mono tabular-nums">{formatBDT(loan.installment_amount)}</span>)
                               </div>
                               <button
                                 type="button"
@@ -1025,7 +1035,7 @@ export function PublicPortal({
                           {activeLedger.installments.map((ins) => (
                             <tr key={ins.id} className="hover:bg-slate-50">
                               <td className="px-4 py-2.5 font-mono text-slate-800">{ins.receipt_no}</td>
-                              <td className="px-4 py-2.5 text-slate-600">{formatBanglaDate(ins.paid_at)}</td>
+                              <td className="px-4 py-2.5 font-sans text-slate-600">{formatBanglaDate(ins.paid_at)}</td>
                               <td className="px-4 py-2.5 font-mono tabular-nums">{toBanglaDigits(ins.installment_no)} তম</td>
                               <td className="px-4 py-2.5 uppercase text-slate-600">
                                 {ins.payment_method} {ins.trx_id ? `· ${ins.trx_id}` : ''}

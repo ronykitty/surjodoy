@@ -12,8 +12,9 @@ export function formatBDT(amount: number | string | undefined | null): string {
 
 export function formatBanglaDate(dateInput: string | undefined | null): string {
   if (!dateInput) return '—';
-  const d = new Date(dateInput);
-  if (Number.isNaN(d.getTime())) return toBanglaDigits(dateInput);
+  const raw = String(dateInput).trim();
+  if (!raw) return '—';
+
   const months = [
     'জানুয়ারি',
     'ফেব্রুয়ারি',
@@ -28,7 +29,45 @@ export function formatBanglaDate(dateInput: string | undefined | null): string {
     'নভেম্বর',
     'ডিসেম্বর',
   ];
+
+  // Parse YYYY-MM-DD without UTC timezone day-shift
+  const isoMatch = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(raw);
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const monthIdx = Number(isoMatch[2]) - 1;
+    const day = Number(isoMatch[3]);
+    if (monthIdx >= 0 && monthIdx < 12 && day >= 1 && day <= 31) {
+      return `${toBanglaDigits(day)} ${months[monthIdx]} ${toBanglaDigits(year)}`;
+    }
+  }
+
+  // Parse DD/MM/YYYY or DD-MM-YYYY
+  const dmyMatch = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(raw);
+  if (dmyMatch) {
+    const day = Number(dmyMatch[1]);
+    const monthIdx = Number(dmyMatch[2]) - 1;
+    const year = Number(dmyMatch[3]);
+    if (monthIdx >= 0 && monthIdx < 12 && day >= 1 && day <= 31) {
+      return `${toBanglaDigits(day)} ${months[monthIdx]} ${toBanglaDigits(year)}`;
+    }
+  }
+
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return toBanglaDigits(raw);
   return `${toBanglaDigits(d.getDate())} ${months[d.getMonth()]} ${toBanglaDigits(d.getFullYear())}`;
+}
+
+export function normalizeBanglaSearchText(input: string): string {
+  return String(input || '')
+    .normalize('NFC')
+    .replace(/\u09AF\u09BC/g, 'য়')
+    .replace(/\u09A1\u09BC/g, 'ড়')
+    .replace(/\u09A2\u09BC/g, 'ঢ়')
+    .replace(/:/g, 'ঃ')
+    .replace(/[.\-_]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
 }
 
 export function normalizeBanglaDigits(str: string): string {

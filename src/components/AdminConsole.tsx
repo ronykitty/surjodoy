@@ -36,7 +36,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { convertBijoyToUnicode, formatBDT, formatBanglaDate, toBanglaDigits } from '../lib/bijoy';
+import { convertBijoyToUnicode, formatBDT, formatBanglaDate, normalizeBanglaSearchText, toBanglaDigits } from '../lib/bijoy';
 import { CLIENT_DEFAULT_SITE_CONTENT } from '../lib/defaultSiteContent';
 import { compressImageToDataUrl } from '../lib/imageUpload';
 import { ParsedLedgerRow, extractTextFromPdfFile, parseLedgerTextToRows } from '../lib/pdfImport';
@@ -98,12 +98,17 @@ export function AdminConsole({
   onBackHome,
   onOpenInvestorPortal,
 }: AdminConsoleProps) {
-  // Direct Login State (No sign-up or setup UI)
+  // Login & First-Run Setup Claim State
   const [loginId, setLoginId] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
+  const [needsInitialSetup, setNeedsInitialSetup] = useState(false);
+  const [setupMode, setSetupMode] = useState(false);
+  const [setupIdentifier, setSetupIdentifier] = useState('');
+  const [setupPassword, setSetupPassword] = useState('');
+  const [setupConfirm, setSetupConfirm] = useState('');
 
   // Workspace State
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
@@ -151,12 +156,17 @@ export function AdminConsole({
 
   // Search, Filters & Pagination
   const [memberSearch, setMemberSearch] = useState('');
-  const [memberFilter, setMemberFilter] = useState<'all' | 'active' | 'repeat' | 'overdue' | 'completed'>('all');
+  const [memberFilter, setMemberFilter] = useState<
+    'all' | 'active' | 'repeat' | 'overdue' | 'completed' | 'paid_month' | 'unpaid_month'
+  >('all');
+  const [runningMonth, setRunningMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [memberPage, setMemberPage] = useState(1);
   const [detailMember, setDetailMember] = useState<MemberRecord | null>(null);
   const [profileLoanFilter, setProfileLoanFilter] = useState<'all' | number>('all');
   const [editingMemberProfile, setEditingMemberProfile] = useState(false);
   const [editMemberForm, setEditMemberForm] = useState({
+    memberNo: '',
+    syncLoanCode: true,
     name: '',
     fatherOrHusband: '',
     phone: '',
@@ -203,6 +213,7 @@ export function AdminConsole({
   // Loan & Installment Mistake Correction State
   const [editingLoan, setEditingLoan] = useState<{
     id: number;
+    loanCode: string;
     principalAmount: string;
     interestRate: string;
     totalInstallments: string;
@@ -368,6 +379,11 @@ export function AdminConsole({
   // Team Access & Password Management State
   const [teamActionMsg, setTeamActionMsg] = useState('');
   const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<number | null>(null);
+  const [editingTeamUser, setEditingTeamUser] = useState<{
+    id: number;
+    fullName: string;
+    password: string;
+  } | null>(null);
   const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' });
   const [pwMsg, setPwMsg] = useState('');
 
@@ -441,6 +457,8 @@ export function AdminConsole({
     setMemberCredReveal(null);
     setProfileActionMsg('');
     setEditMemberForm({
+      memberNo: m.member_no || '',
+      syncLoanCode: true,
       name: m.name || '',
       fatherOrHusband: m.father_or_husband || '',
       phone: m.phone || '',
@@ -452,32 +470,91 @@ export function AdminConsole({
     });
   };
 
+  const runningMonthStats = useMemo(() => {
+    const paidMemberIds = new Set<number>();
+    const unpaidMemberIds = new Set<number>();
+    let totalRunningLoans = 0;
+    let paidLoansCount = 0;
+    let unpaidLoansCount = 0;
+    let collectedInMonth = 0;
+
+    for (const m of members) {
+      const runningLoans = (m.loans || []).filter((l) => l.status !== 'closed');
+      if (runningLoans.length === 0) continue;
+      totalRunningLoans += runningLoans.length;
+
+      const insts = m.recentInstallments || [];
+      let memberPaidAny = false;
+
+      for (const loan of runningLoans) {
+        const loanPaidThisMonth = insts.some(
+          (ins) =>
+            Number(ins.loan_id) === Number(loan.id) &&
+            String(ins.paid_at || '').slice(0, 7) === runningMonth
+        );
+        if (loanPaidThisMonth) {
+          paidLoansCount += 1;
+          memberPaidAny = true;
+        } else {
+          unpaidLoansCount += 1;
+        }
+      }
+
+      for (const ins of insts) {
+        if (String(ins.paid_at || '').slice(0, 7) === runningMonth) {
+          collectedInMonth += Number(ins.amount || 0);
+        }
+      }
+
+      if (memberPaidAny) {
+        paidMemberIds.add(m.id);
+      } else {
+        unpaidMemberIds.add(m.id);
+      }
+    }
+
+    return {
+      paidMemberIds,
+      unpaidMemberIds,
+      totalRunningMembers: paidMemberIds.size + unpaidMemberIds.size,
+      totalRunningLoans,
+      paidLoansCount,
+      unpaidLoansCount,
+      collectedInMonth,
+    };
+  }, [members, runningMonth]);
+
   const filteredMembers = useMemo(() => {
-    const q = memberSearch.trim().toLowerCase();
+    const rawTrim = memberSearch.trim();
+    const q = normalizeBanglaSearchText(rawTrim);
     return members.filter((m) => {
       const matchesSearch =
         !q ||
-        m.name.toLowerCase().includes(q) ||
-        m.member_no.toLowerCase().includes(q) ||
-        m.phone.includes(memberSearch.trim()) ||
-        (m.father_or_husband || '').toLowerCase().includes(q) ||
-        (m.nid || '').toLowerCase().includes(q) ||
-        (m.address || '').toLowerCase().includes(q) ||
+        normalizeBanglaSearchText(m.name).includes(q) ||
+        normalizeBanglaSearchText(m.member_no).includes(q) ||
+        m.phone.includes(rawTrim) ||
+        normalizeBanglaSearchText(m.father_or_husband || '').includes(q) ||
+        normalizeBanglaSearchText(m.nid || '').includes(q) ||
+        normalizeBanglaSearchText(m.address || '').includes(q) ||
         (m.loans || []).some(
           (l) =>
-            l.loan_code.toLowerCase().includes(q) ||
-            (l.operator_name || '').toLowerCase().includes(q) ||
-            (l.guarantor_name || '').toLowerCase().includes(q)
+            normalizeBanglaSearchText(l.loan_code).includes(q) ||
+            normalizeBanglaSearchText(l.operator_name || '').includes(q) ||
+            normalizeBanglaSearchText(l.guarantor_name || '').includes(q)
         );
       const matchesFilter =
         memberFilter === 'all'
           ? true
           : memberFilter === 'repeat'
           ? (m.loans || []).length >= 2
+          : memberFilter === 'paid_month'
+          ? runningMonthStats.paidMemberIds.has(m.id)
+          : memberFilter === 'unpaid_month'
+          ? runningMonthStats.unpaidMemberIds.has(m.id)
           : m.status === memberFilter;
       return matchesSearch && matchesFilter;
     });
-  }, [members, memberSearch, memberFilter]);
+  }, [members, memberSearch, memberFilter, runningMonthStats]);
 
   const pageSize = 25;
   const totalMemberPages = Math.max(1, Math.ceil(filteredMembers.length / pageSize));
@@ -541,6 +618,15 @@ export function AdminConsole({
   useEffect(() => {
     if (isStaffAccess) {
       refreshAll();
+    } else {
+      fetch('/api/auth/status')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d && typeof d.needsInitialAdminSetup === 'boolean') {
+            setNeedsInitialSetup(d.needsInitialAdminSetup);
+          }
+        })
+        .catch(() => {});
     }
   }, [authToken, authUser?.role]);
 
@@ -578,11 +664,47 @@ export function AdminConsole({
     }
   };
 
-  // Unauthenticated / Non-Staff Direct Login Gate on /admin (Zero sign-up or setup option)
+  const handleInitialAdminSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    if (setupPassword.length < 6) {
+      setAuthError('নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
+      return;
+    }
+    if (setupPassword !== setupConfirm) {
+      setAuthError('দুটি পাসওয়ার্ড এক নয়। অনুগ্রহ করে পুনরায় লিখুন।');
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      const res = await fetch('/api/auth/claim-superadmin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier: setupIdentifier,
+          password: setupPassword,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.token || !data.user) {
+        setAuthError(data.error || 'অ্যাডমিন পাসওয়ার্ড সেটআপ সম্পন্ন করা যায়নি।');
+      } else {
+        setNeedsInitialSetup(false);
+        setSetupMode(false);
+        onAuthSuccess(data.token, data.user);
+      }
+    } catch {
+      setAuthError('সার্ভার সংযোগে ত্রুটি হয়েছে।');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  // Unauthenticated / Non-Staff Login Gate on /admin
   if (!authUser || !isStaffAccess) {
     return (
       <div className="min-h-screen bg-slate-100/90 flex flex-col items-center justify-center p-4">
-        <div className="w-full max-w-[420px] bg-white border border-slate-200 rounded-2xl p-8 shadow-sm space-y-6">
+        <div className="w-full max-w-[430px] bg-white border border-slate-200 rounded-2xl p-8 shadow-sm space-y-5">
           <div className="text-center space-y-2.5">
             <img
               src="/assets/aistudio/logo-horizontal-color_0a22b5ab.svg"
@@ -594,57 +716,147 @@ export function AdminConsole({
             </p>
           </div>
 
-          <form onSubmit={handleAdminLogin} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">ইমেইল বা ইউজারনেম</label>
-              <input
-                type="text"
-                required
-                autoComplete="username"
-                value={loginId}
-                onChange={(e) => setLoginId(e.target.value)}
-                placeholder="আপনার ইমেইল বা ইউজারনেম লিখুন"
-                className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B5D38]/20 focus:border-[#0B5D38]"
-              />
+          {needsInitialSetup && !setupMode && (
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-950 space-y-1.5">
+              <div className="font-bold">প্রথমবার অ্যাডমিন পাসওয়ার্ড সেটআপ প্রয়োজন?</div>
+              <p className="text-[11px] text-amber-800 leading-relaxed">
+                নতুন ডাটাবেজে অ্যাডমিন পাসওয়ার্ড এখনো নির্ধারিত না থাকলে এখান থেকে একবার আপনার নিজস্ব পাসওয়ার্ড সেট করে সরাসরি লগইন করতে পারবেন।
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthError('');
+                  setSetupIdentifier(loginId || '');
+                  setSetupMode(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold bg-amber-700 hover:bg-amber-800 text-white rounded-lg"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                নতুন অ্যাডমিন পাসওয়ার্ড সেট করুন
+              </button>
             </div>
+          )}
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">পাসওয়ার্ড</label>
-              <div className="relative">
+          {setupMode && needsInitialSetup ? (
+            <form onSubmit={handleInitialAdminSetup} className="space-y-4">
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] text-emerald-900">
+                আপনার অনুমোদিত অ্যাডমিন ইমেইল বা ইউজারনেম দিয়ে নতুন পাসওয়ার্ড নির্ধারণ করুন (একবার সেট হলে এই অপশন স্বয়ংক্রিয়ভাবে বন্ধ হয়ে যাবে)।
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">অ্যাডমিন ইমেইল বা ইউজারনেম</label>
                 <input
-                  type={showPassword ? 'text' : 'password'}
+                  type="text"
                   required
-                  autoComplete="current-password"
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  placeholder="আপনার পাসওয়ার্ড লিখুন"
-                  className="w-full px-3.5 py-2.5 pr-10 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B5D38]/20 focus:border-[#0B5D38]"
+                  value={setupIdentifier}
+                  onChange={(e) => setSetupIdentifier(e.target.value)}
+                  placeholder="আপনার অ্যাডমিন ইমেইল বা ইউজারনেম লিখুন"
+                  className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B5D38]/20 focus:border-[#0B5D38]"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={setupPassword}
+                  onChange={(e) => setSetupPassword(e.target.value)}
+                  placeholder="নতুন পাসওয়ার্ড লিখুন"
+                  className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B5D38]/20 focus:border-[#0B5D38]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">পাসওয়ার্ড নিশ্চিত করুন</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={setupConfirm}
+                  onChange={(e) => setSetupConfirm(e.target.value)}
+                  placeholder="পাসওয়ার্ড পুনরায় লিখুন"
+                  className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B5D38]/20 focus:border-[#0B5D38]"
+                />
+              </div>
+
+              {authError && (
+                <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {authError}
+                </div>
+              )}
+
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={authLoading}
+                  className="flex-1 py-2.5 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors disabled:opacity-60"
+                >
+                  {authLoading ? 'সংরক্ষণ হচ্ছে...' : 'পাসওয়ার্ড সেট ও লগইন'}
+                </button>
                 <button
                   type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
-                  aria-label={showPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                  onClick={() => {
+                    setAuthError('');
+                    setSetupMode(false);
+                  }}
+                  className="px-4 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  ফিরুন
                 </button>
               </div>
-            </div>
-
-            {authError && (
-              <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
-                {authError}
+            </form>
+          ) : (
+            <form onSubmit={handleAdminLogin} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">ইমেইল বা ইউজারনেম</label>
+                <input
+                  type="text"
+                  required
+                  autoComplete="username"
+                  value={loginId}
+                  onChange={(e) => setLoginId(e.target.value)}
+                  placeholder="আপনার ইমেইল বা ইউজারনেম লিখুন"
+                  className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B5D38]/20 focus:border-[#0B5D38]"
+                />
               </div>
-            )}
 
-            <button
-              type="submit"
-              disabled={authLoading}
-              className="w-full py-2.5 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors disabled:opacity-60"
-            >
-              {authLoading ? 'যাচাই হচ্ছে...' : 'ERP ড্যাশবোর্ডে লগইন'}
-            </button>
-          </form>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">পাসওয়ার্ড</label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="আপনার পাসওয়ার্ড লিখুন"
+                    className="w-full px-3.5 py-2.5 pr-10 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B5D38]/20 focus:border-[#0B5D38]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                    aria-label={showPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {authError && (
+                <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {authError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full py-2.5 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors disabled:opacity-60"
+              >
+                {authLoading ? 'যাচাই হচ্ছে...' : 'ERP ড্যাশবোর্ডে লগইন'}
+              </button>
+            </form>
+          )}
 
           <div className="pt-4 border-t border-slate-200 text-center">
             <button
@@ -1183,6 +1395,7 @@ export function AdminConsole({
         method: 'PATCH',
         headers: authHeaders,
         body: JSON.stringify({
+          loanCode: editingLoan.loanCode,
           principalAmount: Number(editingLoan.principalAmount),
           interestRate: Number(editingLoan.interestRate),
           totalInstallments: Number(editingLoan.totalInstallments),
@@ -1343,6 +1556,38 @@ export function AdminConsole({
       refreshAll();
     } else {
       setTeamActionMsg(data.error || 'হালনাগাদ করা যায়নি।');
+    }
+  };
+
+  const handleSaveTeamUserEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTeamUser) return;
+    setTeamActionMsg('');
+    const payload: { fullName: string; password?: string } = {
+      fullName: editingTeamUser.fullName.trim(),
+    };
+    if (editingTeamUser.password.trim()) {
+      if (editingTeamUser.password.trim().length < 6) {
+        setTeamActionMsg('নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
+        return;
+      }
+      payload.password = editingTeamUser.password.trim();
+    }
+    const res = await fetch(`/api/admin/users/${editingTeamUser.id}`, {
+      method: 'PATCH',
+      headers: authHeaders,
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      if (editingTeamUser.id === authUser?.id && onUserUpdated) {
+        onUserUpdated({ fullName: payload.fullName });
+      }
+      setEditingTeamUser(null);
+      setTeamActionMsg('ব্যবহারকারীর নাম ও তথ্য সফলভাবে হালনাগাদ হয়েছে।');
+      refreshAll();
+    } else {
+      setTeamActionMsg(data.error || 'ব্যবহারকারীর তথ্য হালনাগাদ করা যায়নি।');
     }
   };
 
@@ -1887,29 +2132,37 @@ export function AdminConsole({
                         </button>
                       )}
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 font-mono tabular-nums">
-                    <span className="flex items-center gap-1.5">
-                      <span>হাতে নগদ ব্যালেন্স:</span>
-                      <strong className={(overview.summary.currentBalance || 0) < 0 ? 'text-red-700' : 'text-[#0B5D38]'}>
+                  <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 tabular-nums">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm sm:text-base font-bold text-slate-800 font-sans">
+                        হাতে নগদ ব্যালেন্স:
+                      </span>
+                      <strong
+                        className={`text-lg sm:text-xl font-extrabold font-mono ${
+                          (overview.summary.currentBalance || 0) < 0 ? 'text-red-700' : 'text-[#0B5D38]'
+                        }`}
+                      >
                         {(overview.summary.currentBalance || 0) < 0 ? '-' : ''}
                         {formatBDT(Math.abs(overview.summary.currentBalance || 0))}
                       </strong>
                       <button
                         type="button"
                         onClick={() => setShowCashAudit((v) => !v)}
-                        className="font-sans text-[10px] font-semibold text-sky-700 hover:underline whitespace-nowrap"
+                        className="font-sans text-[11px] font-semibold text-sky-700 hover:underline whitespace-nowrap"
                       >
                         {showCashAudit ? 'লুকান' : 'হিসাব বিশ্লেষণ'}
                       </button>
                     </span>
-                    <span>সর্বমোট: {formatBDT(overview.summary.totalCollected)}</span>
+                    <span className="text-[11px] text-slate-500 font-mono">
+                      সর্বমোট: {formatBDT(overview.summary.totalCollected)}
+                    </span>
                   </div>
                 </div>
 
-                <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
+                <div className="bg-white border border-red-200 rounded-xl p-5 flex flex-col justify-between">
                   <div>
-                    <div className="text-xs text-slate-500 font-medium">মাঠে অবশিষ্ট বকেয়া পাওনা</div>
-                    <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-[#F58220] mt-2">
+                    <div className="text-xs sm:text-sm text-red-600 font-bold">মাঠে অবশিষ্ট বকেয়া পাওনা</div>
+                    <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-red-600 mt-2">
                       {formatBDT(overview.summary.totalDue)}
                     </div>
                   </div>
@@ -1919,6 +2172,85 @@ export function AdminConsole({
                     </span>
                     <span>মুনাফাসহ: {formatBDT(overview.summary.totalPayable)}</span>
                   </div>
+                </div>
+              </div>
+
+              {/* Running Month Active Loan Collection Tracker (Paid vs Unpaid) */}
+              <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      চলমান কিস্তি — রানিং মাসের আদায় অবস্থান ({runningMonth})
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      মোট {toBanglaDigits(runningMonthStats.totalRunningLoans)}টি চলমান কিস্তি ({toBanglaDigits(runningMonthStats.totalRunningMembers)} জন গ্রাহক) এর মধ্যে রানিং মাসে কারা জমা করেছে ও কারা এখনো জমা করেনি
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs text-slate-600 font-medium">মাস নির্বাচন:</label>
+                    <input
+                      type="month"
+                      value={runningMonth}
+                      onChange={(e) => e.target.value && setRunningMonth(e.target.value)}
+                      className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMemberFilter('active');
+                      setMemberPage(1);
+                      setActiveTab('members');
+                    }}
+                    className="text-left p-4 rounded-xl border border-slate-200 bg-slate-50 hover:border-slate-300 transition-colors"
+                  >
+                    <div className="text-xs text-slate-600 font-medium">মোট চলমান কিস্তি</div>
+                    <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                      {toBanglaDigits(runningMonthStats.totalRunningMembers)} জন{' '}
+                      <span className="text-xs font-normal text-slate-500">
+                        ({toBanglaDigits(runningMonthStats.totalRunningLoans)}টি ঋণ)
+                      </span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMemberFilter('paid_month');
+                      setMemberPage(1);
+                      setActiveTab('members');
+                    }}
+                    className="text-left p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 transition-colors"
+                  >
+                    <div className="text-xs text-[#0B5D38] font-bold">রানিং মাসে জমা করেছে</div>
+                    <div className="text-2xl font-bold font-mono tabular-nums text-[#0B5D38] mt-1">
+                      {toBanglaDigits(runningMonthStats.paidMemberIds.size)} জন{' '}
+                      <span className="text-xs font-normal text-emerald-800">
+                        ({toBanglaDigits(runningMonthStats.paidLoansCount)}টি কিস্তি · তালিকা দেখুন →)
+                      </span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMemberFilter('unpaid_month');
+                      setMemberPage(1);
+                      setActiveTab('members');
+                    }}
+                    className="text-left p-4 rounded-xl border border-red-200 bg-red-50/70 hover:bg-red-100/70 transition-colors"
+                  >
+                    <div className="text-xs text-red-600 font-bold">রানিং মাসে জমা করেনি</div>
+                    <div className="text-2xl font-bold font-mono tabular-nums text-red-600 mt-1">
+                      {toBanglaDigits(runningMonthStats.unpaidMemberIds.size)} জন{' '}
+                      <span className="text-xs font-normal text-red-700">
+                        ({toBanglaDigits(runningMonthStats.unpaidLoansCount)}টি কিস্তি · তালিকা দেখুন →)
+                      </span>
+                    </div>
+                  </button>
                 </div>
               </div>
 
@@ -2238,7 +2570,7 @@ export function AdminConsole({
                                 </div>
                               </td>
                               <td className="px-4 py-2.5 font-mono text-slate-600">{ins.receipt_no}</td>
-                              <td className="px-4 py-2.5 text-slate-600">{formatBanglaDate(ins.paid_at)}</td>
+                              <td className="px-4 py-2.5 font-sans text-slate-600">{formatBanglaDate(ins.paid_at)}</td>
                               <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-[#0B5D38]">
                                 {formatBDT(ins.amount)}
                               </td>
@@ -2306,6 +2638,71 @@ export function AdminConsole({
           {/* TAB 2: MEMBERS & KISTI MANAGEMENT */}
           {activeTab === 'members' && (
             <div className="space-y-4">
+              {/* Running Month Paid vs Unpaid Quick Split */}
+              <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-slate-900">
+                    চলমান কিস্তির রানিং মাস ({runningMonth}) আদায় আলাদা তালিকা:
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-slate-500">রানিং মাস:</span>
+                    <input
+                      type="month"
+                      value={runningMonth}
+                      onChange={(e) => e.target.value && setRunningMonth(e.target.value)}
+                      className="px-2 py-1 text-xs bg-slate-50 border border-slate-300 rounded-md font-mono"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMemberFilter(memberFilter === 'paid_month' ? 'all' : 'paid_month');
+                      setMemberPage(1);
+                    }}
+                    className={`flex items-center justify-between px-4 py-3 rounded-xl border text-left transition-colors ${
+                      memberFilter === 'paid_month'
+                        ? 'border-[#0B5D38] bg-emerald-100/80 ring-2 ring-[#0B5D38]/20'
+                        : 'border-emerald-200 bg-emerald-50/60 hover:bg-emerald-50'
+                    }`}
+                  >
+                    <div>
+                      <div className="text-xs font-bold text-[#0B5D38]">রানিং মাসে জমা করেছে</div>
+                      <div className="text-[11px] text-emerald-800 mt-0.5">
+                        চলমান {toBanglaDigits(runningMonthStats.totalRunningMembers)} জনের মধ্যে
+                      </div>
+                    </div>
+                    <div className="text-xl font-bold font-mono tabular-nums text-[#0B5D38]">
+                      {toBanglaDigits(runningMonthStats.paidMemberIds.size)} জন
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMemberFilter(memberFilter === 'unpaid_month' ? 'all' : 'unpaid_month');
+                      setMemberPage(1);
+                    }}
+                    className={`flex items-center justify-between px-4 py-3 rounded-xl border text-left transition-colors ${
+                      memberFilter === 'unpaid_month'
+                        ? 'border-red-600 bg-red-100/80 ring-2 ring-red-500/20'
+                        : 'border-red-200 bg-red-50/60 hover:bg-red-50'
+                    }`}
+                  >
+                    <div>
+                      <div className="text-xs font-bold text-red-600">রানিং মাসে জমা করেনি</div>
+                      <div className="text-[11px] text-red-700 mt-0.5">
+                        চলমান কিস্তিতে বকেয়া / আদায় বাকি
+                      </div>
+                    </div>
+                    <div className="text-xl font-bold font-mono tabular-nums text-red-600">
+                      {toBanglaDigits(runningMonthStats.unpaidMemberIds.size)} জন
+                    </div>
+                  </button>
+                </div>
+              </div>
+
               <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="relative flex-1 min-w-[240px]">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -2324,7 +2721,9 @@ export function AdminConsole({
                   {(
                     [
                       { id: 'all', label: `সকল (${toBanglaDigits(members.length)})` },
-                      { id: 'active', label: 'চলমান' },
+                      { id: 'active', label: `চলমান (${toBanglaDigits(runningMonthStats.totalRunningMembers)})` },
+                      { id: 'paid_month', label: `মাসে জমা (${toBanglaDigits(runningMonthStats.paidMemberIds.size)})` },
+                      { id: 'unpaid_month', label: `জমা হয়নি (${toBanglaDigits(runningMonthStats.unpaidMemberIds.size)})` },
                       { id: 'repeat', label: 'পুনরায় ঋণ (২+)' },
                       { id: 'overdue', label: 'বকেয়া' },
                       { id: 'completed', label: 'পরিশোধিত' },
@@ -2400,31 +2799,46 @@ export function AdminConsole({
                             <td className="px-4 py-3">
                               {activeLoan ? (
                                 <div>
-                                  <div className="font-mono text-slate-800 flex flex-wrap items-center gap-1.5">
-                                    <span className="font-semibold text-[#0B5D38]">{activeLoan.loan_code}</span>
-                                    <span>·</span>
-                                    <strong>
-                                      {toBanglaDigits(activeLoan.paid_installments)}/
-                                      {toBanglaDigits(activeLoan.total_installments)}
-                                    </strong>{' '}
-                                    <span>কিস্তি</span>
-                                    {activeLoan.status === 'closed' && (
-                                      <span className="px-1.5 py-0.5 text-[10px] font-sans font-semibold bg-emerald-50 text-[#0B5D38] border border-emerald-200 rounded">
-                                        সম্পন্ন · Successful
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="text-[11px] text-slate-500 mt-0.5">
-                                    অপারেটর:{' '}
-                                    <span className="font-medium text-slate-700">
-                                      {activeLoan.operator_name || activeLoan.guarantor_name || 'প্রকল্প সরাসরি'}
-                                    </span>{' '}
-                                    · আসল {formatBDT(activeLoan.principal_amount)} ·{' '}
-                                    {activeLoan.status === 'closed'
-                                      ? 'পরিশোধিত'
-                                      : `পরবর্তী: ${formatBanglaDate(activeLoan.next_due_date)}`}
-                                    {loansList.length > 1 ? ` · মোট ${toBanglaDigits(loansList.length)}টি ঋণ` : ''}
-                                  </div>
+                                    <div className="font-mono text-slate-800 flex flex-wrap items-center gap-1.5">
+                                      <span className="font-semibold text-[#0B5D38]">{activeLoan.loan_code}</span>
+                                      <span>·</span>
+                                      <strong>
+                                        {toBanglaDigits(activeLoan.paid_installments)}/
+                                        {toBanglaDigits(activeLoan.total_installments)}
+                                      </strong>{' '}
+                                      <span>কিস্তি</span>
+                                      {activeLoan.status === 'closed' ? (
+                                        <span className="px-1.5 py-0.5 text-[10px] font-sans font-semibold bg-emerald-50 text-[#0B5D38] border border-emerald-200 rounded">
+                                          সম্পন্ন · Successful
+                                        </span>
+                                      ) : runningMonthStats.paidMemberIds.has(m.id) ? (
+                                        <span className="px-1.5 py-0.5 text-[10px] font-sans font-semibold bg-emerald-50 text-[#0B5D38] border border-emerald-200 rounded">
+                                          রানিং মাসে জমা
+                                        </span>
+                                      ) : (
+                                        <span className="px-1.5 py-0.5 text-[10px] font-sans font-semibold bg-red-50 text-red-600 border border-red-200 rounded">
+                                          রানিং মাসে বাকি
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 mt-0.5">
+                                      অপারেটর:{' '}
+                                      <span className="font-medium text-slate-700">
+                                        {activeLoan.operator_name || activeLoan.guarantor_name || 'প্রকল্প সরাসরি'}
+                                      </span>{' '}
+                                      · আসল {formatBDT(activeLoan.principal_amount)} ·{' '}
+                                      {activeLoan.status === 'closed' ? (
+                                        'পরিশোধিত'
+                                      ) : (
+                                        <>
+                                          পরবর্তী:{' '}
+                                          <span className="font-sans font-semibold text-red-600">
+                                            {formatBanglaDate(activeLoan.next_due_date)}
+                                          </span>
+                                        </>
+                                      )}
+                                      {loansList.length > 1 ? ` · মোট ${toBanglaDigits(loansList.length)}টি ঋণ` : ''}
+                                    </div>
                                   {activeLoan.notes && (
                                     <div className="text-[11px] text-amber-700 mt-0.5 line-clamp-1">{activeLoan.notes}</div>
                                   )}
@@ -3448,7 +3862,7 @@ export function AdminConsole({
                   </div>
                   <div className="text-right text-xs text-slate-600">
                     <div className="text-sm font-bold text-slate-900">সমন্বিত আর্থিক বিবরণী ও রিকভারি প্রতিবেদন</div>
-                    <div>তারিখ: {formatBanglaDate(new Date().toISOString())}</div>
+                    <div className="font-sans">তারিখ: {formatBanglaDate(new Date().toISOString())}</div>
                   </div>
                 </div>
 
@@ -3670,6 +4084,7 @@ export function AdminConsole({
                         <tr>
                           <th className="border border-slate-200 px-3 py-2 text-left">ঋণ ও সদস্য</th>
                           <th className="border border-slate-200 px-3 py-2 text-left">নাম ও মোবাইল</th>
+                          <th className="border border-slate-200 px-3 py-2 text-left">লোন গ্রহণের তারিখ</th>
                           <th className="border border-slate-200 px-3 py-2 text-right">কিস্তি</th>
                           <th className="border border-slate-200 px-3 py-2 text-right">মোট প্রদেয়</th>
                           <th className="border border-slate-200 px-3 py-2 text-right">আদায়</th>
@@ -3692,14 +4107,15 @@ export function AdminConsole({
                                 ? st === 'closed' || m.status === 'completed' || dueAmt === 0
                                 : true;
                             if (!matchesTab) return false;
-                            const q = reportSearch.trim().toLowerCase();
+                            const rawQ = reportSearch.trim();
+                            const q = normalizeBanglaSearchText(rawQ);
                             if (!q) return true;
                             return (
-                              m.name.toLowerCase().includes(q) ||
-                              m.member_no.toLowerCase().includes(q) ||
-                              m.phone.includes(reportSearch.trim()) ||
-                              (m.address || '').toLowerCase().includes(q) ||
-                              (l?.loan_code || '').toLowerCase().includes(q)
+                              normalizeBanglaSearchText(m.name).includes(q) ||
+                              normalizeBanglaSearchText(m.member_no).includes(q) ||
+                              m.phone.includes(rawQ) ||
+                              normalizeBanglaSearchText(m.address || '').includes(q) ||
+                              normalizeBanglaSearchText(l?.loan_code || '').includes(q)
                             );
                           })
                           .sort((a, b) => {
@@ -3727,6 +4143,9 @@ export function AdminConsole({
                                     {m.name}
                                   </button>{' '}
                                   <span className="text-slate-500">({toBanglaDigits(m.phone)})</span>
+                                </td>
+                                <td className="border border-slate-200 px-3 py-1.5 font-sans text-slate-700 whitespace-nowrap">
+                                  {l?.start_date ? formatBanglaDate(l.start_date) : '—'}
                                 </td>
                                 <td className="border border-slate-200 px-3 py-1.5 text-right font-mono tabular-nums">
                                   {l ? `${toBanglaDigits(l.paid_installments)}/${toBanglaDigits(l.total_installments)}` : '—'}
@@ -3797,7 +4216,7 @@ export function AdminConsole({
                   <tbody className="divide-y divide-slate-200">
                     {auditLogs.map((log) => (
                       <tr key={log.id} className="hover:bg-slate-50">
-                        <td className="px-4 py-2.5 font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                        <td className="px-4 py-2.5 font-sans text-[11px] text-slate-500 whitespace-nowrap">
                           {formatBanglaDate(log.created_at)}
                         </td>
                         <td className="px-4 py-2.5">
@@ -4840,9 +5259,35 @@ export function AdminConsole({
                       {teamUsers.map((u) => {
                         const isSelf = u.id === authUser.id;
                         const isProtected = u.email?.toLowerCase() === 'burhanuddinrony@gmail.com';
+                        const isEditingRow = editingTeamUser?.id === u.id;
                         return (
                           <tr key={u.id} className="hover:bg-slate-50">
-                            <td className="px-4 py-3 font-semibold">{u.full_name}</td>
+                            <td className="px-4 py-3 font-semibold">
+                              {isEditingRow ? (
+                                <div className="space-y-1.5">
+                                  <input
+                                    type="text"
+                                    value={editingTeamUser.fullName}
+                                    onChange={(e) =>
+                                      setEditingTeamUser({ ...editingTeamUser, fullName: e.target.value })
+                                    }
+                                    placeholder="পূর্ণ নাম"
+                                    className="w-full px-2 py-1 text-xs bg-white border border-slate-300 rounded"
+                                  />
+                                  <input
+                                    type="password"
+                                    value={editingTeamUser.password}
+                                    onChange={(e) =>
+                                      setEditingTeamUser({ ...editingTeamUser, password: e.target.value })
+                                    }
+                                    placeholder="নতুন পাসওয়ার্ড (ঐচ্ছিক)"
+                                    className="w-full px-2 py-1 text-xs bg-white border border-slate-300 rounded"
+                                  />
+                                </div>
+                              ) : (
+                                u.full_name
+                              )}
+                            </td>
                             <td className="px-4 py-3 font-mono text-slate-600">
                               {u.email || u.username || u.phone}
                             </td>
@@ -4874,37 +5319,74 @@ export function AdminConsole({
                               </button>
                             </td>
                             <td className="px-4 py-3 text-right">
-                              {!isSelf && !isProtected ? (
-                                confirmDeleteUserId === u.id ? (
-                                  <div className="inline-flex items-center gap-1.5">
+                              <div className="inline-flex items-center gap-1.5">
+                                {isEditingRow ? (
+                                  <>
                                     <button
                                       type="button"
-                                      onClick={() => handleDeleteTeamUser(u.id)}
-                                      className="px-2.5 py-1 text-[11px] font-semibold bg-red-600 text-white rounded hover:bg-red-700"
+                                      onClick={(e) => handleSaveTeamUserEdit(e)}
+                                      className="px-2.5 py-1 text-[11px] font-semibold bg-[#0B5D38] text-white rounded hover:bg-[#074227]"
                                     >
-                                      নিশ্চিত মুছুন
+                                      সংরক্ষণ
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => setConfirmDeleteUserId(null)}
+                                      onClick={() => setEditingTeamUser(null)}
                                       className="px-2 py-1 text-[11px] bg-slate-100 text-slate-700 rounded"
                                     >
                                       বাতিল
                                     </button>
-                                  </div>
+                                  </>
                                 ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteUserId(u.id)}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 rounded"
-                                  >
-                                    <Trash2 className="w-3 h-3" />
-                                    বাদ দিন
-                                  </button>
-                                )
-                              ) : (
-                                <span className="text-[11px] text-slate-400">চলমান</span>
-                              )}
+                                  <>
+                                    {!isProtected && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setEditingTeamUser({
+                                            id: u.id,
+                                            fullName: u.full_name,
+                                            password: '',
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded"
+                                      >
+                                        <Edit3 className="w-3 h-3" />
+                                        নাম/পাস এডিট
+                                      </button>
+                                    )}
+                                    {!isSelf && !isProtected ? (
+                                      confirmDeleteUserId === u.id ? (
+                                        <div className="inline-flex items-center gap-1.5">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDeleteTeamUser(u.id)}
+                                            className="px-2.5 py-1 text-[11px] font-semibold bg-red-600 text-white rounded hover:bg-red-700"
+                                          >
+                                            নিশ্চিত মুছুন
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setConfirmDeleteUserId(null)}
+                                            className="px-2 py-1 text-[11px] bg-slate-100 text-slate-700 rounded"
+                                          >
+                                            বাতিল
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmDeleteUserId(u.id)}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-red-700 bg-red-50 hover:bg-red-100 rounded"
+                                        >
+                                          <Trash2 className="w-3 h-3" />
+                                          বাদ দিন
+                                        </button>
+                                      )
+                                    ) : null}
+                                  </>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -5901,7 +6383,7 @@ export function AdminConsole({
                       {detailMember.member_no} · {toBanglaDigits(detailMember.phone)}
                       {detailMember.address ? ` · ${detailMember.address}` : ''}
                     </p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
+                    <p className="text-[11px] text-slate-500 mt-0.5 font-sans">
                       {detailMember.father_or_husband ? `পিতা/স্বামী: ${detailMember.father_or_husband} · ` : ''}
                       {detailMember.occupation ? `পেশা: ${detailMember.occupation} · ` : ''}
                       {detailMember.nid ? `NID: ${toBanglaDigits(detailMember.nid)} · ` : ''}
@@ -6014,6 +6496,17 @@ export function AdminConsole({
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <div>
+                        <label className="block text-slate-600 mb-1">সদস্য আইডি (Member ID) *</label>
+                        <input
+                          type="text"
+                          required
+                          value={editMemberForm.memberNo}
+                          onChange={(e) => setEditMemberForm({ ...editMemberForm, memberNo: e.target.value })}
+                          placeholder="SMP-01"
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono font-semibold text-[#0B5D38]"
+                        />
+                      </div>
+                      <div>
                         <label className="block text-slate-600 mb-1">পূর্ণ নাম *</label>
                         <input
                           type="text"
@@ -6077,6 +6570,19 @@ export function AdminConsole({
                           onChange={(e) => setEditMemberForm({ ...editMemberForm, nid: e.target.value })}
                           className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono"
                         />
+                      </div>
+                      <div className="flex items-end pb-1">
+                        <label className="inline-flex items-center gap-2 text-[11px] text-slate-700 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={editMemberForm.syncLoanCode}
+                            onChange={(e) =>
+                              setEditMemberForm({ ...editMemberForm, syncLoanCode: e.target.checked })
+                            }
+                            className="rounded border-slate-300 text-[#0B5D38]"
+                          />
+                          <span>আইডি বদলালে প্রথম ঋণ কোডও আপডেট করুন</span>
+                        </label>
                       </div>
                     </div>
                     <button
@@ -6188,7 +6694,7 @@ export function AdminConsole({
                                 #{toBanglaDigits(memberLoans.length - idx)}ম ঋণ
                               </span>
                               <span className="font-mono font-bold text-sm text-[#0B5D38]">{loan.loan_code}</span>
-                              <span className="text-[11px] text-slate-500">
+                              <span className="font-sans text-[11px] text-slate-500">
                                 শুরু: {formatBanglaDate(loan.start_date)}
                               </span>
                             </div>
@@ -6238,6 +6744,7 @@ export function AdminConsole({
                                             ? null
                                             : {
                                                 id: loan.id,
+                                                loanCode: loan.loan_code,
                                                 principalAmount: String(loan.principal_amount),
                                                 interestRate: String(loan.interest_rate),
                                                 totalInstallments: String(loan.total_installments),
@@ -6295,6 +6802,16 @@ export function AdminConsole({
                               >
                                 <div className="font-bold text-slate-800">ঋণ সংশোধন — {loan.loan_code}</div>
                                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                  <div>
+                                    <label className="block text-[11px] text-slate-600 mb-0.5">ঋণ কোড (ID)</label>
+                                    <input
+                                      type="text"
+                                      required
+                                      value={editingLoan.loanCode}
+                                      onChange={(e) => setEditingLoan({ ...editingLoan, loanCode: e.target.value })}
+                                      className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded font-mono font-semibold text-[#0B5D38]"
+                                    />
+                                  </div>
                                   <div>
                                     <label className="block text-[11px] text-slate-600 mb-0.5">আসল টাকা (৳)</label>
                                     <input
@@ -6435,7 +6952,11 @@ export function AdminConsole({
                             </div>
                             <div>
                               <span className="text-slate-500 block text-[10px]">পরবর্তী কিস্তি</span>
-                              <span className="font-semibold text-slate-700">
+                              <span
+                                className={`font-sans font-semibold ${
+                                  loan.status === 'closed' ? 'text-slate-700' : 'text-red-600'
+                                }`}
+                              >
                                 {loan.status === 'closed' ? 'সমাপ্ত' : formatBanglaDate(loan.next_due_date)}
                               </span>
                             </div>
@@ -6549,7 +7070,7 @@ export function AdminConsole({
                                       className="px-2 py-1 bg-white border border-slate-300 rounded font-mono text-[11px]"
                                     />
                                   ) : (
-                                    formatBanglaDate(ins.paid_at)
+                                    <span className="font-sans">{formatBanglaDate(ins.paid_at)}</span>
                                   )}
                                 </td>
                                 <td className="px-3 py-1.5 font-mono text-slate-500">
@@ -7041,7 +7562,7 @@ export function AdminConsole({
                                       className="px-2 py-1 bg-white border border-slate-300 rounded font-mono text-[11px]"
                                     />
                                   ) : (
-                                    formatBanglaDate(tx.tx_date)
+                                    <span className="font-sans">{formatBanglaDate(tx.tx_date)}</span>
                                   )}
                                 </td>
                                 <td className="px-3 py-2 font-semibold">

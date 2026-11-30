@@ -360,7 +360,7 @@ export function MemberPortal({
                     <span aria-hidden="true">·</span>
                     <span className="font-semibold text-slate-700">{userTypeLabel}</span>
                     <span aria-hidden="true">·</span>
-                    <span>যোগদান: {formatBanglaDate(member.joined_at)}</span>
+                    <span className="font-sans">যোগদান: {formatBanglaDate(member.joined_at)}</span>
                   </div>
                   <h1 className="text-2xl font-bold text-slate-900">{member.name}</h1>
                   <div className="text-xs text-slate-600 flex flex-wrap gap-x-3 gap-y-1">
@@ -451,8 +451,8 @@ export function MemberPortal({
                           <div>
                             <div className="text-xs font-mono text-slate-500">
                               #{toBanglaDigits(loans.length - idx)}ম ঋণ ·{' '}
-                              <span className="font-bold text-[#0B5D38]">{loan.loan_code}</span> · শুরু:{' '}
-                              {formatBanglaDate(loan.start_date)}
+                              <span className="font-bold text-[#0B5D38]">{loan.loan_code}</span> ·{' '}
+                              <span className="font-sans">শুরু: {formatBanglaDate(loan.start_date)}</span>
                             </div>
                             <div className="text-base font-bold text-slate-900 mt-0.5">
                               {loan.purpose || 'ক্ষুদ্রঋণ'} ({toBanglaDigits(loan.interest_rate)}% চার্জ)
@@ -515,13 +515,17 @@ export function MemberPortal({
                         )}
 
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                          <div className="text-xs text-slate-500">
+                          <div className="text-xs text-slate-600">
                             {isClosed ? (
                               <span className="font-semibold text-[#0B5D38]">সম্পন্ন · Successful (পরিশোধিত)</span>
                             ) : (
-                              `পরবর্তী কিস্তি: ${formatBanglaDate(loan.next_due_date)} (${formatBDT(
-                                loan.installment_amount
-                              )})`
+                              <>
+                                পরবর্তী কিস্তি:{' '}
+                                <span className="font-sans font-semibold text-red-600">
+                                  {formatBanglaDate(loan.next_due_date)}
+                                </span>{' '}
+                                (<span className="font-mono tabular-nums">{formatBDT(loan.installment_amount)}</span>)
+                              </>
                             )}
                           </div>
                           <div className="flex items-center gap-2">
@@ -623,7 +627,7 @@ export function MemberPortal({
                         <tr key={ins.id} className="hover:bg-slate-50">
                           <td className="px-4 py-2.5 font-mono text-slate-800">{ins.receipt_no}</td>
                           <td className="px-4 py-2.5 font-mono font-semibold text-[#0B5D38]">{ins.loan_code}</td>
-                          <td className="px-4 py-2.5 text-slate-600">{formatBanglaDate(ins.paid_at)}</td>
+                          <td className="px-4 py-2.5 font-sans text-slate-600">{formatBanglaDate(ins.paid_at)}</td>
                           <td className="px-4 py-2.5 font-mono tabular-nums">{toBanglaDigits(ins.installment_no)} তম</td>
                           <td className="px-4 py-2.5 uppercase text-slate-600">
                             {ins.payment_method} {ins.trx_id ? `· ${ins.trx_id}` : ''}

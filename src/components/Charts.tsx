@@ -331,7 +331,13 @@ export function FundUtilizationChart({
     { label: 'মোট ঋণ বিতরণ (আসল)', amount: totalDisbursed, color: 'bg-[#0284C7]', note: 'মাঠে প্রদত্ত' },
     { label: 'মুনাফাসহ মোট প্রদেয় পাওনা', amount: totalPayable, color: 'bg-slate-500', note: '২০% সার্ভিস চার্জসহ' },
     { label: 'মোট কিস্তি আদায়', amount: totalCollected, color: 'bg-[#0B5D38]', note: `${toBanglaDigits(recoveryPct)}% আদায়` },
-    { label: 'মাঠে অবশিষ্ট বকেয়া (DUE)', amount: totalDue, color: 'bg-[#F58220]', note: 'প্রাপ্য কিস্তি' },
+    {
+      label: 'মাঠে অবশিষ্ট বকেয়া (DUE)',
+      amount: totalDue,
+      color: 'bg-red-600',
+      note: 'প্রাপ্য কিস্তি',
+      highlightRed: true,
+    },
     {
       label: 'হাতে নগদ স্থিতি',
       amount: currentBalance,
@@ -344,15 +350,16 @@ export function FundUtilizationChart({
     <div className="space-y-3">
       {rows.map((row) => {
         const pct = Math.max(2, Math.min(100, Math.round((Math.abs(row.amount) / maxVal) * 100)));
+        const isRed = Boolean((row as { highlightRed?: boolean }).highlightRed) || row.amount < 0;
         return (
           <div key={row.label} className="space-y-1">
             <div className="flex items-center justify-between gap-2 text-xs">
-              <div className="text-slate-700 font-medium truncate">
-                {row.label} <span className="text-[10px] text-slate-400">· {row.note}</span>
+              <div className={`font-medium truncate ${isRed ? 'text-red-600 font-bold' : 'text-slate-700'}`}>
+                {row.label} <span className="text-[10px] text-slate-400 font-normal">· {row.note}</span>
               </div>
               <div
                 className={`font-mono tabular-nums font-bold shrink-0 ${
-                  row.amount < 0 ? 'text-red-700' : 'text-slate-900'
+                  isRed ? 'text-red-600' : 'text-slate-900'
                 }`}
               >
                 {row.amount < 0 ? '-' : ''}

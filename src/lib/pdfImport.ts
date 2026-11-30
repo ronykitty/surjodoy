@@ -78,7 +78,7 @@ export function parseLedgerTextToRows(rawText: string, forceBijoyConversion = fa
 
     const normalizedParts = parts.map((p) => normalizeBanglaDigits(p));
 
-    // Heuristic extraction: find phone (11 digits starting 01), memberNo (e.g. SRJ-1001 or M-101), name (non-numeric), amounts
+    // Heuristic extraction: find phone (11 digits starting 01), memberNo (e.g. SMP-163 or M-101), name (non-numeric), amounts
     let phone = '';
     let memberNo = '';
     let name = '';
@@ -105,7 +105,7 @@ export function parseLedgerTextToRows(rawText: string, forceBijoyConversion = fa
 
     if (!name) continue;
     if (!memberNo) {
-      memberNo = `SRJ-${autoSeq++}`;
+      memberNo = `SMP-${autoSeq++}`;
     }
 
     const principalAmount = numbers[0] || 20000;
