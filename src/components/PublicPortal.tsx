@@ -671,7 +671,7 @@ export function PublicPortal({
                 <div className="lg:col-span-5 space-y-2">
                   <div className="text-xs font-semibold text-[#0B5D38]">গ্রাহক স্ব-সেবা ও ডিজিটাল পাসবুক</div>
                   <h2 className="text-xl sm:text-2xl font-bold text-slate-900">
-                    তাৎক্ষণিক কিস্তি ও বকেয়া যাচাই (নাম বা আইডি দিয়ে খুঁজুন)
+                    তাৎক্ষণিক কিস্তি ও বকেয়া যাচাই (নাম বা আইডি দিয়ে খুঁজুন)
                   </h2>
                   <p className="text-sm text-slate-600">
                     সদস্যের <strong>নাম</strong>, ঋণ আইডি (<span className="font-mono">SMP-01</span>), পিতার নাম, ঠিকানা বা মোবাইল নম্বর দিয়ে নিজের হিসাব দেখুন ও অনলাইনে কিস্তি জমা দিন।
@@ -735,7 +735,7 @@ export function PublicPortal({
             {!memberDash && trackData?.matches && trackData.matches.length > 1 && (
               <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
                 <div className="text-xs font-semibold text-slate-700">
-                  মোট {toBanglaDigits(trackData.matches.length)}টি মিল পাওয়া গেছে — আপনার পিতার নাম বা ঠিকানা দেখে নির্বাচন করুন:
+                  মোট {toBanglaDigits(trackData.matches.length)}টি মিল পাওয়া গেছে — আপনার পিতার নাম বা ঠিকানা দেখে নির্বাচন করুন:
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                   {trackData.matches.map((mItem) => {
@@ -771,7 +771,7 @@ export function PublicPortal({
                         <div className="font-bold text-slate-900 text-sm mt-1 truncate">{mItem.member.name}</div>
                         <div className="text-[11px] text-slate-600 mt-0.5 truncate">
                           {mItem.member.father_or_husband ? `${mItem.member.father_or_husband} · ` : ''}
-                          {mItem.member.address || 'বন্দর, নারায়ণগঞ্জ'}
+                          {mItem.member.address || 'বন্দর, নারায়ণগঞ্জ'}
                         </div>
                         {primaryLoan && (
                           <div className="text-[11px] text-slate-500 mt-1">
@@ -1096,7 +1096,7 @@ export function PublicPortal({
                               ? 'অনুমোদিত'
                               : pr.status === 'rejected'
                               ? 'বাতিল'
-                              : 'এডমিন অনুমোদনের অপেক্ষায়'}
+                              : 'অ্যাডমিন অনুমোদনের অপেক্ষায়'}
                           </span>
                         </div>
                       ))}
@@ -1678,14 +1678,14 @@ export function PublicPortal({
                     }}
                     className="text-[#0B5D38] font-semibold hover:underline"
                   >
-                    সদস্য নং ও মোবাইল দিয়ে পাসওয়ার্ড সেট করুন
+                    সদস্য নং ও মোবাইল দিয়ে পাসওয়ার্ড সেট করুন
                   </button>
                 </div>
               </form>
             ) : authTab === 'activate' ? (
               <form onSubmit={handleActivateMember} className="p-5 space-y-3.5">
                 <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900">
-                  ইতিপূর্বে ঋণ নেওয়া সকল গ্রাহক আপনার <strong>SMP আইডি (যেমন SMP-01)</strong> এবং নিবন্ধিত মোবাইল নম্বর যাচাই করে নিজস্ব লগইন পাসওয়ার্ড তৈরি করতে পারবেন।
+                  আগে থেকেই ঋণ নেওয়া সকল গ্রাহক আপনার <strong>SMP আইডি (যেমন SMP-01)</strong> এবং নিবন্ধিত মোবাইল নম্বর যাচাই করে নিজস্ব লগইন পাসওয়ার্ড তৈরি করতে পারবেন।
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">সদস্য / ঋণ কোড (SMP) *</label>

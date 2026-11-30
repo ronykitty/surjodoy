@@ -121,7 +121,7 @@ export function PrintModal({
                     onChange={(e) => setAutoSealToggle(e.target.checked)}
                     className="rounded border-slate-300 text-[#0B5D38]"
                   />
-                  <span>সূর্যোদয় অটো সীল</span>
+                  <span>সূর্যোদয় অটো সিল</span>
                 </label>
                 <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
                   <input
@@ -130,7 +130,7 @@ export function PrintModal({
                     onChange={(e) => setPaidDueSealToggle(e.target.checked)}
                     className="rounded border-slate-300 text-[#0B5D38]"
                   />
-                  <span>পেইড / ডিউ সীল</span>
+                  <span>পেইড / ডিউ সিল</span>
                 </label>
               </div>
             )}
@@ -551,7 +551,7 @@ export function PrintModal({
                       <th className="border border-slate-200 px-3 py-2 text-right">মোট প্রদেয়</th>
                       <th className="border border-slate-200 px-3 py-2 text-right">আদায়</th>
                       <th className="border border-slate-200 px-3 py-2 text-right">বকেয়া</th>
-                      <th className="border border-slate-200 px-3 py-2 text-center">অবস্থা (সীল)</th>
+                      <th className="border border-slate-200 px-3 py-2 text-center">অবস্থা (সিল)</th>
                     </tr>
                   </thead>
                   <tbody>

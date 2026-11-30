@@ -25,11 +25,11 @@ function sanitizePostgresUrl(raw: string): { url: string; host: string; valid: b
   }
 
   if (!/^postgres(ql)?:\/\//i.test(cleaned)) {
-    return { url: cleaned, host: '', valid: false, reason: 'URL অবশ্যই postgresql:// দিয়ে শুরু হতে হবে।' };
+    return { url: cleaned, host: '', valid: false, reason: 'URL অবশ্যই postgresql:// দিয়ে শুরু হতে হবে।' };
   }
 
   if (cleaned.includes('[YOUR-DATABASE-PASSWORD]')) {
-    return { url: cleaned, host: '', valid: false, reason: '[YOUR-DATABASE-PASSWORD] এর বদলে আসল পাসওয়ার্ড বসান।' };
+    return { url: cleaned, host: '', valid: false, reason: '[YOUR-DATABASE-PASSWORD] এর বদলে আসল পাসওয়ার্ড বসান।' };
   }
 
   // Safely encode password segment if user's DB password contains #, @, ?, / etc.
@@ -64,7 +64,7 @@ function sanitizePostgresUrl(raw: string): { url: string; host: string; valid: b
     }
     return { url: cleaned, host, valid: Boolean(parsed.username && host) };
   } catch {
-    return { url: cleaned, host: '', valid: false, reason: 'PostgreSQL URL ফরম্যাট সঠিক নয়।' };
+    return { url: cleaned, host: '', valid: false, reason: 'PostgreSQL URL ফরম্যাট সঠিক নয়।' };
   }
 }
 
@@ -711,8 +711,10 @@ async function initPostgresSchemaAndSeed(): Promise<boolean> {
       ]
     );
   } else {
-    if (existingRomman.full_name === 'রোমান খান') {
-      await dbRun("UPDATE users SET full_name = 'মোঃ নোমান মিয়া' WHERE id = ?", [existingRomman.id]);
+    if (existingRomman.full_name !== 'মোঃ নোমান মিয়া') {
+      await dbRun("UPDATE users SET full_name = 'মোঃ নোমান মিয়া', role = 'admin' WHERE id = ?", [existingRomman.id]);
+    } else {
+      await dbRun("UPDATE users SET role = 'admin' WHERE id = ?", [existingRomman.id]);
     }
     if (!existingRomman.password_hash && hashedEnvRomman) {
       await dbRun('UPDATE users SET password_hash = ? WHERE id = ?', [hashedEnvRomman, existingRomman.id]);
@@ -1359,8 +1361,10 @@ function initSqliteSchemaAndSeed(): void {
       JSON.stringify({ collectInstallments: true, addMembers: true, approvePayments: true, viewReports: true, manageUsers: true, cms: true })
     );
   } else {
-    if (existingRomman.full_name === 'রোমান খান') {
-      db.prepare("UPDATE users SET full_name = 'মোঃ নোমান মিয়া' WHERE id = ?").run(existingRomman.id);
+    if (existingRomman.full_name !== 'মোঃ নোমান মিয়া') {
+      db.prepare("UPDATE users SET full_name = 'মোঃ নোমান মিয়া', role = 'admin' WHERE id = ?").run(existingRomman.id);
+    } else {
+      db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(existingRomman.id);
     }
     if (!existingRomman.password_hash && defaultRommanPass) {
       db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(defaultRommanPass, existingRomman.id);

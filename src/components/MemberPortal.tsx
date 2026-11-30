@@ -688,7 +688,7 @@ export function MemberPortal({
                           ? 'অনুমোদিত'
                           : pr.status === 'rejected'
                           ? 'বাতিল'
-                          : 'এডমিন অনুমোদনের অপেক্ষায়'}
+                          : 'অ্যাডমিন অনুমোদনের অপেক্ষায়'}
                       </span>
                     </div>
                   ))}

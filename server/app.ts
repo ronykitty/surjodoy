@@ -347,129 +347,15 @@ export function createApiApp(): express.Express {
     });
   });
 
-  // Auth Status (Supports one-time first-run admin setup when env passcodes are unset)
-  app.get(
-    '/api/auth/status',
-    wrap(async (_req, res) => {
-      const hasEnvPasscode = Boolean(
-        process.env.ADMIN_PASSCODE?.trim() ||
-          process.env.NOMAN_ADMIN_PASSCODE?.trim() ||
-          process.env.DEFAULT_ADMIN_PASSCODE?.trim()
-      );
-      const claimedRow = await dbGet<{ value_json: string }>(
-        "SELECT value_json FROM site_settings WHERE key = 'admin_passcode_claimed'"
-      );
-      const isClaimed = claimedRow?.value_json === '1';
-      res.json({
-        needsInitialAdminSetup: !hasEnvPasscode && !isClaimed,
-        hasEnvPasscode,
-        supabaseUrl: process.env.VITE_SUPABASE_URL || '',
-        postgresHost: POSTGRES_HOST || null,
-        dbEngine: IS_POSTGRES ? 'postgres' : 'sqlite',
-        isVercel: IS_VERCEL,
-      });
-    })
-  );
-
-  // One-time first-run admin password claim (auto-locks permanently after first claim or when env passcodes are set)
-  app.post(
-    '/api/auth/claim-superadmin',
-    wrap(async (req, res) => {
-      const hasEnvPasscode = Boolean(
-        process.env.ADMIN_PASSCODE?.trim() ||
-          process.env.NOMAN_ADMIN_PASSCODE?.trim() ||
-          process.env.DEFAULT_ADMIN_PASSCODE?.trim()
-      );
-      const claimedRow = await dbGet<{ value_json: string }>(
-        "SELECT value_json FROM site_settings WHERE key = 'admin_passcode_claimed'"
-      );
-      if (hasEnvPasscode || claimedRow?.value_json === '1') {
-        res.status(403).json({ error: 'অ্যাডমিন পাসওয়ার্ড ইতিমধ্যেই নির্ধারিত আছে। সরাসরি লগইন করুন।' });
-        return;
-      }
-
-      const { identifier, password } = req.body as { identifier?: string; password?: string };
-      const cleanId = (identifier || '').trim();
-      if (!cleanId || !password || password.length < 6) {
-        res.status(400).json({ error: 'আপনার অ্যাডমিন ইমেইল বা ইউজারনেম এবং কমপক্ষে ৬ অক্ষরের নতুন পাসওয়ার্ড দিন।' });
-        return;
-      }
-
-      const target = await dbGet<{
-        id: number;
-        email: string | null;
-        username: string | null;
-        phone: string | null;
-        full_name: string;
-        role: string;
-        photo_url: string;
-        permissions_json: string;
-        is_active: number;
-      }>(
-        `SELECT id, email, username, phone, full_name, role, photo_url, permissions_json, is_active
-         FROM users
-         WHERE role IN ('superadmin', 'admin')
-           AND (LOWER(COALESCE(email, '')) = LOWER(?) OR LOWER(COALESCE(username, '')) = LOWER(?))
-         LIMIT 1`,
-        [cleanId, cleanId]
-      );
-
-      if (!target) {
-        res.status(404).json({ error: 'প্রদত্ত ইমেইল বা ইউজারনেমে কোনো অ্যাডমিন অ্যাকাউন্ট পাওয়া যায়নি।' });
-        return;
-      }
-
-      const hashed = hashPassword(password);
-      await dbRun('UPDATE users SET password_hash = ?, is_active = 1 WHERE id = ?', [hashed, target.id]);
-
-      const existingClaim = await dbGet<{ key: string }>(
-        "SELECT key FROM site_settings WHERE key = 'admin_passcode_claimed'"
-      );
-      if (existingClaim) {
-        await dbRun(
-          "UPDATE site_settings SET value_json = '1', updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE key = 'admin_passcode_claimed'",
-          [target.email || target.username || 'setup']
-        );
-      } else {
-        await dbRun(
-          "INSERT INTO site_settings (key, value_json, updated_by) VALUES ('admin_passcode_claimed', '1', ?)",
-          [target.email || target.username || 'setup']
-        );
-      }
-
-      await logAudit({
-        actorEmail: target.email || target.username || 'setup',
-        actorName: target.full_name,
-        actorRole: target.role,
-        action: 'INITIAL_ADMIN_SETUP',
-        entityType: 'user',
-        entityId: String(target.id),
-        details: `${target.full_name} প্রথমবারের মতো অ্যাডমিন পাসওয়ার্ড সেটআপ সম্পন্ন করেছেন।`,
-      });
-
-      const token = signToken({
-        userId: Number(target.id),
-        email: target.email || '',
-        username: target.username || '',
-        role: target.role,
-        fullName: target.full_name,
-      });
-
-      res.json({
-        token,
-        user: {
-          id: Number(target.id),
-          email: target.email || '',
-          username: target.username || '',
-          phone: target.phone || '',
-          role: target.role,
-          fullName: target.full_name,
-          photoUrl: target.photo_url || '',
-          permissions: JSON.parse(target.permissions_json || '{}'),
-        },
-      });
-    })
-  );
+  // Auth Status
+  app.get('/api/auth/status', (_req, res) => {
+    res.json({
+      supabaseUrl: process.env.VITE_SUPABASE_URL || '',
+      postgresHost: POSTGRES_HOST || null,
+      dbEngine: IS_POSTGRES ? 'postgres' : 'sqlite',
+      isVercel: IS_VERCEL,
+    });
+  });
 
   // Authenticated Password Change
   app.post(
@@ -485,16 +371,42 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const dbUser = await dbGet<{ id: number; password_hash: string | null }>(
-        'SELECT id, password_hash FROM users WHERE id = ?',
-        [req.auth!.userId]
-      );
+      const dbUser = await dbGet<{
+        id: number;
+        email: string | null;
+        username: string | null;
+        password_hash: string | null;
+      }>('SELECT id, email, username, password_hash FROM users WHERE id = ?', [req.auth!.userId]);
       if (!dbUser) {
         res.status(404).json({ error: 'ব্যবহারকারী পাওয়া যায়নি।' });
         return;
       }
 
-      const validCurrent = dbUser.password_hash ? verifyPassword(currentPassword, dbUser.password_hash) : false;
+      const safeEnvMatch = (input: string, envVal?: string) => {
+        const trimmed = envVal?.trim();
+        if (!trimmed) return false;
+        const a = Buffer.from(input);
+        const b = Buffer.from(trimmed);
+        return a.length === b.length && crypto.timingSafeEqual(a, b);
+      };
+
+      let validCurrent = dbUser.password_hash
+        ? verifyPassword(currentPassword, dbUser.password_hash)
+        : false;
+      if (!validCurrent && dbUser.email?.toLowerCase() === SUPERADMIN_EMAIL) {
+        validCurrent = safeEnvMatch(currentPassword, process.env.ADMIN_PASSCODE);
+      } else if (
+        !validCurrent &&
+        !dbUser.password_hash &&
+        (dbUser.email?.toLowerCase() === 'rommankhan94@gmail.com' ||
+          dbUser.email?.toLowerCase() === 'noman@surjodoy.org' ||
+          dbUser.username?.toLowerCase() === 'noman_founder')
+      ) {
+        validCurrent =
+          safeEnvMatch(currentPassword, process.env.DEFAULT_ADMIN_PASSCODE) ||
+          safeEnvMatch(currentPassword, process.env.NOMAN_ADMIN_PASSCODE);
+      }
+
       if (!validCurrent) {
         res.status(401).json({ error: 'বর্তমান পাসওয়ার্ড সঠিক নয়।' });
         return;
@@ -567,20 +479,25 @@ export function createApiApp(): express.Express {
       };
 
       if (user.email?.toLowerCase() === SUPERADMIN_EMAIL) {
-        valid = safeEnvMatch(password, process.env.ADMIN_PASSCODE);
-      } else if (
-        user.email?.toLowerCase() === 'noman@surjodoy.org' ||
-        user.username?.toLowerCase() === 'noman_founder'
-      ) {
-        valid =
-          safeEnvMatch(password, process.env.NOMAN_ADMIN_PASSCODE) ||
-          safeEnvMatch(password, process.env.DEFAULT_ADMIN_PASSCODE);
-      } else if (user.email?.toLowerCase() === 'rommankhan94@gmail.com') {
-        valid = safeEnvMatch(password, process.env.DEFAULT_ADMIN_PASSCODE);
-      }
-
-      if (!valid && user.password_hash) {
-        valid = verifyPassword(password, user.password_hash);
+        if (process.env.ADMIN_PASSCODE?.trim()) {
+          valid = safeEnvMatch(password, process.env.ADMIN_PASSCODE);
+        }
+        if (!valid && user.password_hash) {
+          valid = verifyPassword(password, user.password_hash);
+        }
+      } else {
+        if (user.password_hash) {
+          valid = verifyPassword(password, user.password_hash);
+        } else if (
+          user.email?.toLowerCase() === 'noman@surjodoy.org' ||
+          user.username?.toLowerCase() === 'noman_founder'
+        ) {
+          valid =
+            safeEnvMatch(password, process.env.NOMAN_ADMIN_PASSCODE) ||
+            safeEnvMatch(password, process.env.DEFAULT_ADMIN_PASSCODE);
+        } else if (user.email?.toLowerCase() === 'rommankhan94@gmail.com') {
+          valid = safeEnvMatch(password, process.env.DEFAULT_ADMIN_PASSCODE);
+        }
       }
 
       if (!valid) {
@@ -1250,7 +1167,7 @@ export function createApiApp(): express.Express {
 
       res.status(201).json({
         id: insertedId,
-        message: 'আপনার পেমেন্ট অনুরোধটি সফলভাবে জমা হয়েছে। এডমিন অনুমোদনের পর কিস্তি আপডেট হবে।',
+        message: 'আপনার পেমেন্ট অনুরোধটি সফলভাবে জমা হয়েছে। অ্যাডমিন অনুমোদনের পর কিস্তি আপডেট হবে।',
       });
     })
   );
@@ -1441,7 +1358,7 @@ export function createApiApp(): express.Express {
         'SELECT id, principal_amount, status, operator_name, guarantor_name FROM loans'
       );
       const OPERATOR_TOKENS: Record<string, string[]> = {
-        faysal_founder: ['ফয়সাল', 'ফয়সাল', 'faysal'],
+        faysal_founder: ['ফয়সাল', 'ফয়সাল', 'faysal'],
         noman_founder: ['নোমান', 'noman'],
         tajul_founder: ['তাজুল', 'tajul'],
         ikbal_founder: ['ইকবাল', 'ikbal'],
@@ -3060,7 +2977,7 @@ export function createApiApp(): express.Express {
       const userPassMap = new Map(users.map((u) => [Number(u.id), Boolean(u.password_hash)]));
 
       const OPERATOR_TOKENS: Record<string, string[]> = {
-        faysal_founder: ['ফয়সাল', 'ফয়সাল', 'faysal'],
+        faysal_founder: ['ফয়সাল', 'ফয়সাল', 'faysal'],
         noman_founder: ['নোমান', 'noman'],
         tajul_founder: ['তাজুল', 'tajul'],
         ikbal_founder: ['ইকবাল', 'ikbal'],
@@ -3890,10 +3807,70 @@ export function createApiApp(): express.Express {
         action: 'DELETE_USER',
         entityType: 'user',
         entityId: String(targetId),
-        details: `${target.full_name} (${target.email || target.role}) এর এক্সেস বাদ দেওয়া হয়েছে।`,
+        details: `${target.full_name} (${target.email || target.role}) এর অ্যাক্সেস বাদ দেওয়া হয়েছে।`,
       });
 
       res.json({ ok: true });
+    })
+  );
+
+  // Generate or Reset One-Time Auto-Password for Non-Superadmin Team Users
+  app.post(
+    '/api/admin/users/:id/reset-password',
+    requireAuth(['superadmin', 'admin']),
+    wrap(async (req: AuthedRequest, res) => {
+      const targetId = Number(req.params.id);
+      const { customPassword } = req.body as { customPassword?: string };
+
+      const target = await dbGet<{
+        id: number;
+        email: string | null;
+        username: string | null;
+        phone: string | null;
+        full_name: string;
+        role: string;
+      }>('SELECT id, email, username, phone, full_name, role FROM users WHERE id = ?', [targetId]);
+
+      if (!target) {
+        res.status(404).json({ error: 'ইউজার পাওয়া যায়নি।' });
+        return;
+      }
+
+      if (target.role === 'superadmin' || target.email?.toLowerCase() === SUPERADMIN_EMAIL) {
+        if (req.auth!.role !== 'superadmin') {
+          res.status(404).json({ error: 'ইউজার পাওয়া যায়নি।' });
+        } else {
+          res.status(400).json({ error: 'মূল সিস্টেম অ্যাকাউন্টের অটো-পাস রিসেট প্রযোজ্য নয়।' });
+        }
+        return;
+      }
+
+      const nextPass =
+        customPassword && customPassword.trim().length >= 6
+          ? customPassword.trim()
+          : `SRJ-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+      await dbRun('UPDATE users SET password_hash = ?, is_active = 1 WHERE id = ?', [
+        hashPassword(nextPass),
+        target.id,
+      ]);
+
+      await logAudit({
+        actorEmail: req.auth!.email || req.auth!.username,
+        actorName: req.auth!.fullName,
+        actorRole: req.auth!.role,
+        action: 'RESET_USER_PASSWORD',
+        entityType: 'user',
+        entityId: String(target.id),
+        details: `${target.full_name} (${target.email || target.username || target.role}) এর জন্য নতুন অটো-পাসওয়ার্ড তৈরি করা হয়েছে।`,
+      });
+
+      res.json({
+        ok: true,
+        fullName: target.full_name,
+        identifier: target.email || target.username || target.phone || '',
+        generatedPassword: nextPass,
+      });
     })
   );
 
@@ -3933,7 +3910,7 @@ export function createApiApp(): express.Express {
           action: 'SQL_CONSOLE_QUERY',
           entityType: 'database',
           entityId: IS_POSTGRES ? 'POSTGRES' : 'SQLITE',
-          details: `প্রধান এডমিন এসকিউএল কনসোলে কোয়েরি চালিয়েছেন (${rows.length}টি সারি)।`,
+          details: `প্রধান অ্যাডমিন এসকিউএল কনসোলে কোয়েরি চালিয়েছেন (${rows.length}টি সারি)।`,
         });
 
         res.json({ rows: rows.slice(0, 200), totalRows: rows.length });
@@ -4125,6 +4102,10 @@ CREATE TABLE IF NOT EXISTS site_settings (
         dbPath: DB_PATH,
         dbEngine: IS_POSTGRES ? 'postgres' : 'sqlite',
         isVercel: IS_VERCEL,
+        postgresSourceVar: POSTGRES_SOURCE_VAR || null,
+        postgresHost: POSTGRES_HOST || null,
+        postgresConfigValid: POSTGRES_CONFIG_VALID,
+        postgresConfigReason: POSTGRES_CONFIG_REASON || null,
       });
     })
   );

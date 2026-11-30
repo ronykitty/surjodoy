@@ -23,7 +23,7 @@ export function SurjodoyAutoSeal({
   return (
     <div
       className={`inline-flex flex-col items-center justify-center select-none -rotate-6 ${dim} ${className}`}
-      title="সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — অনুমোদিত ডিজিটাল সীল"
+      title="সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — অনুমোদিত ডিজিটাল সিল"
     >
       <svg viewBox="0 0 160 160" className="w-full h-full overflow-visible">
         <defs>
@@ -78,7 +78,7 @@ export function SurjodoyAutoSeal({
           অনুমোদিত
         </text>
         <text x="80" y="100" textAnchor="middle" fill={stroke} fontSize="7.4" fontWeight="600">
-          {refCode ? refCode : 'অটো ডিজিটাল সীল'}
+          {refCode ? refCode : 'অটো ডিজিটাল সিল'}
         </text>
         <text x="80" y="110" textAnchor="middle" fill={accent} fontSize="6.8" fontWeight="700">
           {displayDate}

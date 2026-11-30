@@ -430,7 +430,7 @@ export function FounderCapitalBarChart({ investors }: { investors: InvestorRecor
 }
 
 const METHOD_META: Record<string, { label: string; color: string }> = {
-  cash: { label: 'নগদ (Cash)', color: 'bg-[#0B5D38]' },
+  cash: { label: 'নগদ ক্যাশ (Cash)', color: 'bg-[#0B5D38]' },
   bkash: { label: 'বিকাশ (bKash)', color: 'bg-pink-600' },
   nagad: { label: 'নগদ (Nagad)', color: 'bg-[#F58220]' },
   rocket: { label: 'রকেট (Rocket)', color: 'bg-purple-600' },
