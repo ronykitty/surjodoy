@@ -1,0 +1,46 @@
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+
+export const SUPABASE_URL =
+  import.meta.env.VITE_SUPABASE_URL || 'https://emlqdupekpnckvslphws.supabase.co';
+
+export const SUPABASE_PUBLISHABLE_KEY =
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+  import.meta.env.VITE_SUPABASE_ANON_KEY ||
+  '';
+
+export const supabase: SupabaseClient | null =
+  SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY
+    ? createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+        auth: {
+          persistSession: false,
+        },
+      })
+    : null;
+
+export async function checkSupabaseConnectivity(): Promise<{ connected: boolean; detail: string }> {
+  try {
+    const res = await fetch('/api/auth/status');
+    const data = (await res.json()) as { dbEngine?: string; supabaseUrl?: string };
+    if (data.dbEngine === 'postgres') {
+      return { connected: true, detail: 'Supabase PostgreSQL সরাসরি সংযুক্ত রয়েছে।' };
+    }
+    if (!SUPABASE_PUBLISHABLE_KEY) {
+      return {
+        connected: false,
+        detail: 'প্রিভিউ মোডে SQLite চলছে; Supabase-এর জন্য DATABASE_URL ও VITE_SUPABASE_PUBLISHABLE_KEY সেট করুন।',
+      };
+    }
+    const restRes = await fetch(`${SUPABASE_URL}/rest/v1/`, {
+      headers: {
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+      },
+    });
+    if (restRes.ok || restRes.status === 200 || restRes.status === 404) {
+      return { connected: true, detail: 'Supabase API গেটওয়ে সচল রয়েছে।' };
+    }
+    return { connected: false, detail: `HTTP ${restRes.status}` };
+  } catch (err) {
+    return { connected: false, detail: err instanceof Error ? err.message : 'সংযোগ ব্যর্থ' };
+  }
+}
