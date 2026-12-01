@@ -34,15 +34,6 @@ import { BanglaQrCard } from './BanglaQrCard';
 import { PaidDueSeal } from './OfficialSeal';
 import { PrintModal, PrintableReceiptData } from './PrintModal';
 
-interface PublicSummary {
-  memberCount: number;
-  totalDisbursed: number;
-  totalCollected: number;
-  totalOutstanding: number;
-  totalLoans: number;
-  investorCapital: number;
-}
-
 interface TrackResult {
   member: MemberRecord;
   loans: LoanRecord[];
@@ -78,7 +69,6 @@ export function PublicPortal({
   onNavigateMember,
 }: PublicPortalProps) {
   const [siteContent, setSiteContent] = useState<SiteContent>(CLIENT_DEFAULT_SITE_CONTENT);
-  const [summary, setSummary] = useState<PublicSummary | null>(null);
 
   // Live Hero Carousel State
   const [activeSlideIdx, setActiveSlideIdx] = useState(0);
@@ -144,13 +134,6 @@ export function PublicPortal({
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data && data.siteTitle) setSiteContent(data);
-      })
-      .catch(() => {});
-
-    fetch('/api/public/summary')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data) setSummary(data);
       })
       .catch(() => {});
   }, []);
@@ -1106,33 +1089,6 @@ export function PublicPortal({
               </div>
             )}
 
-            {/* 4-Column Live Impact KPI Strip */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="p-5 rounded-xl bg-white border border-slate-200">
-                <div className="text-xs text-slate-500">নিবন্ধিত সদস্য ও ঋণ হিসাব</div>
-                <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-                  {summary ? `${toBanglaDigits(summary.memberCount)} জন` : '—'}
-                </div>
-              </div>
-              <div className="p-5 rounded-xl bg-white border border-slate-200">
-                <div className="text-xs text-slate-500">মোট ঋণ বিতরণ</div>
-                <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-                  {summary ? formatBDT(summary.totalDisbursed) : '—'}
-                </div>
-              </div>
-              <div className="p-5 rounded-xl bg-white border border-slate-200">
-                <div className="text-xs text-slate-500">মোট কিস্তি আদায়</div>
-                <div className="text-2xl font-bold font-mono tabular-nums text-[#0B5D38] mt-1">
-                  {summary ? formatBDT(summary.totalCollected) : '—'}
-                </div>
-              </div>
-              <div className="p-5 rounded-xl bg-white border border-slate-200">
-                <div className="text-xs text-slate-500">সম্মিলিত মূলধন তহবিল</div>
-                <div className="text-2xl font-bold font-mono tabular-nums text-[#F58220] mt-1">
-                  {summary ? formatBDT(summary.investorCapital) : '—'}
-                </div>
-              </div>
-            </div>
           </div>
         </section>
 

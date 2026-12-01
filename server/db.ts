@@ -417,7 +417,7 @@ export function loadPdfSeed(): PdfSeedPayload | null {
   return null;
 }
 
-const BOOTSTRAP_VERSION = 'v2026_12_26_smp_r1';
+const BOOTSTRAP_VERSION = 'v2026_12_26_smp_r2';
 
 async function pgBatchInsert<T = Record<string, unknown>>(
   client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: T[] }> },
@@ -1612,6 +1612,10 @@ function initSqliteSchemaAndSeed(): void {
 function cleanBijoyString(str: string): string {
   if (!str) return str;
   return str
+    .normalize('NFC')
+    .replace(/\u09AF\u09BC/g, 'য়')
+    .replace(/\u09A1\u09BC/g, 'ড়')
+    .replace(/\u09A2\u09BC/g, 'ঢ়')
     .replace(/Rvbyqvwi/g, 'জানুয়ারি')
     .replace(/Rvby\s*26/g, 'জানু ২৬')
     .replace(/\bRyb\b/g, 'জুন')
@@ -1626,6 +1630,41 @@ function cleanBijoyString(str: string): string {
     .replace(/আব্দুর inমাb/g, 'আব্দুর রহমান')
     .replace(/KvPucyi/g, 'কাঁচপুর')
     .replace(/KvPcyi/g, 'কাঁচপুর')
+    .replace(/থথঋঊইথথ/g, 'ফেব্রুয়ারি')
+    .replace(/থথগঅজথথ/g, 'মার্চ')
+    .replace(/থথঅচজথথ/g, 'এপ্রিল')
+    .replace(/থথঅটএথথ/g, 'আগস্ট')
+    .replace(/থথঝঅঐঊজঅথথ/g, 'সাহেরা')
+    .replace(/থথঝঅওউটখথথ/g, 'সাইফুল')
+    .replace(/থথজটঐটখথথ/g, 'রুহুল')
+    .replace(/থথঅঘঙডঅজথথ/g, 'আনোয়ার')
+    .replace(/mvBdzj Bmjvg/g, 'সাইফুল ইসলাম')
+    .replace(/\bAvjx\b/g, 'আলী')
+    .replace(/\beKi\b/g, 'বকর')
+    .replace(/\bkvgxg\b/g, 'শামীম')
+    .replace(/20K/g, '২০K')
+    .replace(/জুন 26 মাসে/g, 'জুন ২৬ মাসে')
+    .replace(/মারষ্ণফ/g, 'মারুফ')
+    .replace(/শাইফzল/g, 'শাইফুল')
+    .replace(/সাইফzল/g, 'সাইফুল')
+    .replace(/শফিকzল/g, 'শফিকুল')
+    .replace(/ইয়াকzব/g, 'ইয়াকুব')
+    .replace(/কzলসুম/g, 'কুলসুম')
+    .replace(/কzমার/g, 'কুমার')
+    .replace(/বম্ভz/g, 'বন্ধু')
+    .replace(/খাদিজা আক্রার/g, 'খাদিজা আক্তার')
+    .replace(/অলিি্ল্রক/g, 'অলিম্পিক')
+    .replace(/্রদয়/g, 'হৃদয়')
+    .replace(/দেৌলত/g, 'দৌলত')
+    .replace(/মাধ্লম/g, 'মাধ্যম')
+    .replace(/রজ্ঞব/g, 'রজ্জব')
+    .replace(/শরফি/g, 'শরিফ')
+    .replace(/আমরি আলী/g, 'আমির আলী')
+    .replace(/ে্রশনারি/g, 'স্টেশনারি')
+    .replace(/সিলিম্বার কনো/g, 'সিলিন্ডার কেনা')
+    .replace(/উল্রাহ/g, 'উল্লাহ')
+    .replace(/মো্রন্তাকিম/g, 'মোস্তাকিম')
+    .replace(/রেহনো/g, 'রেহেনা')
     .replace(/^3 টি খাতা বাবদ/g, '৩ টি খাতা বাবদ')
     .replace(/^02 টি খাতা/g, '০২ টি খাতা');
 }

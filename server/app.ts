@@ -794,58 +794,14 @@ export function createApiApp(): express.Express {
     })
   );
 
-  // Public Summary Stats
+  // Public Service Status (Confidential financial figures are restricted to authenticated dashboards)
   app.get(
     '/api/public/summary',
     wrap(async (_req, res) => {
-      const memberCountRow = await dbGet<{ c: string | number }>('SELECT COUNT(*) as c FROM members');
-      const loanStats = await dbGet<{
-        totalDisbursed: string | number;
-        totalCollected: string | number;
-        totalOutstanding: string | number;
-        totalLoans: string | number;
-      }>(
-        `SELECT
-           COALESCE(SUM(principal_amount), 0) as "totalDisbursed",
-           COALESCE(SUM(paid_amount), 0) as "totalCollected",
-           COALESCE(SUM(total_payable - paid_amount), 0) as "totalOutstanding",
-           COUNT(*) as "totalLoans"
-         FROM loans`
-      );
-      const investorRow = await dbGet<{ totalCapital: string | number; totalProfitWithdrawn: string | number }>(
-        'SELECT COALESCE(SUM(invested_amount), 0) as "totalCapital", COALESCE(SUM(profit_withdrawn), 0) as "totalProfitWithdrawn" FROM investors'
-      );
-      const otherRow = await dbGet<{ otherIncome: string | number; otherExpense: string | number }>(
-        `SELECT
-          (SELECT COALESCE(SUM(amount), 0) FROM other_ledger WHERE entry_type = 'income') as "otherIncome",
-          (SELECT COALESCE(SUM(amount), 0) FROM other_ledger WHERE entry_type = 'expense') as "otherExpense"`
-      );
-
-      const b = computeSeedBaselines();
-      const totalDisbursed = Number(loanStats?.totalDisbursed || 0);
-      const totalCollected = Number(loanStats?.totalCollected || 0);
-      const investorCapital = Number(investorRow?.totalCapital || 0);
-      const profitWithdrawn = Number(investorRow?.totalProfitWithdrawn || 0);
-      const otherIncome = Number(otherRow?.otherIncome || 0);
-      const otherExpense = Number(otherRow?.otherExpense || 0);
-
-      const currentBalance =
-        b.baseCashBalance +
-        (investorCapital - b.baseCapital) +
-        (totalCollected - b.baseCollected) +
-        (otherIncome - b.baseOtherIncome) -
-        (totalDisbursed - b.baseDisbursed) -
-        (otherExpense - b.baseOtherExpense) -
-        profitWithdrawn;
-
       res.json({
-        memberCount: Number(memberCountRow?.c || 0),
-        totalDisbursed,
-        totalCollected,
-        totalOutstanding: Number(loanStats?.totalOutstanding || 0),
-        totalLoans: Number(loanStats?.totalLoans || 0),
-        investorCapital,
-        currentBalance,
+        status: 'ok',
+        serviceActive: true,
+        location: 'বন্দর, নারায়ণগঞ্জ-১৪০০',
       });
     })
   );

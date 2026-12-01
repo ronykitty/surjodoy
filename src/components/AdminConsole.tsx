@@ -61,8 +61,10 @@ import {
   FounderCapitalBarChart,
   FounderMonthlySavingsChart,
   FundUtilizationChart,
+  MonthlyRecoveryCurveChart,
   PaymentMethodAndLedgerChart,
   PortfolioDonutChart,
+  RunningMonthDonutChart,
 } from './Charts';
 import { PaidDueSeal, SurjodoyAutoSeal } from './OfficialSeal';
 import { PrintModal, PrintableReceiptData } from './PrintModal';
@@ -1916,7 +1918,7 @@ export function AdminConsole({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-6">
+        <main className="flex-1 p-3.5 sm:p-6 pb-20 lg:pb-6 max-w-7xl w-full mx-auto space-y-5 sm:space-y-6">
           {dataLoadError && (
             <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-red-800">
               <span>{dataLoadError}</span>
@@ -1961,9 +1963,15 @@ export function AdminConsole({
               {/* Executive Title & Period Bar */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                  <h1 className="text-xl font-bold text-slate-900">
-                    সূর্যোদয় ক্ষুদ্রঋণ — লাইভ আর্থিক ড্যাশবোর্ড
-                  </h1>
+                  <div className="flex items-center gap-2.5">
+                    <span className="relative flex h-2.5 w-2.5 shrink-0">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#0B5D38]" />
+                    </span>
+                    <h1 className="text-lg sm:text-xl font-bold text-slate-900">
+                      সূর্যোদয় ক্ষুদ্রঋণ — লাইভ আর্থিক ড্যাশবোর্ড
+                    </h1>
+                  </div>
                   <p className="text-xs text-slate-500 mt-0.5">
                     প্রকল্পের মোট পুঁজি, কিস্তি আদায়, মাঠ বকেয়া ও আয়-ব্যয়ের সমন্বিত হিসাব (বন্দর, নারায়ণগঞ্জ)
                   </p>
@@ -2072,14 +2080,25 @@ export function AdminConsole({
                   </div>
                 </div>
 
-                <div className="bg-white border border-red-200 rounded-xl p-5 flex flex-col justify-between">
+                <div className="live-red-glow bg-gradient-to-br from-white via-white to-red-50/70 border-2 border-red-400 rounded-xl p-5 flex flex-col justify-between relative">
                   <div>
-                    <div className="text-xs sm:text-sm text-red-600 font-bold">মাঠে অবশিষ্ট বকেয়া পাওনা</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="relative flex h-2.5 w-2.5 shrink-0">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75" />
+                          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-600" />
+                        </span>
+                        <span className="text-xs sm:text-sm text-red-600 font-bold">মাঠে অবশিষ্ট বকেয়া পাওনা</span>
+                      </div>
+                      <span className="text-[10px] font-bold text-red-700 bg-red-100 px-2 py-0.5 rounded-md whitespace-nowrap">
+                        বকেয়া সতর্কতা
+                      </span>
+                    </div>
                     <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-red-600 mt-2">
                       {formatBDT(overview.summary.totalDue)}
                     </div>
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-3 pt-3 border-t border-slate-100 flex items-center justify-between font-mono tabular-nums">
+                  <div className="text-[11px] text-slate-600 mt-3 pt-3 border-t border-red-200/70 flex flex-wrap items-center justify-between gap-1 font-mono tabular-nums">
                     <span>
                       {dashPeriod === 'all' ? 'মোট বিতরণ' : 'এই সময়ের বিতরণ'}: {formatBDT(periodDisbursed)}
                     </span>
@@ -2154,9 +2173,18 @@ export function AdminConsole({
                       setMemberPage(1);
                       setActiveTab('members');
                     }}
-                    className="text-left p-4 rounded-xl border border-red-200 bg-red-50/70 hover:bg-red-100/70 transition-colors"
+                    className="live-red-glow text-left p-4 rounded-xl border-2 border-red-400 bg-red-50/90 hover:bg-red-100/80 transition-colors"
                   >
-                    <div className="text-xs text-red-600 font-bold">রানিং মাসে জমা করেনি</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-2 text-xs text-red-600 font-bold">
+                        <span className="relative flex h-2.5 w-2.5 shrink-0">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75" />
+                          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-600" />
+                        </span>
+                        রানিং মাসে জমা করেনি
+                      </span>
+                      <span className="text-[10px] font-bold text-red-700 bg-red-100 px-1.5 py-0.5 rounded">বাকি</span>
+                    </div>
                     <div className="text-2xl font-bold font-mono tabular-nums text-red-600 mt-1">
                       {toBanglaDigits(runningMonthStats.unpaidMemberIds.size)} জন{' '}
                       <span className="text-xs font-normal text-red-700">
@@ -2355,10 +2383,10 @@ export function AdminConsole({
 
               {/* Row 3: Charts Row */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6">
+                <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
                   <CashflowChart data={overview.monthlySeries} />
                 </div>
-                <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between">
+                <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 flex flex-col justify-between">
                   <div>
                     <h3 className="text-base font-bold text-slate-900">ঋণ পোর্টফোলিও অবস্থা</h3>
                     <p className="text-xs text-slate-500 mt-0.5 mb-5">চলমান, পরিশোধিত এবং বকেয়া ঋণের অনুপাত</p>
@@ -2368,6 +2396,24 @@ export function AdminConsole({
                     closedLoans={overview.summary.closedLoans || 0}
                     overdueLoans={overview.summary.overdueLoans || 0}
                   />
+                </div>
+              </div>
+
+              {/* Row 3A: Smart Running Month Donut & Recovery Trend Curve */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 flex flex-col justify-between">
+                  <div className="mb-4">
+                    <h3 className="text-sm font-bold text-slate-900">রানিং মাসের কিস্তি আদায় অনুপাত</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">চলমান কিস্তির মধ্যে জমা বনাম বকেয়া হার</p>
+                  </div>
+                  <RunningMonthDonutChart
+                    paidCount={runningMonthStats.paidLoansCount}
+                    unpaidCount={runningMonthStats.unpaidLoansCount}
+                    runningMonth={runningMonth}
+                  />
+                </div>
+                <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
+                  <MonthlyRecoveryCurveChart data={overview.monthlySeries} />
                 </div>
               </div>
 
@@ -2597,14 +2643,20 @@ export function AdminConsole({
                       setMemberFilter(memberFilter === 'unpaid_month' ? 'all' : 'unpaid_month');
                       setMemberPage(1);
                     }}
-                    className={`flex items-center justify-between px-4 py-3 rounded-xl border text-left transition-colors ${
+                    className={`live-red-glow flex items-center justify-between px-4 py-3 rounded-xl border-2 text-left transition-colors ${
                       memberFilter === 'unpaid_month'
-                        ? 'border-red-600 bg-red-100/80 ring-2 ring-red-500/20'
-                        : 'border-red-200 bg-red-50/60 hover:bg-red-50'
+                        ? 'border-red-600 bg-red-100/90 ring-2 ring-red-500/20'
+                        : 'border-red-400 bg-red-50/80 hover:bg-red-100/70'
                     }`}
                   >
                     <div>
-                      <div className="text-xs font-bold text-red-600">রানিং মাসে জমা করেনি</div>
+                      <div className="flex items-center gap-2 text-xs font-bold text-red-600">
+                        <span className="relative flex h-2.5 w-2.5 shrink-0">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75" />
+                          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-600" />
+                        </span>
+                        রানিং মাসে জমা করেনি
+                      </div>
                       <div className="text-[11px] text-red-700 mt-0.5">
                         চলমান কিস্তিতে বকেয়া / আদায় বাকি
                       </div>
@@ -2616,8 +2668,8 @@ export function AdminConsole({
                 </div>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="relative flex-1 min-w-[240px]">
+              <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="relative flex-1 min-w-0">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
@@ -2630,7 +2682,7 @@ export function AdminConsole({
                     className="w-full pl-9 pr-4 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
                   />
                 </div>
-                <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
+                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full">
                   {(
                     [
                       { id: 'all', label: `সকল (${toBanglaDigits(members.length)})` },
@@ -2649,7 +2701,7 @@ export function AdminConsole({
                         setMemberFilter(f.id);
                         setMemberPage(1);
                       }}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                      className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                         memberFilter === f.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
                       }`}
                     >
@@ -2660,7 +2712,164 @@ export function AdminConsole({
               </div>
 
               <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="overflow-x-auto">
+                {/* Mobile Card List View (< 768px) */}
+                <div className="md:hidden divide-y divide-slate-200">
+                  {pagedMembers.map((m) => {
+                    const loansList = m.loans || [];
+                    const activeLoan = loansList.find((l) => l.status !== 'closed') || loansList[0];
+                    const due = activeLoan ? Math.max(0, activeLoan.total_payable - activeLoan.paid_amount) : 0;
+                    const userType = getMemberUserType(m);
+                    const pct = activeLoan && activeLoan.total_installments > 0
+                      ? Math.min(100, Math.round((activeLoan.paid_installments / activeLoan.total_installments) * 100))
+                      : 0;
+                    const isUnpaidMonth = activeLoan && activeLoan.status !== 'closed' && !runningMonthStats.paidMemberIds.has(m.id);
+
+                    return (
+                      <div key={m.id} className={`p-4 space-y-3 ${isUnpaidMonth ? 'bg-red-50/30' : ''}`}>
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => openMemberProfile(m)}
+                              className="shrink-0 rounded-full"
+                            >
+                              <AvatarImg src={m.photo_url} name={m.name} sizeClass="w-10 h-10" />
+                            </button>
+                            <div className="min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => openMemberProfile(m)}
+                                className="font-bold text-sm text-slate-900 hover:text-[#0B5D38] text-left truncate block max-w-full"
+                              >
+                                {m.name}
+                              </button>
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 font-mono mt-0.5">
+                                <span className="font-semibold text-[#0B5D38]">{m.member_no}</span>
+                                <span>·</span>
+                                <a href={`tel:${m.phone}`} className="underline decoration-slate-300">
+                                  {toBanglaDigits(m.phone)}
+                                </a>
+                              </div>
+                            </div>
+                          </div>
+                          <span className={`px-1.5 py-0.5 text-[10px] font-semibold border rounded shrink-0 ${userType.toneClass}`}>
+                            {userType.label}
+                          </span>
+                        </div>
+
+                        {activeLoan ? (
+                          <>
+                            <div className="space-y-1.5">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                                <span className="font-mono font-semibold text-slate-700">
+                                  {activeLoan.loan_code} · কিস্তি {toBanglaDigits(activeLoan.paid_installments)}/{toBanglaDigits(activeLoan.total_installments)}
+                                </span>
+                                {activeLoan.status === 'closed' ? (
+                                  <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-50 text-[#0B5D38] border border-emerald-200 rounded">
+                                    সম্পন্ন · Successful
+                                  </span>
+                                ) : runningMonthStats.paidMemberIds.has(m.id) ? (
+                                  <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-50 text-[#0B5D38] border border-emerald-200 rounded">
+                                    রানিং মাসে জমা
+                                  </span>
+                                ) : (
+                                  <span className="px-1.5 py-0.5 text-[10px] font-bold bg-red-100 text-red-700 border border-red-300 rounded">
+                                    রানিং মাসে বাকি
+                                  </span>
+                                )}
+                              </div>
+                              <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                                <div className="h-full bg-[#0B5D38] rounded-full" style={{ width: `${pct}%` }} />
+                              </div>
+                              {activeLoan.status !== 'closed' && (
+                                <div className="text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-1">
+                                  <span>অপারেটর: {activeLoan.operator_name || activeLoan.guarantor_name || 'প্রকল্প সরাসরি'}</span>
+                                  <span>
+                                    পরবর্তী:{' '}
+                                    <span className="font-semibold text-red-600">{formatBanglaDate(activeLoan.next_due_date)}</span>
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-2 p-2.5 bg-slate-50 border border-slate-200/80 rounded-lg text-[11px]">
+                              <div>
+                                <div className="text-slate-500">মোট প্রদেয়</div>
+                                <div className="font-mono font-bold text-slate-900">{formatBDT(activeLoan.total_payable)}</div>
+                              </div>
+                              <div>
+                                <div className="text-slate-500">আদায়</div>
+                                <div className="font-mono font-bold text-[#0B5D38]">{formatBDT(activeLoan.paid_amount)}</div>
+                              </div>
+                              <div>
+                                <div className="text-slate-500">বকেয়া</div>
+                                <div className="font-mono font-bold text-red-600">{formatBDT(due)}</div>
+                              </div>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="text-xs text-slate-400">কোনো ঋণ হিসাব নেই</div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          {canMutate && activeLoan && activeLoan.status !== 'closed' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setModalError('');
+                                setCollectTarget({ member: m, loan: activeLoan });
+                                setCollectAmount(String(activeLoan.installment_amount));
+                                setCollectTrxId('');
+                                setCollectNotes('');
+                              }}
+                              className="flex-1 py-2 px-3 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg whitespace-nowrap"
+                            >
+                              কিস্তি আদায়
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openMemberProfile(m)}
+                            className="py-2 px-3 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap"
+                          >
+                            প্রোফাইল
+                          </button>
+                          {canMutate && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setModalError('');
+                                setIssueLoanMember(m);
+                              }}
+                              className="py-2 px-3 text-xs font-semibold text-white bg-[#F58220] hover:bg-orange-600 rounded-lg whitespace-nowrap"
+                            >
+                              + নতুন ঋণ
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPrintData({
+                                member: m,
+                                loan: activeLoan,
+                                allLoans: m.loans || [],
+                                installment: m.recentInstallments?.[0],
+                                allInstallments: m.recentInstallments,
+                              })
+                            }
+                            className="p-2 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+                            aria-label="প্রিন্ট"
+                          >
+                            <Printer className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Table View (>= 768px) */}
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                       <tr>
@@ -2884,10 +3093,65 @@ export function AdminConsole({
           {/* TAB 3: ONLINE PAYMENTS */}
           {activeTab === 'payments' && overview && (
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-200">
+              <div className="px-4 sm:px-5 py-4 border-b border-slate-200">
                 <h2 className="text-base font-semibold text-slate-900">অনলাইন পেমেন্ট রিকোয়েস্ট ব্যবস্থাপনা</h2>
               </div>
-              <div className="overflow-x-auto">
+              <div className="md:hidden divide-y divide-slate-200">
+                {overview.pendingRequests.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-slate-500">কোনো পেমেন্ট অনুরোধ নেই।</div>
+                ) : (
+                  overview.pendingRequests.map((pr) => (
+                    <div key={pr.id} className="p-4 space-y-2.5 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-bold text-slate-900">{pr.member_name}</div>
+                          <div className="font-mono text-[11px] text-slate-500">
+                            {pr.member_no} · {pr.loan_code}
+                          </div>
+                        </div>
+                        <span className="font-mono tabular-nums text-sm font-bold text-[#0B5D38]">
+                          {formatBDT(pr.amount)}
+                        </span>
+                      </div>
+                      <div className="text-slate-600 font-mono">
+                        {pr.method.toUpperCase()} · {pr.sender_phone} · TrxID: <strong>{pr.trx_id}</strong>
+                      </div>
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="font-semibold">
+                          {pr.status === 'pending' ? (
+                            <span className="text-amber-700">অপেক্ষমাণ</span>
+                          ) : pr.status === 'approved' ? (
+                            <span className="text-[#0B5D38]">অনুমোদিত</span>
+                          ) : (
+                            <span className="text-red-700">বাতিল</span>
+                          )}
+                        </span>
+                        {pr.status === 'pending' && canMutate ? (
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handlePaymentDecision(pr.id, 'approved')}
+                              className="px-3.5 py-2 bg-[#0B5D38] text-white rounded-lg font-semibold"
+                            >
+                              অনুমোদন
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePaymentDecision(pr.id, 'rejected')}
+                              className="px-3.5 py-2 bg-red-50 text-red-700 rounded-lg font-semibold"
+                            >
+                              বাতিল
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">{pr.reviewed_by || '—'}</span>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                     <tr>
@@ -3320,13 +3584,13 @@ export function AdminConsole({
 
               {/* Add New Other Income / Expense (Admin & Superadmin) */}
               {['superadmin', 'admin'].includes(authUser.role) && (
-                <form onSubmit={handleAddOtherLedger} className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-end gap-3 text-xs">
+                <form onSubmit={handleAddOtherLedger} className="bg-white border border-slate-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap lg:items-end gap-3 text-xs">
                   <div>
                     <label className="block text-slate-600 mb-1">ধরন</label>
                     <select
                       value={newOtherEntry.entryType}
                       onChange={(e) => setNewOtherEntry({ ...newOtherEntry, entryType: e.target.value as 'income' | 'expense' })}
-                      className="px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
                     >
                       <option value="income">অন্যান্য আয় (+)</option>
                       <option value="expense">অন্যান্য ব্যয় (-)</option>
@@ -3338,10 +3602,10 @@ export function AdminConsole({
                       type="text"
                       value={newOtherEntry.entryMonth}
                       onChange={(e) => setNewOtherEntry({ ...newOtherEntry, entryMonth: e.target.value })}
-                      className="px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg w-32"
+                      className="w-full lg:w-32 px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
                     />
                   </div>
-                  <div className="flex-1 min-w-[200px]">
+                  <div className="sm:col-span-2 lg:flex-1 lg:min-w-[200px]">
                     <label className="block text-slate-600 mb-1">বিবরণ *</label>
                     <input
                       type="text"
@@ -3360,12 +3624,12 @@ export function AdminConsole({
                       min={1}
                       value={newOtherEntry.amount}
                       onChange={(e) => setNewOtherEntry({ ...newOtherEntry, amount: e.target.value })}
-                      className="px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono w-28"
+                      className="w-full lg:w-28 px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
                     />
                   </div>
                   <button
                     type="submit"
-                    className="px-4 py-2 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg"
+                    className="sm:col-span-2 lg:col-span-1 px-4 py-2.5 lg:py-2 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg"
                   >
                     এন্ট্রি যোগ করুন
                   </button>
@@ -3374,8 +3638,8 @@ export function AdminConsole({
 
               {/* Other Income vs Expense Searchable Ledger with Mistake Correction */}
               <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 p-1 bg-slate-100 rounded-lg text-xs">
+                <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-lg text-xs">
                     <button
                       type="button"
                       onClick={() => {
@@ -3407,7 +3671,7 @@ export function AdminConsole({
                     value={ledgerSearch}
                     onChange={(e) => setLedgerSearch(e.target.value)}
                     placeholder="মাস বা বিবরণ দিয়ে খুঁজুন..."
-                    className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg min-w-[220px]"
+                    className="w-full sm:w-auto px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg min-w-[200px]"
                   />
                 </div>
                 <div className="overflow-x-auto max-h-96">
@@ -6097,8 +6361,8 @@ export function AdminConsole({
 
       {/* Add Investor Modal */}
       {addInvestorOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md overflow-hidden shadow-xl">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92vh] overflow-y-auto shadow-xl">
             <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">নতুন বিনিয়োগকারী প্রোফাইল</h3>
               <button type="button" onClick={() => setAddInvestorOpen(false)} className="p-1 text-slate-500">
@@ -7833,6 +8097,66 @@ export function AdminConsole({
       )}
 
       {printData && <PrintModal data={printData} onClose={() => setPrintData(null)} allowSealToggle />}
+
+      {/* Sticky Mobile Bottom Quick Navigation Bar (< 1024px) */}
+      <nav
+        aria-label="মোবাইল দ্রুত নেভিগেশন"
+        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 grid grid-cols-5 h-14 px-1"
+      >
+        <button
+          type="button"
+          onClick={() => setActiveTab('overview')}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
+            activeTab === 'overview' ? 'text-[#0B5D38]' : 'text-slate-500'
+          }`}
+        >
+          <LayoutDashboard className="w-4 h-4" />
+          <span>ড্যাশবোর্ড</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('members')}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
+            activeTab === 'members' ? 'text-[#0B5D38]' : 'text-slate-500'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>গ্রাহক</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('payments')}
+          className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
+            activeTab === 'payments' ? 'text-[#0B5D38]' : 'text-slate-500'
+          }`}
+        >
+          <CreditCard className="w-4 h-4" />
+          <span>পেমেন্ট</span>
+          {pendingPayments.length > 0 && (
+            <span className="absolute top-1 right-3 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-mono font-bold flex items-center justify-center">
+              {toBanglaDigits(pendingPayments.length)}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('ledger')}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
+            activeTab === 'ledger' ? 'text-[#0B5D38]' : 'text-slate-500'
+          }`}
+        >
+          <FileSpreadsheet className="w-4 h-4" />
+          <span>আয়-ব্যয়</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(true)}
+          className="flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-slate-600"
+        >
+          <Menu className="w-4 h-4" />
+          <span>সব মেনু</span>
+        </button>
+      </nav>
     </div>
   );
 }

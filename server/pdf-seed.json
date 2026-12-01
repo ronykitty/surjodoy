@@ -20,7 +20,7 @@
   "founders": [
     {
       "code": "INV-01",
-      "fullName": "মোঃ ফয়সাল",
+      "fullName": "মোঃ ফয়সাল",
       "fatherName": "মোঃ তাওলাদ হোসান",
       "nid": "6006995952",
       "username": "faysal_founder",
@@ -32,8 +32,8 @@
     },
     {
       "code": "INV-02",
-      "fullName": "মোঃ নোমান মিয়া",
-      "fatherName": "মোঃ ওয়াহাব",
+      "fullName": "মোঃ নোমান মিয়া",
+      "fatherName": "মোঃ ওয়াহাব",
       "nid": "9154996830",
       "username": "noman_founder",
       "key": "noman",
@@ -261,55 +261,55 @@
     {
       "serial": 1,
       "month": "জানুয়ারি",
-      "description": "থথঝঅঐঊজঅথথ",
+      "description": "সাহেরা",
       "amount": 300
     },
     {
       "serial": 2,
       "month": "জানুয়ারি",
-      "description": "মোঃ আরিফ হোসেন",
+      "description": "মোঃ আরিফ হোসেন",
       "amount": 200
     },
     {
       "serial": 3,
       "month": "জানুয়ারি",
-      "description": "মোঃ হোসেন",
+      "description": "মোঃ হোসেন",
       "amount": 400
     },
     {
       "serial": 4,
       "month": "জানুয়ারি",
-      "description": "মোঃ মাসুদ",
+      "description": "মোঃ মাসুদ",
       "amount": 300
     },
     {
       "serial": 5,
       "month": "জানুয়ারি",
-      "description": "মোঃ রনি",
+      "description": "মোঃ রনি",
       "amount": 300
     },
     {
       "serial": 6,
       "month": "জানুয়ারি",
-      "description": "মোঃ ইমাম হাসান",
+      "description": "মোঃ ইমাম হাসান",
       "amount": 300
     },
     {
       "serial": 7,
       "month": "জানুয়ারি",
-      "description": "মোঃ ইসমাইল",
+      "description": "মোঃ ইসমাইল",
       "amount": 300
     },
     {
       "serial": 8,
       "month": "জানুয়ারি",
-      "description": "মোঃ রনি",
+      "description": "মোঃ রনি",
       "amount": 300
     },
     {
       "serial": 9,
       "month": "জানুয়ারি",
-      "description": "মোঃ আফজাল",
+      "description": "মোঃ আফজাল",
       "amount": 300
     },
     {
@@ -321,90 +321,90 @@
     {
       "serial": 11,
       "month": "জানুয়ারি",
-      "description": "মোঃ নাহিদ হোসেন",
+      "description": "মোঃ নাহিদ হোসেন",
       "amount": 300
     },
     {
       "serial": 12,
-      "month": "থথঋঊইথথ",
-      "description": "মোঃ সেলিম",
+      "month": "ফেব্রুয়ারি",
+      "description": "মোঃ সেলিম",
       "amount": 300
     },
     {
       "serial": 13,
-      "month": "থথঋঊইথথ",
-      "description": "মোঃ মারষ্ণফ",
+      "month": "ফেব্রুয়ারি",
+      "description": "মোঃ মারুফ",
       "amount": 300
     },
     {
       "serial": 14,
-      "month": "থথঋঊইথথ",
-      "description": "মোঃ ইয়াছিন",
+      "month": "ফেব্রুয়ারি",
+      "description": "মোঃ ইয়াছিন",
       "amount": 300
     },
     {
       "serial": 15,
-      "month": "থথঋঊইথথ",
-      "description": "থথঝঅওউটখথথ ইসলাম",
+      "month": "ফেব্রুয়ারি",
+      "description": "সাইফুল ইসলাম",
       "amount": 200
     },
     {
       "serial": 16,
-      "month": "থথঋঊইথথ",
+      "month": "ফেব্রুয়ারি",
       "description": "ইকবাল",
       "amount": 200
     },
     {
       "serial": 17,
-      "month": "থথঋঊইথথ",
+      "month": "ফেব্রুয়ারি",
       "description": "ফাহাদ",
       "amount": 300
     },
     {
       "serial": 18,
-      "month": "থথগঅজথথ",
+      "month": "মার্চ",
       "description": "আল আমিন",
       "amount": 200
     },
     {
       "serial": 19,
-      "month": "থথগঅজথথ",
+      "month": "মার্চ",
       "description": "মণ্ঠুরষ্ণল ইসলাম",
       "amount": 300
     },
     {
       "serial": 20,
-      "month": "থথগঅজথথ",
-      "description": "আরিফ হোসাইন",
+      "month": "মার্চ",
+      "description": "আরিফ হোসাইন",
       "amount": 300
     },
     {
       "serial": 21,
-      "month": "থথগঅজথথ",
-      "description": "মোঃ থথজটঐটখথথ আমিন",
+      "month": "মার্চ",
+      "description": "মোঃ রুহুল আমিন",
       "amount": 300
     },
     {
       "serial": 22,
-      "month": "থথগঅজথথ",
+      "month": "মার্চ",
       "description": "শিরিনা",
       "amount": 300
     },
     {
       "serial": 23,
-      "month": "থথগঅজথথ",
+      "month": "মার্চ",
       "description": "সবুজ",
       "amount": 300
     },
     {
       "serial": 24,
-      "month": "থথঅচজথথ",
+      "month": "এপ্রিল",
       "description": "মাজহারষ্ণল ইসলাম",
       "amount": 300
     },
     {
       "serial": 25,
-      "month": "থথঅচজথথ",
+      "month": "এপ্রিল",
       "description": "রায়হান",
       "amount": 300
     },
@@ -417,13 +417,13 @@
     {
       "serial": 27,
       "month": "মে",
-      "description": "মোঃ শাইফzল ইসলাম",
+      "description": "মোঃ শাইফুল ইসলাম",
       "amount": 300
     },
     {
       "serial": 28,
       "month": "মে",
-      "description": "মোঃ শরীফ",
+      "description": "মোঃ শরীফ",
       "amount": 300
     },
     {
@@ -441,13 +441,13 @@
     {
       "serial": 31,
       "month": "মে",
-      "description": "থথঝঅওউটখথথ ইসলাম (মাধ্লম)",
+      "description": "সাইফুল ইসলাম (মাধ্যম)",
       "amount": 200
     },
     {
       "serial": 32,
       "month": "মে",
-      "description": "খাদিজা আক্রার",
+      "description": "খাদিজা আক্তার",
       "amount": 200
     },
     {
@@ -465,7 +465,7 @@
     {
       "serial": 35,
       "month": "জুন",
-      "description": "মোসাঃ মরিয়ম",
+      "description": "মোসাঃ মরিয়ম",
       "amount": 300
     },
     {
@@ -506,68 +506,68 @@
     },
     {
       "serial": 42,
-      "month": "থথঅটএথথ",
+      "month": "আগস্ট",
       "description": "রাজু",
       "amount": 200
     },
     {
       "serial": 43,
-      "month": "থথঅটএথথ",
-      "description": "মোঃ শফিকzল",
+      "month": "আগস্ট",
+      "description": "মোঃ শফিকুল",
       "amount": 100
     },
     {
       "serial": 44,
-      "month": "থথঅটএথথ",
-      "description": "mvBdzj Bmjvg (আমির Avjx)",
+      "month": "আগস্ট",
+      "description": "সাইফুল ইসলাম (আমির আলী)",
       "amount": 200
     },
     {
       "serial": 45,
-      "month": "থথঅটএথথ",
-      "description": "মোঃ থথঝঅওউটখথথ ইসলাম",
+      "month": "আগস্ট",
+      "description": "মোঃ সাইফুল ইসলাম",
       "amount": 300
     },
     {
       "serial": 46,
-      "month": "থথঅটএথথ",
-      "description": "মোঃ রিপন মিয়া",
+      "month": "আগস্ট",
+      "description": "মোঃ রিপন মিয়া",
       "amount": 200
     },
     {
       "serial": 47,
-      "month": "থথঅটএথথ",
-      "description": "আবুল হোসেন",
+      "month": "আগস্ট",
+      "description": "আবুল হোসেন",
       "amount": 300
     },
     {
       "serial": 48,
-      "month": "থথঅটএথথ",
-      "description": "মোঃ মনির হোসেন",
+      "month": "আগস্ট",
+      "description": "মোঃ মনির হোসেন",
       "amount": 300
     },
     {
       "serial": 49,
-      "month": "থথঅটএথথ",
+      "month": "আগস্ট",
       "description": "জু্ল্রান",
       "amount": 300
     },
     {
       "serial": 50,
-      "month": "থথঅটএথথ",
+      "month": "আগস্ট",
       "description": "রায়হান ৩",
       "amount": 300
     },
     {
       "serial": 51,
       "month": "সেল্ক্লে^র",
-      "description": "মোঃ রনি (অটো চালক)",
+      "description": "মোঃ রনি (অটো চালক)",
       "amount": 200
     },
     {
       "serial": 52,
       "month": "সেল্ক্লে^র",
-      "description": "থথজটঐটখথথ আমিন হালদার",
+      "description": "রুহুল আমিন হালদার",
       "amount": 200
     },
     {
@@ -585,7 +585,7 @@
     {
       "serial": 55,
       "month": "সেল্ক্লে^র",
-      "description": "ইয়াকzব ৩০",
+      "description": "ইয়াকুব ৩০",
       "amount": 300
     },
     {
@@ -597,43 +597,43 @@
     {
       "serial": 57,
       "month": "সেল্ক্লে^র",
-      "description": "মোঃ থথঅঘঙডঅজথথ (আরিফ)",
+      "description": "মোঃ আনোয়ার (আরিফ)",
       "amount": 300
     },
     {
       "serial": 58,
-      "month": "অক্টোবর",
-      "description": "মোঃ সাইফzল ইসলাম",
+      "month": "অক্টোবর",
+      "description": "মোঃ সাইফুল ইসলাম",
       "amount": 300
     },
     {
       "serial": 59,
-      "month": "অক্টোবর",
+      "month": "অক্টোবর",
       "description": "সরাফত আলী ২",
       "amount": 200
     },
     {
       "serial": 60,
-      "month": "অক্টোবর",
+      "month": "অক্টোবর",
       "description": "সেলিনা (রাযে়রবাগ)",
       "amount": 300
     },
     {
       "serial": 61,
-      "month": "অক্টোবর",
+      "month": "অক্টোবর",
       "description": "শরিফ",
       "amount": 200
     },
     {
       "serial": 62,
-      "month": "অক্টোবর",
+      "month": "অক্টোবর",
       "description": "আফজাল",
       "amount": 300
     },
     {
       "serial": 63,
-      "month": "অক্টোবর",
-      "description": "শফিকzল (অলিি্ল্রক)",
+      "month": "অক্টোবর",
+      "description": "শফিকুল (অলিম্পিক)",
       "amount": 200
     },
     {
@@ -645,7 +645,7 @@
     {
       "serial": 65,
       "month": "নভ্লে^র",
-      "description": "্রদয়",
+      "description": "হৃদয়",
       "amount": 300
     },
     {
@@ -675,7 +675,7 @@
     {
       "serial": 70,
       "month": "ডিস্লে^র",
-      "description": "শফিকzল মালিভিটা ২০ক",
+      "description": "শফিকুল মালিভিটা ২০ক",
       "amount": 300
     },
     {
@@ -729,145 +729,145 @@
     {
       "serial": 79,
       "month": "জানু ২৬",
-      "description": "মোঃ ইমাম হাসান",
+      "description": "মোঃ ইমাম হাসান",
       "amount": 300
     },
     {
       "serial": 80,
-      "month": "থথঋঊইথথ",
+      "month": "ফেব্রুয়ারি",
       "description": "শামীম ১০ক",
       "amount": 200
     },
     {
       "serial": 81,
-      "month": "থথঋঊইথথ",
+      "month": "ফেব্রুয়ারি",
       "description": "আবুল কালাম",
       "amount": 300
     },
     {
       "serial": 82,
-      "month": "থথঋঊইথথ",
-      "description": "হোসেন",
+      "month": "ফেব্রুয়ারি",
+      "description": "হোসেন",
       "amount": 300
     },
     {
       "serial": 83,
-      "month": "থথঋঊইথথ",
+      "month": "ফেব্রুয়ারি",
       "description": "রায়হান-২ মালিভিটা",
       "amount": 300
     },
     {
       "serial": 84,
-      "month": "থথঋঊইথথ",
-      "description": "দেৌলত খান",
+      "month": "ফেব্রুয়ারি",
+      "description": "দৌলত খান",
       "amount": 200
     },
     {
       "serial": 85,
-      "month": "থথঋঊইথথ",
-      "description": "রনি (রজ্ঞব আলী)",
+      "month": "ফেব্রুয়ারি",
+      "description": "রনি (রজ্জব আলী)",
       "amount": 300
     },
     {
       "serial": 86,
-      "month": "থথগঅজথথ",
-      "description": "মোঃ রনি",
+      "month": "মার্চ",
+      "description": "মোঃ রনি",
       "amount": 300
     },
     {
       "serial": 87,
-      "month": "থথগঅজথথ",
+      "month": "মার্চ",
       "description": "হজরত আলী",
       "amount": 300
     },
     {
       "serial": 88,
-      "month": "থথগঅজথথ",
-      "description": "সোহেল",
+      "month": "মার্চ",
+      "description": "সোহেল",
       "amount": 200
     },
     {
       "serial": 89,
-      "month": "থথগঅজথথ",
+      "month": "মার্চ",
       "description": "রাসেল ভাই",
       "amount": 300
     },
     {
       "serial": 90,
-      "month": "থথগঅজথথ",
+      "month": "মার্চ",
       "description": "শিরিনা",
       "amount": 300
     },
     {
       "serial": 91,
-      "month": "থথগঅজথথ",
+      "month": "মার্চ",
       "description": "মিরাজ",
       "amount": 300
     },
     {
       "serial": 92,
-      "month": "থথগঅজথথ",
-      "description": "রনি অটো",
+      "month": "মার্চ",
+      "description": "রনি অটো",
       "amount": 300
     },
     {
       "serial": 93,
-      "month": "থথঅচজথথ",
+      "month": "এপ্রিল",
       "description": "সাইম",
       "amount": 200
     },
     {
       "serial": 94,
-      "month": "থথঅচজথথ",
+      "month": "এপ্রিল",
       "description": "সাদ্বার-২",
       "amount": 200
     },
     {
       "serial": 95,
-      "month": "থথঅচজথথ",
+      "month": "এপ্রিল",
       "description": "মিজান",
       "amount": 400
     },
     {
       "serial": 96,
-      "month": "থথঅচজথথ",
+      "month": "এপ্রিল",
       "description": "শামিম-২",
       "amount": 200
     },
     {
       "serial": 97,
-      "month": "থথঅচজথথ",
+      "month": "এপ্রিল",
       "description": "সবুজ",
       "amount": 500
     },
     {
       "serial": 98,
-      "month": "থথঅচজথথ",
+      "month": "এপ্রিল",
       "description": "অজয়",
       "amount": 200
     },
     {
       "serial": 99,
-      "month": "থথঅচজথথ",
-      "description": "শরফি (নোমান)",
+      "month": "এপ্রিল",
+      "description": "শরিফ (নোমান)",
       "amount": 300
     },
     {
       "serial": 100,
-      "month": "থথঅচজথথ",
+      "month": "এপ্রিল",
       "description": "শাহজালাল",
       "amount": 500
     },
     {
       "serial": 101,
       "month": "মে",
-      "description": "মো. হোসেন",
+      "description": "মো. হোসেন",
       "amount": 400
     },
     {
       "serial": 102,
       "month": "মে",
-      "description": "মো. আবু তাহের",
+      "description": "মো. আবু তাহের",
       "amount": 500
     },
     {
@@ -879,13 +879,13 @@
     {
       "serial": 104,
       "month": "মে",
-      "description": "খাদিজা আক্রার",
+      "description": "খাদিজা আক্তার",
       "amount": 500
     },
     {
       "serial": 105,
       "month": "মে",
-      "description": "থথজটঐটখথথ আমিন হালদার",
+      "description": "রুহুল আমিন হালদার",
       "amount": 300
     },
     {
@@ -909,7 +909,7 @@
     {
       "serial": 109,
       "month": "জুন",
-      "description": "শাইফzল ইসলাম সুজন",
+      "description": "শাইফুল ইসলাম সুজন",
       "amount": 300
     },
     {
@@ -921,25 +921,25 @@
     {
       "serial": 111,
       "month": "জুন",
-      "description": "রবিন (সাইদুলের বম্ভz)",
+      "description": "রবিন (সাইদুলের বন্ধু)",
       "amount": 200
     },
     {
       "serial": 112,
       "month": "জুলাই",
-      "description": "মনির হোসেন",
+      "description": "মনির হোসেন",
       "amount": 300
     },
     {
       "serial": 113,
       "month": "জুলাই",
-      "description": "রহমত উল্রাহ",
+      "description": "রহমত উল্লাহ",
       "amount": 300
     },
     {
       "serial": 114,
       "month": "জুলাই",
-      "description": "রনি (নবীর হোসেন)",
+      "description": "রনি (নবীর হোসেন)",
       "amount": 400
     },
     {
@@ -951,7 +951,7 @@
     {
       "serial": 116,
       "month": "জুলাই",
-      "description": "মোঃ রিপন মিয়া",
+      "description": "মোঃ রিপন মিয়া",
       "amount": 300
     },
     {
@@ -962,68 +962,68 @@
     },
     {
       "serial": 118,
-      "month": "থথঅটএথথ",
+      "month": "আগস্ট",
       "description": "আলম মিয়া",
       "amount": 300
     },
     {
       "serial": 119,
-      "month": "থথঅটএথথ",
+      "month": "আগস্ট",
       "description": "মামুন মিয়া",
       "amount": 500
     },
     {
       "serial": 120,
-      "month": "থথঅটএথথ",
-      "description": "mvBdzj Bmjvg (আমির Avjx)",
+      "month": "আগস্ট",
+      "description": "সাইফুল ইসলাম (আমির আলী)",
       "amount": 300
     },
     {
       "serial": 121,
-      "month": "থথঅটএথথ",
-      "description": "মো্রন্তাকিম",
+      "month": "আগস্ট",
+      "description": "মোস্তাকিম",
       "amount": 200
     },
     {
       "serial": 122,
-      "month": "থথঅটএথথ",
+      "month": "আগস্ট",
       "description": "তাছলিমা",
       "amount": 200
     },
     {
       "serial": 123,
-      "month": "থথঅটএথথ",
-      "description": "কzলসুম",
+      "month": "আগস্ট",
+      "description": "কুলসুম",
       "amount": 200
     },
     {
       "serial": 124,
-      "month": "থথঅটএথথ",
-      "description": "আরিফ হোসাইন (কাদির)",
+      "month": "আগস্ট",
+      "description": "আরিফ হোসাইন (কাদির)",
       "amount": 300
     },
     {
       "serial": 125,
-      "month": "থথঅটএথথ",
-      "description": "আবুল হোসেন",
+      "month": "আগস্ট",
+      "description": "আবুল হোসেন",
       "amount": 300
     },
     {
       "serial": 126,
-      "month": "থথঅটএথথ",
-      "description": "সোহাগ",
+      "month": "আগস্ট",
+      "description": "সোহাগ",
       "amount": 300
     },
     {
       "serial": 127,
       "month": "সেল্ক্লে^র",
-      "description": "রনি (নবীর হোসেন) জরিমানা",
+      "description": "রনি (নবীর হোসেন) জরিমানা",
       "amount": 400
     },
     {
       "serial": 128,
       "month": "সেল্ক্লে^র",
-      "description": "রেহনো",
+      "description": "রেহেনা",
       "amount": 500
     },
     {
@@ -1035,30 +1035,30 @@
     {
       "serial": 130,
       "month": "সেল্ক্লে^র",
-      "description": "অজয় কzমার",
+      "description": "অজয় কুমার",
       "amount": 400
     },
     {
       "serial": 131,
-      "month": "অক্টোবর",
+      "month": "অক্টোবর",
       "description": "শামীম-২ ইকবাল",
       "amount": 300
     },
     {
       "serial": 132,
-      "month": "অক্টোবর",
-      "description": "আবু eKi",
+      "month": "অক্টোবর",
+      "description": "আবু বকর",
       "amount": 500
     },
     {
       "serial": 133,
-      "month": "অক্টোবর",
+      "month": "অক্টোবর",
       "description": "মনির (ইকবাল)",
       "amount": 200
     },
     {
       "serial": 134,
-      "month": "অক্টোবর",
+      "month": "অক্টোবর",
       "description": "মামুন-২",
       "amount": 300
     },
@@ -1071,7 +1071,7 @@
     {
       "serial": 136,
       "month": "নভ্লে^র",
-      "description": "থথজটঐটখথথ আমিন হালদার",
+      "description": "রুহুল আমিন হালদার",
       "amount": 300
     },
     {
@@ -1083,7 +1083,7 @@
     {
       "serial": 138,
       "month": "নভ্লে^র",
-      "description": "মোঃ কামাল",
+      "description": "মোঃ কামাল",
       "amount": 300
     }
   ],
@@ -1091,7 +1091,7 @@
     {
       "serial": 1,
       "month": "জানুয়ারি",
-      "description": "থথঝঅঐঊজঅথথ",
+      "description": "সাহেরা",
       "amount": 100
     },
     {
@@ -1103,49 +1103,49 @@
     {
       "serial": 3,
       "month": "জানুয়ারি",
-      "description": "মোঃ আরিফ হোসেন",
+      "description": "মোঃ আরিফ হোসেন",
       "amount": 50
     },
     {
       "serial": 4,
       "month": "জানুয়ারি",
-      "description": "মোঃ হোসেন",
+      "description": "মোঃ হোসেন",
       "amount": 100
     },
     {
       "serial": 5,
       "month": "জানুয়ারি",
-      "description": "মোঃ মাসুদ",
+      "description": "মোঃ মাসুদ",
       "amount": 100
     },
     {
       "serial": 6,
       "month": "জানুয়ারি",
-      "description": "মোঃ রনি",
+      "description": "মোঃ রনি",
       "amount": 100
     },
     {
       "serial": 7,
       "month": "জানুয়ারি",
-      "description": "মোঃ ইমাম হাসান",
+      "description": "মোঃ ইমাম হাসান",
       "amount": 100
     },
     {
       "serial": 8,
       "month": "জানুয়ারি",
-      "description": "মোঃ ইসমাইল",
+      "description": "মোঃ ইসমাইল",
       "amount": 100
     },
     {
       "serial": 9,
       "month": "জানুয়ারি",
-      "description": "মোঃ রনি",
+      "description": "মোঃ রনি",
       "amount": 100
     },
     {
       "serial": 10,
       "month": "জানুয়ারি",
-      "description": "মোঃ আফজাল",
+      "description": "মোঃ আফজাল",
       "amount": 100
     },
     {
@@ -1157,7 +1157,7 @@
     {
       "serial": 12,
       "month": "জানুয়ারি",
-      "description": "মোঃ নাহিদ হোসেন ০২ টি খাতা (ফয়সাল)",
+      "description": "মোঃ নাহিদ হোসেন ০২ টি খাতা (ফয়সাল)",
       "amount": 100
     },
     {
@@ -1168,8 +1168,8 @@
     },
     {
       "serial": 14,
-      "month": "থথঋঊইথথ",
-      "description": "মোঃ সেলিম মোঃ মারষ্ণফ",
+      "month": "ফেব্রুয়ারি",
+      "description": "মোঃ সেলিম মোঃ মারুফ",
       "amount": 100
     },
     {
@@ -1180,38 +1180,38 @@
     },
     {
       "serial": 16,
-      "month": "থথঋঊইথথ",
-      "description": "মোঃ ইয়াছিন",
+      "month": "ফেব্রুয়ারি",
+      "description": "মোঃ ইয়াছিন",
       "amount": 100
     },
     {
       "serial": 17,
-      "month": "থথঋঊইথথ",
-      "description": "থথঝঅওউটখথথ ইসলাম",
+      "month": "ফেব্রুয়ারি",
+      "description": "সাইফুল ইসলাম",
       "amount": 100
     },
     {
       "serial": 18,
-      "month": "থথঋঊইথথ",
+      "month": "ফেব্রুয়ারি",
       "description": "ইকবাল",
       "amount": 100
     },
     {
       "serial": 19,
-      "month": "থথঋঊইথথ",
+      "month": "ফেব্রুয়ারি",
       "description": "ফাহাদ",
       "amount": 100
     },
     {
       "serial": 20,
-      "month": "থথগঅজথথ",
+      "month": "মার্চ",
       "description": "আল আমিন মণ্ঠুরষ্ণল ইসলাম",
       "amount": 100
     },
     {
       "serial": 21,
-      "month": "থথগঅজথথ",
-      "description": "আরিফ হোসাইন",
+      "month": "মার্চ",
+      "description": "আরিফ হোসাইন",
       "amount": 100
     },
     {
@@ -1222,8 +1222,8 @@
     },
     {
       "serial": 23,
-      "month": "থথগঅজথথ",
-      "description": "মোঃ থথজটঐটখথথ আমিন শিরিনা",
+      "month": "মার্চ",
+      "description": "মোঃ রুহুল আমিন শিরিনা",
       "amount": 100
     },
     {
@@ -1234,13 +1234,13 @@
     },
     {
       "serial": 25,
-      "month": "থথগঅজথথ",
+      "month": "মার্চ",
       "description": "সবুজ",
       "amount": 100
     },
     {
       "serial": 26,
-      "month": "থথঅচজথথ",
+      "month": "এপ্রিল",
       "description": "মাজহারষ্ণল ইসলাম রায়হান",
       "amount": 100
     },
@@ -1253,13 +1253,13 @@
     {
       "serial": 28,
       "month": "মে",
-      "description": "শরাফত আলী মোঃ শাইফzল ইসলাম",
+      "description": "শরাফত আলী মোঃ শাইফুল ইসলাম",
       "amount": 100
     },
     {
       "serial": 29,
       "month": "মে",
-      "description": "মোঃ শরীফ",
+      "description": "মোঃ শরীফ",
       "amount": 100
     },
     {
@@ -1277,7 +1277,7 @@
     {
       "serial": 32,
       "month": "মে",
-      "description": "আলম মিয়া থথঝঅওউটখথথ ইসলাম (মাধ্লম)",
+      "description": "আলম মিয়া সাইফুল ইসলাম (মাধ্যম)",
       "amount": 100
     },
     {
@@ -1289,7 +1289,7 @@
     {
       "serial": 34,
       "month": "মে",
-      "description": "খাদিজা আক্রার",
+      "description": "খাদিজা আক্তার",
       "amount": 100
     },
     {
@@ -1307,7 +1307,7 @@
     {
       "serial": 37,
       "month": "জুন",
-      "description": "মোসাঃ মরিয়ম আবু সিন্দিক",
+      "description": "মোসাঃ মরিয়ম আবু সিন্দিক",
       "amount": 100
     },
     {
@@ -1348,26 +1348,26 @@
     },
     {
       "serial": 44,
-      "month": "থথঅটএথথ",
+      "month": "আগস্ট",
       "description": "রাজু",
       "amount": 100
     },
     {
       "serial": 45,
-      "month": "থথঅটএথথ",
-      "description": "মোঃ শফিকzল",
+      "month": "আগস্ট",
+      "description": "মোঃ শফিকুল",
       "amount": 100
     },
     {
       "serial": 46,
-      "month": "থথঅটএথথ",
-      "description": "সাইফzল ইসলাম (আমরি আলী) মোঃ থথঝঅওউটখথথ ইসলাম",
+      "month": "আগস্ট",
+      "description": "সাইফুল ইসলাম (আমির আলী) মোঃ সাইফুল ইসলাম",
       "amount": 100
     },
     {
       "serial": 47,
-      "month": "থথঅটএথথ",
-      "description": "মোঃ রিপন মিয়া",
+      "month": "আগস্ট",
+      "description": "মোঃ রিপন মিয়া",
       "amount": 100
     },
     {
@@ -1378,13 +1378,13 @@
     },
     {
       "serial": 49,
-      "month": "থথঅটএথথ",
-      "description": "আবুল হোসেন মোঃ মনির হোসেন",
+      "month": "আগস্ট",
+      "description": "আবুল হোসেন মোঃ মনির হোসেন",
       "amount": 100
     },
     {
       "serial": 50,
-      "month": "থথঅটএথথ",
+      "month": "আগস্ট",
       "description": "জু্ল্রান",
       "amount": 100
     },
@@ -1396,8 +1396,8 @@
     },
     {
       "serial": 52,
-      "month": "থথঅটএথথ",
-      "description": "রায়হান ৩ মোঃ রনি (অটো চালক)",
+      "month": "আগস্ট",
+      "description": "রায়হান ৩ মোঃ রনি (অটো চালক)",
       "amount": 100
     },
     {
@@ -1409,7 +1409,7 @@
     {
       "serial": 54,
       "month": "সেল্ক্লে^র",
-      "description": "থথজটঐটখথথ আমিন হালদার",
+      "description": "রুহুল আমিন হালদার",
       "amount": 100
     },
     {
@@ -1427,13 +1427,13 @@
     {
       "serial": 57,
       "month": "সেল্ক্লে^র",
-      "description": "ইয়াকzব ৩০",
+      "description": "ইয়াকুব ৩০",
       "amount": 100
     },
     {
       "serial": 58,
       "month": "সেল্ক্লে^র",
-      "description": "মরিয়ম-২ মোঃ থথঅঘঙডঅজথথ (আরিফ)",
+      "description": "মরিয়ম-২ মোঃ আনোয়ার (আরিফ)",
       "amount": 100
     },
     {
@@ -1450,8 +1450,8 @@
     },
     {
       "serial": 61,
-      "month": "অক্টোবর",
-      "description": "মোঃ সাইফzল ইসলাম সরাফত আলী ২",
+      "month": "অক্টোবর",
+      "description": "মোঃ সাইফুল ইসলাম সরাফত আলী ২",
       "amount": 100
     },
     {
@@ -1462,14 +1462,14 @@
     },
     {
       "serial": 63,
-      "month": "অক্টোবর",
+      "month": "অক্টোবর",
       "description": "সেলিনা (রাযে়রবাগ)",
       "amount": 100
     },
     {
       "serial": 64,
-      "month": "অক্টোবর",
-      "description": "শরফি (নোমান) আফজাল",
+      "month": "অক্টোবর",
+      "description": "শরিফ (নোমান) আফজাল",
       "amount": 100
     },
     {
@@ -1480,14 +1480,14 @@
     },
     {
       "serial": 66,
-      "month": "অক্টোবর",
-      "description": "শফিকzল (অলিি্ল্রক) ইকবাল",
+      "month": "অক্টোবর",
+      "description": "শফিকুল (অলিম্পিক) ইকবাল",
       "amount": 100
     },
     {
       "serial": 67,
       "month": "নভ্লে^র",
-      "description": "মামুন ্রদয়",
+      "description": "মামুন হৃদয়",
       "amount": 100
     },
     {
@@ -1523,7 +1523,7 @@
     {
       "serial": 73,
       "month": "নভ্লে^র",
-      "description": "৩৭০ কপি বই kvgxg 20K",
+      "description": "৩৭০ কপি বই শামীম ২০K",
       "amount": 1850
     },
     {
@@ -1535,7 +1535,7 @@
     {
       "serial": 75,
       "month": "ডিস্লে^র",
-      "description": "শফিকzল মালিভিটা ২০ক",
+      "description": "শফিকুল মালিভিটা ২০ক",
       "amount": 100
     },
     {
@@ -1589,19 +1589,19 @@
     {
       "serial": 84,
       "month": "জানু ২৬",
-      "description": "মোঃ ইমাম হাসান",
+      "description": "মোঃ ইমাম হাসান",
       "amount": 100
     },
     {
       "serial": 85,
-      "month": "থথঋঊইথথ",
+      "month": "ফেব্রুয়ারি",
       "description": "শামীম ১০ক",
       "amount": 100
     },
     {
       "serial": 86,
-      "month": "থথঋঊইথথ",
-      "description": "আবুল কালাম হোসেন",
+      "month": "ফেব্রুয়ারি",
+      "description": "আবুল কালাম হোসেন",
       "amount": 100
     },
     {
@@ -1612,14 +1612,14 @@
     },
     {
       "serial": 88,
-      "month": "থথঋঊইথথ",
+      "month": "ফেব্রুয়ারি",
       "description": "রায়হান-২ মালিভিটা",
       "amount": 100
     },
     {
       "serial": 89,
-      "month": "থথঋঊইথথ",
-      "description": "দেৌলত খান রনি (রজ্ঞব আলী)",
+      "month": "ফেব্রুয়ারি",
+      "description": "দৌলত খান রনি (রজ্জব আলী)",
       "amount": 100
     },
     {
@@ -1630,8 +1630,8 @@
     },
     {
       "serial": 91,
-      "month": "থথগঅজথথ",
-      "description": "মোঃ রনি হজরত আলী",
+      "month": "মার্চ",
+      "description": "মোঃ রনি হজরত আলী",
       "amount": 100
     },
     {
@@ -1642,19 +1642,19 @@
     },
     {
       "serial": 93,
-      "month": "থথগঅজথথ",
-      "description": "সোহেল",
+      "month": "মার্চ",
+      "description": "সোহেল",
       "amount": 100
     },
     {
       "serial": 94,
-      "month": "থথগঅজথথ",
+      "month": "মার্চ",
       "description": "রাসেল ভাই",
       "amount": 100
     },
     {
       "serial": 95,
-      "month": "থথগঅজথথ",
+      "month": "মার্চ",
       "description": "শিরিনা মিরাজ",
       "amount": 100
     },
@@ -1666,13 +1666,13 @@
     },
     {
       "serial": 97,
-      "month": "থথগঅজথথ",
-      "description": "রনি অটো",
+      "month": "মার্চ",
+      "description": "রনি অটো",
       "amount": 100
     },
     {
       "serial": 98,
-      "month": "থথঅচজথথ",
+      "month": "এপ্রিল",
       "description": "সাইম সাদ্বার-২",
       "amount": 100
     },
@@ -1684,13 +1684,13 @@
     },
     {
       "serial": 100,
-      "month": "থথঅচজথথ",
+      "month": "এপ্রিল",
       "description": "মিজান",
       "amount": 150
     },
     {
       "serial": 101,
-      "month": "থথঅচজথথ",
+      "month": "এপ্রিল",
       "description": "শামিম-২ সবুজ",
       "amount": 100
     },
@@ -1702,32 +1702,32 @@
     },
     {
       "serial": 103,
-      "month": "থথঅচজথথ",
+      "month": "এপ্রিল",
       "description": "অজয়",
       "amount": 100
     },
     {
       "serial": 104,
-      "month": "থথঅচজথথ",
-      "description": "শরফি (নোমান)",
+      "month": "এপ্রিল",
+      "description": "শরিফ (নোমান)",
       "amount": 100
     },
     {
       "serial": 105,
-      "month": "থথঅচজথথ",
+      "month": "এপ্রিল",
       "description": "শাহজালাল",
       "amount": 150
     },
     {
       "serial": 106,
       "month": "মে",
-      "description": "মো. হোসেন",
+      "description": "মো. হোসেন",
       "amount": 150
     },
     {
       "serial": 107,
       "month": "মে",
-      "description": "ে্রশনারি আইটেম মো. আবু তাহের",
+      "description": "স্টেশনারি আইটেম মো. আবু তাহের",
       "amount": 200
     },
     {
@@ -1745,7 +1745,7 @@
     {
       "serial": 110,
       "month": "মে",
-      "description": "খাদিজা আক্রার থথজটঐটখথথ আমিন হালদার",
+      "description": "খাদিজা আক্তার রুহুল আমিন হালদার",
       "amount": 150
     },
     {
@@ -1775,7 +1775,7 @@
     {
       "serial": 115,
       "month": "জুন",
-      "description": "শাইফzল ইসলাম সুজন গ্লাস সিলিম্বার কনো বাবদ",
+      "description": "শাইফুল ইসলাম সুজন গ্লাস সিলিন্ডার কেনা বাবদ",
       "amount": 150
     },
     {
@@ -1793,13 +1793,13 @@
     {
       "serial": 118,
       "month": "জুন",
-      "description": "রবিন (সাইদুলের বম্ভz)",
+      "description": "রবিন (সাইদুলের বন্ধু)",
       "amount": 100
     },
     {
       "serial": 119,
       "month": "জুলাই",
-      "description": "মনির হোসেন রহমত উল্রাহ",
+      "description": "মনির হোসেন রহমত উল্লাহ",
       "amount": 150
     },
     {
@@ -1811,7 +1811,7 @@
     {
       "serial": 121,
       "month": "জুলাই",
-      "description": "রনি (নবীর হোসেন) আবু সাইদ (টগা)",
+      "description": "রনি (নবীর হোসেন) আবু সাইদ (টগা)",
       "amount": 150
     },
     {
@@ -1823,7 +1823,7 @@
     {
       "serial": 123,
       "month": "জুলাই",
-      "description": "মোঃ রিপন মিয়া",
+      "description": "মোঃ রিপন মিয়া",
       "amount": 150
     },
     {
@@ -1840,14 +1840,14 @@
     },
     {
       "serial": 126,
-      "month": "থথঅটএথথ",
+      "month": "আগস্ট",
       "description": "মামুন মিয়া",
       "amount": 150
     },
     {
       "serial": 127,
-      "month": "থথঅটএথথ",
-      "description": "সাইফzল ইসলাম (আমরি আলী) মো্রন্তাকিম",
+      "month": "আগস্ট",
+      "description": "সাইফুল ইসলাম (আমির আলী) মোস্তাকিম",
       "amount": 150
     },
     {
@@ -1858,14 +1858,14 @@
     },
     {
       "serial": 129,
-      "month": "থথঅটএথথ",
+      "month": "আগস্ট",
       "description": "তাছলিমা",
       "amount": 100
     },
     {
       "serial": 130,
-      "month": "থথঅটএথথ",
-      "description": "কzলসুম আরিফ হোসাইন (কাদির)",
+      "month": "আগস্ট",
+      "description": "কুলসুম আরিফ হোসাইন (কাদির)",
       "amount": 100
     },
     {
@@ -1876,14 +1876,14 @@
     },
     {
       "serial": 132,
-      "month": "থথঅটএথথ",
-      "description": "আবুল হোসেন",
+      "month": "আগস্ট",
+      "description": "আবুল হোসেন",
       "amount": 150
     },
     {
       "serial": 133,
-      "month": "থথঅটএথথ",
-      "description": "সোহাগ রেহনো",
+      "month": "আগস্ট",
+      "description": "সোহাগ রেহেনা",
       "amount": 150
     },
     {
@@ -1901,7 +1901,7 @@
     {
       "serial": 136,
       "month": "সেল্ক্লে^র",
-      "description": "অজয় কzমার শামীম-২ ইকবাল",
+      "description": "অজয় কুমার শামীম-২ ইকবাল",
       "amount": 150
     },
     {
@@ -1912,13 +1912,13 @@
     },
     {
       "serial": 138,
-      "month": "অক্টোবর",
-      "description": "আবু eKi",
+      "month": "অক্টোবর",
+      "description": "আবু বকর",
       "amount": 150
     },
     {
       "serial": 139,
-      "month": "অক্টোবর",
+      "month": "অক্টোবর",
       "description": "মনির (ইকবাল) মামুন-২",
       "amount": 100
     },
@@ -1937,7 +1937,7 @@
     {
       "serial": 142,
       "month": "নভ্লে^র",
-      "description": "থথজটঐটখথথ আমিন হালদার",
+      "description": "রুহুল আমিন হালদার",
       "amount": 150
     },
     {
@@ -1949,7 +1949,7 @@
     {
       "serial": 144,
       "month": "নভ্লে^র",
-      "description": "মোঃ কামাল",
+      "description": "মোঃ কামাল",
       "amount": 150
     },
     {
@@ -1967,7 +1967,7 @@
       "name": "সাহেরা বেগম",
       "phone": "01700000001",
       "hasRealPhone": false,
-      "address": "রায়েরবাগ · 43800",
+      "address": "রায়েরবাগ · 43800",
       "operatorId": "direct",
       "operatorName": "প্রকল্প সরাসরি",
       "issueDate": "2025-01-08",
@@ -2011,7 +2011,7 @@
           "amount": 2000
         }
       ],
-      "notes": "প্রথম 2 জমা অগ্রীম নেওয়া হয়েছে। | ফেব্রু+মার্চ জমা করেনি।"
+      "notes": "প্রথম 2 জমা অগ্রীম নেওয়া হয়েছে। | ফেব্রু+মার্চ জমা করেনি।"
     },
     {
       "seq": 2,
@@ -2080,7 +2080,7 @@
           "amount": 1000
         }
       ],
-      "notes": "প্রথম মাসে অগ্রীম 1টি জমা হয়েছে"
+      "notes": "প্রথম মাসে অগ্রীম 1টি জমা হয়েছে"
     },
     {
       "seq": 3,
@@ -2158,7 +2158,7 @@
       "name": "মোঃ মাসুদ (সালেহ আহমেদ)",
       "phone": "01700000004",
       "hasRealPhone": false,
-      "address": "কামতাল নদীরপাড়",
+      "address": "কামতাল নদীরপাড়",
       "operatorId": "direct",
       "operatorName": "প্রকল্প সরাসরি",
       "issueDate": "2025-01-17",
@@ -2287,7 +2287,7 @@
           "amount": 3000
         }
       ],
-      "notes": "1ম জমা অগ্রীম রাখা হয়েছে। | তাই ফেব্রু মাসে জমা করেনি"
+      "notes": "1ম জমা অগ্রীম রাখা হয়েছে। | তাই ফেব্রু মাসে জমা করেনি"
     },
     {
       "seq": 6,
@@ -2356,7 +2356,7 @@
           "amount": 5000
         }
       ],
-      "notes": "1ম জমা অগ্রীম রাখা হয়েছে। | তাই ফেব্রু মাসে জমা করেনি।"
+      "notes": "1ম জমা অগ্রীম রাখা হয়েছে। | তাই ফেব্রু মাসে জমা করেনি।"
     },
     {
       "seq": 7,
@@ -2482,7 +2482,7 @@
           "amount": 3000
         }
       ],
-      "notes": "মার্চ মাসে একত্রে 3 টি জমা করে | তাই এপ্রিল ও জুলাই জমা না করে | সমন্বয় করা হয়েছে।"
+      "notes": "মার্চ মাসে একত্রে 3 টি জমা করে | তাই এপ্রিল ও জুলাই জমা না করে | সমন্বয় করা হয়েছে।"
     },
     {
       "seq": 9,
@@ -2604,13 +2604,13 @@
           "amount": 6000
         }
       ],
-      "notes": "এপ্রিল+ জুন মাসে জমা করেনি | জুলাই মাসে একত্রে 2টি জমা করে | 1 মাস সময় বেশি নিচ্ছে।"
+      "notes": "এপ্রিল+ জুন মাসে জমা করেনি | জুলাই মাসে একত্রে 2টি জমা করে | 1 মাস সময় বেশি নিচ্ছে।"
     },
     {
       "seq": 11,
       "memberNo": "SMP-11",
       "loanCode": "SMP-11",
-      "name": "নাহিদ (ফয়সাল)",
+      "name": "নাহিদ (ফয়সাল)",
       "phone": "01700000011",
       "hasRealPhone": false,
       "address": "",
@@ -2727,7 +2727,7 @@
       "name": "মোঃ মারুফ",
       "phone": "01700000013",
       "hasRealPhone": false,
-      "address": "হালুয়াপাড়া",
+      "address": "হালুয়াপাড়া",
       "operatorId": "direct",
       "operatorName": "প্রকল্প সরাসরি",
       "issueDate": "2025-02-15",
@@ -2793,7 +2793,7 @@
       "seq": 14,
       "memberNo": "SMP-14",
       "loanCode": "SMP-14",
-      "name": "ইয়াসিন",
+      "name": "ইয়াসিন",
       "phone": "01700000014",
       "hasRealPhone": false,
       "address": "মালিভিটা",
@@ -3405,7 +3405,7 @@
       "name": "সবুজ",
       "phone": "01700000023",
       "hasRealPhone": false,
-      "address": "মোংলা মোড়ল",
+      "address": "মোংলা মোড়ল",
       "operatorId": "direct",
       "operatorName": "প্রকল্প সরাসরি",
       "issueDate": "2025-03-24",
@@ -3431,10 +3431,10 @@
       "seq": 24,
       "memberNo": "SMP-24",
       "loanCode": "SMP-24",
-      "name": "মাজহারুল (ফয়সাল)",
+      "name": "মাজহারুল (ফয়সাল)",
       "phone": "01700000024",
       "hasRealPhone": false,
-      "address": "আয়নাল হক",
+      "address": "আয়নাল হক",
       "operatorId": "faysal",
       "operatorName": "মোঃ ফয়সাল",
       "issueDate": "2025-04-13",
@@ -3569,10 +3569,10 @@
       "seq": 26,
       "memberNo": "SMP-26",
       "loanCode": "SMP-26",
-      "name": "রায়হান (রায়েরবাগ)",
+      "name": "রায়হান (রায়েরবাগ)",
       "phone": "01700000026",
       "hasRealPhone": false,
-      "address": "রায়েরবাগ",
+      "address": "রায়েরবাগ",
       "operatorId": "direct",
       "operatorName": "প্রকল্প সরাসরি",
       "issueDate": "2025-04-28",
@@ -3893,7 +3893,7 @@
       "name": "সবুজ",
       "phone": "01700000031",
       "hasRealPhone": false,
-      "address": "মোংলা মোড়ল",
+      "address": "মোংলা মোড়ল",
       "operatorId": "direct",
       "operatorName": "প্রকল্প সরাসরি",
       "issueDate": "2025-05-19",
@@ -3935,7 +3935,7 @@
       "seq": 32,
       "memberNo": "SMP-32",
       "loanCode": "SMP-32",
-      "name": "আলম মিয়া",
+      "name": "আলম মিয়া",
       "phone": "01700000032",
       "hasRealPhone": false,
       "address": "খোরশেদ আলী",
@@ -4076,7 +4076,7 @@
       "name": "খাদিজা (তাজুল)",
       "phone": "01700000034",
       "hasRealPhone": false,
-      "address": "রায়েরবাগ",
+      "address": "রায়েরবাগ",
       "operatorId": "tajul",
       "operatorName": "মোঃ তাজুল ইসলাম",
       "issueDate": "2025-01-01",
@@ -4309,7 +4309,7 @@
       "seq": 38,
       "memberNo": "SMP-38",
       "loanCode": "SMP-38",
-      "name": "মরিয়ম",
+      "name": "মরিয়ম",
       "phone": "01700000038",
       "hasRealPhone": false,
       "address": "(হাসানের মা)",
@@ -4515,7 +4515,7 @@
       "name": "নজরুল ইসলাম (মিকাইল)",
       "phone": "01733538463",
       "hasRealPhone": true,
-      "address": "কামতাল (পটুয়াখালী) · 1733538463",
+      "address": "কামতাল (পটুয়াখালী) · 1733538463",
       "operatorId": "mikail",
       "operatorName": "মোঃ মিকাইল হোসেন",
       "issueDate": "2025-07-20",
@@ -4711,7 +4711,7 @@
       "seq": 44,
       "memberNo": "SMP-44",
       "loanCode": "SMP-44",
-      "name": "আল আমিন (ফয়সাল)",
+      "name": "আল আমিন (ফয়সাল)",
       "phone": "01700000044",
       "hasRealPhone": false,
       "address": "কামতাল (বাবুল)",
@@ -4848,7 +4848,7 @@
       "name": "শফিকুল ইসলাম (ইকবাল)",
       "phone": "01700000046",
       "hasRealPhone": false,
-      "address": "কাজীপাড়া(অলিম্পিক)",
+      "address": "কাজীপাড়া(অলিম্পিক)",
       "operatorId": "ikbal",
       "operatorName": "মোঃ ইকবাল",
       "issueDate": "2025-08-10",
@@ -5044,7 +5044,7 @@
       "seq": 49,
       "memberNo": "SMP-49",
       "loanCode": "SMP-49",
-      "name": "মোঃ রিপন মিয়া",
+      "name": "মোঃ রিপন মিয়া",
       "phone": "01700000049",
       "hasRealPhone": false,
       "address": "কামতাল",
@@ -5280,10 +5280,10 @@
       "seq": 53,
       "memberNo": "SMP-53",
       "loanCode": "SMP-53",
-      "name": "রায়হান (ফয়সাল)",
+      "name": "রায়হান (ফয়সাল)",
       "phone": "01700000053",
       "hasRealPhone": false,
-      "address": "রায়েরবাগ",
+      "address": "রায়েরবাগ",
       "operatorId": "faysal",
       "operatorName": "মোঃ ফয়সাল",
       "issueDate": "2025-08-22",
@@ -5579,7 +5579,7 @@
           "amount": 1000
         }
       ],
-      "notes": "1853630427 | Apr Unpaid/May 2x Paid | জুন 26 মাসে জমা করেনি"
+      "notes": "1853630427 | Apr Unpaid/May 2x Paid | জুন ২৬ মাসে জমা করেনি"
     },
     {
       "seq": 58,
@@ -5630,10 +5630,10 @@
       "seq": 59,
       "memberNo": "SMP-59",
       "loanCode": "SMP-59",
-      "name": "ইয়াকুব (ফয়সাল)",
+      "name": "ইয়াকুব (ফয়সাল)",
       "phone": "01700000059",
       "hasRealPhone": false,
-      "address": "রায়েরবাগ",
+      "address": "রায়েরবাগ",
       "operatorId": "faysal",
       "operatorName": "মোঃ ফয়সাল",
       "issueDate": "2025-09-21",
@@ -5691,7 +5691,7 @@
       "seq": 60,
       "memberNo": "SMP-60",
       "loanCode": "SMP-60",
-      "name": "মরিয়ম (ফয়সাল)",
+      "name": "মরিয়ম (ফয়সাল)",
       "phone": "01700000060",
       "hasRealPhone": false,
       "address": "কামতাল",
@@ -5760,7 +5760,7 @@
       "seq": 61,
       "memberNo": "SMP-61",
       "loanCode": "SMP-61",
-      "name": "আনোয়ার (আরিফ)",
+      "name": "আনোয়ার (আরিফ)",
       "phone": "01700000061",
       "hasRealPhone": false,
       "address": "নরসিংদী",
@@ -5950,7 +5950,7 @@
       "name": "সেলিনা (সিফাত)",
       "phone": "01700000064",
       "hasRealPhone": false,
-      "address": "রায়েরবাগ",
+      "address": "রায়েরবাগ",
       "operatorId": "direct",
       "operatorName": "প্রকল্প সরাসরি",
       "issueDate": "2025-10-20",
@@ -6113,7 +6113,7 @@
       "name": "শফিকুল (ইকবাল)",
       "phone": "01700000067",
       "hasRealPhone": false,
-      "address": "কাজীপাড়া(অলিম্পিক)",
+      "address": "কাজীপাড়া(অলিম্পিক)",
       "operatorId": "ikbal",
       "operatorName": "মোঃ ইকবাল",
       "issueDate": "2025-10-21",
@@ -6175,7 +6175,7 @@
       "seq": 68,
       "memberNo": "SMP-68",
       "loanCode": "SMP-68",
-      "name": "মামুন (ফয়সাল)",
+      "name": "মামুন (ফয়সাল)",
       "phone": "01700000068",
       "hasRealPhone": false,
       "address": "কামতাল",
@@ -6560,7 +6560,7 @@
       "name": "সবুজ (ইকবাল)",
       "phone": "01700000074",
       "hasRealPhone": false,
-      "address": "মোংলা মোড়ল",
+      "address": "মোংলা মোড়ল",
       "operatorId": "ikbal",
       "operatorName": "মোঃ ইকবাল",
       "issueDate": "2025-11-23",
@@ -6853,7 +6853,7 @@
       "name": "Majharul-2 (Faysal)",
       "phone": "01700000079",
       "hasRealPhone": false,
-      "address": "রায়েরবাগ",
+      "address": "রায়েরবাগ",
       "operatorId": "faysal",
       "operatorName": "মোঃ ফয়সাল",
       "issueDate": "2025-12-20",
@@ -6918,7 +6918,7 @@
       "name": "Sifat (Salina) (Faysal)",
       "phone": "01700000080",
       "hasRealPhone": false,
-      "address": "রায়েরবাগ",
+      "address": "রায়েরবাগ",
       "operatorId": "faysal",
       "operatorName": "মোঃ ফয়সাল",
       "issueDate": "2025-12-21",
@@ -7305,7 +7305,7 @@
       "name": "Masud (Tajul)",
       "phone": "01700000087",
       "hasRealPhone": false,
-      "address": "নদীরপাড়",
+      "address": "নদীরপাড়",
       "operatorId": "tajul",
       "operatorName": "মোঃ তাজুল ইসলাম",
       "issueDate": "2026-01-21",
@@ -7969,7 +7969,7 @@
       "name": "Hazrat Ali (Faysal)",
       "phone": "01700000099",
       "hasRealPhone": false,
-      "address": "কাজীপাড়া",
+      "address": "কাজীপাড়া",
       "operatorId": "faysal",
       "operatorName": "মোঃ ফয়সাল",
       "issueDate": "2026-03-15",
@@ -8120,7 +8120,7 @@
       "name": "Shirina (Faysal)",
       "phone": "01700000102",
       "hasRealPhone": false,
-      "address": "রায়েরবাগ",
+      "address": "রায়েরবাগ",
       "operatorId": "faysal",
       "operatorName": "মোঃ ফয়সাল",
       "issueDate": "2026-03-25",
@@ -8505,7 +8505,7 @@
       "seq": 110,
       "memberNo": "SMP-110",
       "loanCode": "SMP-110",
-      "name": "অজয় কুমার (তাজুল)",
+      "name": "অজয় কুমার (তাজুল)",
       "phone": "01700000110",
       "hasRealPhone": false,
       "address": "দশদোনা",
@@ -8782,7 +8782,7 @@
           "amount": 7000
         }
       ],
-      "notes": "জুন মাসে জমা করেনি, পূর্বের 70000 এর | একটি কিস্তি ক্লোজ করা হয়েছে তাই একসাথে এত টাকা দেয়নি | জুলাই মাসে একসাথে 14000 টাকা জমা করেছে।"
+      "notes": "জুন মাসে জমা করেনি, পূর্বের 70000 এর | একটি কিস্তি ক্লোজ করা হয়েছে তাই একসাথে এত টাকা দেয়নি | জুলাই মাসে একসাথে 14000 টাকা জমা করেছে।"
     },
     {
       "seq": 117,
@@ -8832,7 +8832,7 @@
       "name": "Khadiza (Tajul)",
       "phone": "01700000118",
       "hasRealPhone": false,
-      "address": "রায়েরবাগ",
+      "address": "রায়েরবাগ",
       "operatorId": "tajul",
       "operatorName": "মোঃ তাজুল ইসলাম",
       "issueDate": "2026-05-21",
@@ -8996,7 +8996,7 @@
       "name": "Shirina (Faysal)",
       "phone": "01700000122",
       "hasRealPhone": false,
-      "address": "রায়েরবাগ",
+      "address": "রায়েরবাগ",
       "operatorId": "faysal",
       "operatorName": "মোঃ ফয়সাল",
       "issueDate": "2026-06-20",
@@ -9452,7 +9452,7 @@
       "name": "Rayhan  (Faysal)",
       "phone": "01700000134",
       "hasRealPhone": false,
-      "address": "রায়েরবাগ",
+      "address": "রায়েরবাগ",
       "operatorId": "faysal",
       "operatorName": "মোঃ ফয়সাল",
       "issueDate": "2026-07-20",
@@ -9687,7 +9687,7 @@
       "name": "Kulsum (Faysal)",
       "phone": "01700000141",
       "hasRealPhone": false,
-      "address": "রায়েরবাগ",
+      "address": "রায়েরবাগ",
       "operatorId": "faysal",
       "operatorName": "মোঃ ফয়সাল",
       "issueDate": "2026-08-18",
@@ -9877,7 +9877,7 @@
       "name": "Tajul Self",
       "phone": "01700000147",
       "hasRealPhone": false,
-      "address": "রায়েরবাগ",
+      "address": "রায়েরবাগ",
       "operatorId": "tajul",
       "operatorName": "মোঃ তাজুল ইসলাম",
       "issueDate": "2026-09-10",
@@ -9931,7 +9931,7 @@
       "name": "Rehena/Rayhan (Faysal)",
       "phone": "01700000149",
       "hasRealPhone": false,
-      "address": "রায়েরবাগ",
+      "address": "রায়েরবাগ",
       "operatorId": "faysal",
       "operatorName": "মোঃ ফয়সাল",
       "issueDate": "2026-09-21",
@@ -10187,7 +10187,7 @@
       "name": "Sifat (Faysal)",
       "phone": "01700000159",
       "hasRealPhone": false,
-      "address": "রায়েরবাগ",
+      "address": "রায়েরবাগ",
       "operatorId": "faysal",
       "operatorName": "মোঃ ফয়সাল",
       "issueDate": "2026-11-18",
