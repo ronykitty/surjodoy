@@ -4115,8 +4115,14 @@ CREATE TABLE IF NOT EXISTS site_settings (
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     console.error('API Error:', err);
     if (!res.headersSent) {
-      res.status(500).json({
-        error: err instanceof Error ? err.message : 'সার্ভারে অভ্যন্তরীণ ত্রুটি ঘটেছে।',
+      const rawMsg = err instanceof Error ? err.message : '';
+      const isPoolExhausted = /EMAXCONNSESSION|MaxClientsInSessionMode|max clients reached|remaining connection slots/i.test(
+        rawMsg
+      );
+      res.status(isPoolExhausted ? 503 : 500).json({
+        error: isPoolExhausted
+          ? 'ডাটাবেজ সংযোগ পুল সাময়িকভাবে ব্যস্ত। ২ সেকেন্ড পর পুনরায় চেষ্টা করুন অথবা Vercel-এ Supabase পুলার পোর্ট 6543 ব্যবহার নিশ্চিত করুন।'
+          : rawMsg || 'সার্ভারে অভ্যন্তরীণ ত্রুটি ঘটেছে।',
       });
     }
   });

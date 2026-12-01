@@ -62,6 +62,12 @@ function sanitizePostgresUrl(raw: string): { url: string; host: string; valid: b
     if (!host || host === 'base' || !host.includes('.')) {
       return { url: cleaned, host, valid: false, reason: `অবৈধ ডাটাবেজ হোস্ট (${host || 'খালি'})।` };
     }
+    // Supabase PgBouncer Session mode (:5432) is strictly capped at 15 clients and triggers EMAXCONNSESSION
+    // in serverless environments like Vercel. Automatically switch pooler.supabase.* to Transaction mode (:6543).
+    if (/pooler\.supabase\./i.test(host) && (parsed.port === '5432' || !parsed.port)) {
+      parsed.port = '6543';
+      cleaned = parsed.toString();
+    }
     return { url: cleaned, host, valid: Boolean(parsed.username && host) };
   } catch {
     return { url: cleaned, host: '', valid: false, reason: 'PostgreSQL URL ফরম্যাট সঠিক নয়।' };
@@ -102,7 +108,9 @@ function selectPostgresConfig(): {
   }
 
   if (validCandidates.length > 0) {
-    // Prefer IPv4-compatible Supabase pooler hosts over direct db.*.supabase.co (IPv6-only on free tier, hangs on Vercel)
+    // Prefer IPv4-compatible Supabase Transaction pooler (:6543) over Session (:5432) or direct IPv6 hosts
+    const txPoolerPreferred = validCandidates.find((c) => /pooler\.supabase\./i.test(c.host) && /:6543\b/.test(c.url));
+    if (txPoolerPreferred) return txPoolerPreferred;
     const poolerPreferred = validCandidates.find((c) => /pooler\.supabase\./i.test(c.host));
     return poolerPreferred || validCandidates[0];
   }
@@ -158,20 +166,59 @@ function stripSslParamsFromPgUrl(conn: string): string {
   }
 }
 
+const globalForPg = globalThis as typeof globalThis & {
+  __surjodoyPgPool?: Pool;
+  __surjodoyPgConn?: string;
+};
+
 function getPgPool(): Pool {
   if (!pgPool) {
     const isLocal = POSTGRES_CONN.includes('localhost') || POSTGRES_CONN.includes('127.0.0.1');
     const hasSslDisable = /[?&]sslmode=disable\b/i.test(POSTGRES_CONN);
     const cleanConn = stripSslParamsFromPgUrl(POSTGRES_CONN);
+    if (globalForPg.__surjodoyPgPool && globalForPg.__surjodoyPgConn === cleanConn) {
+      pgPool = globalForPg.__surjodoyPgPool;
+      return pgPool;
+    }
     pgPool = new Pool({
       connectionString: cleanConn,
       ssl: isLocal || hasSslDisable ? false : { rejectUnauthorized: false },
-      max: 5,
+      max: IS_VERCEL ? 2 : 5,
       connectionTimeoutMillis: 8000,
-      idleTimeoutMillis: 20000,
+      idleTimeoutMillis: IS_VERCEL ? 1500 : 15000,
+      allowExitOnIdle: true,
     });
+    pgPool.on('error', (err) => {
+      console.error('Postgres pool error:', err?.message || err);
+    });
+    globalForPg.__surjodoyPgPool = pgPool;
+    globalForPg.__surjodoyPgConn = cleanConn;
   }
   return pgPool;
+}
+
+function isTransientPgError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /EMAXCONNSESSION|MaxClientsInSessionMode|max clients reached|remaining connection slots|ECONNRESET|ETIMEDOUT|Connection terminated unexpectedly/i.test(
+    msg
+  );
+}
+
+async function withPgRetry<T>(fn: () => Promise<T>, retries = 2): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < retries && isTransientPgError(err)) {
+        await new Promise((r) => setTimeout(r, 200 * (attempt + 1)));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
 }
 
 function toPgPlaceholders(sql: string): string {
@@ -195,9 +242,11 @@ function toPgPlaceholders(sql: string): string {
 
 export async function dbGet<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T | undefined> {
   if (IS_POSTGRES) {
-    const pool = getPgPool();
-    const res = await pool.query(toPgPlaceholders(sql), params);
-    return (res.rows[0] as T | undefined) ?? undefined;
+    return withPgRetry(async () => {
+      const pool = getPgPool();
+      const res = await pool.query(toPgPlaceholders(sql), params);
+      return (res.rows[0] as T | undefined) ?? undefined;
+    });
   }
   const row = getSqlite().prepare(sql).get(...(params as never[]));
   return (row as T | undefined) ?? undefined;
@@ -205,17 +254,21 @@ export async function dbGet<T = Record<string, unknown>>(sql: string, params: un
 
 export async function dbAll<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
   if (IS_POSTGRES) {
-    const pool = getPgPool();
-    const res = await pool.query(toPgPlaceholders(sql), params);
-    return res.rows as T[];
+    return withPgRetry(async () => {
+      const pool = getPgPool();
+      const res = await pool.query(toPgPlaceholders(sql), params);
+      return res.rows as T[];
+    });
   }
   return getSqlite().prepare(sql).all(...(params as never[])) as T[];
 }
 
 export async function dbRun(sql: string, params: unknown[] = []): Promise<void> {
   if (IS_POSTGRES) {
-    const pool = getPgPool();
-    await pool.query(toPgPlaceholders(sql), params);
+    await withPgRetry(async () => {
+      const pool = getPgPool();
+      await pool.query(toPgPlaceholders(sql), params);
+    });
     return;
   }
   getSqlite().prepare(sql).run(...(params as never[]));
@@ -223,11 +276,13 @@ export async function dbRun(sql: string, params: unknown[] = []): Promise<void> 
 
 export async function dbInsert(sql: string, params: unknown[] = []): Promise<number> {
   if (IS_POSTGRES) {
-    const pool = getPgPool();
-    const trimmed = sql.trim().replace(/;+$/, '');
-    const pgSql = /\bRETURNING\b/i.test(trimmed) ? toPgPlaceholders(trimmed) : `${toPgPlaceholders(trimmed)} RETURNING id`;
-    const res = await pool.query(pgSql, params);
-    return Number(res.rows[0]?.id || 0);
+    return withPgRetry(async () => {
+      const pool = getPgPool();
+      const trimmed = sql.trim().replace(/;+$/, '');
+      const pgSql = /\bRETURNING\b/i.test(trimmed) ? toPgPlaceholders(trimmed) : `${toPgPlaceholders(trimmed)} RETURNING id`;
+      const res = await pool.query(pgSql, params);
+      return Number(res.rows[0]?.id || 0);
+    });
   }
   const res = getSqlite().prepare(sql).run(...(params as never[]));
   return Number(res.lastInsertRowid);
@@ -417,7 +472,7 @@ export function loadPdfSeed(): PdfSeedPayload | null {
   return null;
 }
 
-const BOOTSTRAP_VERSION = 'v2026_12_26_smp_r2';
+const BOOTSTRAP_VERSION = 'v2026_12_26_smp_r3';
 
 async function pgBatchInsert<T = Record<string, unknown>>(
   client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: T[] }> },
@@ -1747,9 +1802,16 @@ async function runIdempotentDataRepairs(): Promise<void> {
     }
   }
 
-  // 4. Update legacy postal code 1410 -> 1400 in saved site_content & ensure new contact fields exist
-  const siteRow = await dbGet<{ value_json: string }>("SELECT value_json FROM site_settings WHERE key = 'site_content'");
-  if (siteRow?.value_json) {
+  // 4. Update legacy postal code 1410 -> 1400 & sync system-owned site_content with updated imagery/copy
+  const siteRow = await dbGet<{ value_json: string; updated_by?: string }>(
+    "SELECT value_json, updated_by FROM site_settings WHERE key = 'site_content'"
+  );
+  if (siteRow?.updated_by === 'system') {
+    await dbRun(
+      "UPDATE site_settings SET value_json = ?, updated_at = CURRENT_TIMESTAMP WHERE key = 'site_content' AND updated_by = 'system'",
+      [JSON.stringify(DEFAULT_SITE_CONTENT)]
+    );
+  } else if (siteRow?.value_json) {
     try {
       const parsed = JSON.parse(siteRow.value_json);
       let changed = false;

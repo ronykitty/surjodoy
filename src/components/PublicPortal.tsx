@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowRight,
+  Calculator,
+  CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
   Copy,
   CreditCard,
+  FileText,
   KeyRound,
   LogIn,
   Mail,
@@ -14,6 +18,7 @@ import {
   Printer,
   Search,
   Send,
+  ShieldCheck,
   UserCheck,
   UserPlus,
   X,
@@ -119,6 +124,15 @@ export function PublicPortal({
   const [contactForm, setContactForm] = useState({ name: '', phone: '', subject: '', message: '' });
   const [contactSending, setContactSending] = useState(false);
   const [contactReply, setContactReply] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Interactive Loan & Installment Estimator
+  const [calcAmount, setCalcAmount] = useState<number>(30000);
+  const [calcMonths, setCalcMonths] = useState<6 | 12 | 18>(12);
+  const [calcFreq, setCalcFreq] = useState<'monthly' | 'weekly'>('monthly');
+  const [calcPurpose, setCalcPurpose] = useState<string>('ক্ষুদ্র ব্যবসা ও দোকান মূলধন');
+
+  // Interactive FAQ Accordion
+  const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
   // Print Modal
   const [printData, setPrintData] = useState<PrintableReceiptData | null>(null);
@@ -429,10 +443,10 @@ export function PublicPortal({
               আমাদের সম্পর্কে
             </a>
             <a href="#what-we-do" className="hover:text-[#0B5D38] transition-colors whitespace-nowrap shrink-0">
-              আমরা যা করি
+              সেবাসমূহ
             </a>
-            <a href="#where-we-work" className="hover:text-[#0B5D38] transition-colors whitespace-nowrap shrink-0">
-              কর্মক্ষেত্র
+            <a href="#calculator" className="hover:text-[#0B5D38] transition-colors whitespace-nowrap shrink-0">
+              কিস্তি ক্যালকুলেটর
             </a>
             <a href="#lookup" className="hover:text-[#0B5D38] transition-colors whitespace-nowrap shrink-0">
               কিস্তি যাচাই
@@ -1228,6 +1242,360 @@ export function PublicPortal({
           </div>
         </section>
 
+        {/* SECTION: Interactive Loan & Installment Estimator + 4-Step Loan Process */}
+        <section id="calculator" className="py-16 bg-slate-50 border-b border-slate-200">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-12">
+            {(() => {
+              // Transparent illustrative calculation (20% annual rate proportional to months)
+              const annualRate = 0.2;
+              const profitAmount = Math.round(calcAmount * annualRate * (calcMonths / 12));
+              const totalPayable = calcAmount + profitAmount;
+              const totalInstallments = calcFreq === 'monthly' ? calcMonths : Math.round((calcMonths * 52) / 12);
+              const perInstallment = Math.round(totalPayable / Math.max(1, totalInstallments));
+
+              return (
+                <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 lg:p-10">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                    <div className="lg:col-span-7 space-y-6">
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-[#0B5D38]">
+                          <Calculator className="w-4 h-4" />
+                          <span>সহজ কিস্তি ক্যালকুলেটর</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-slate-500 font-normal">স্বচ্ছ আনুমানিক হিসাব</span>
+                        </div>
+                        <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 text-balance">
+                          আপনার সম্ভাব্য ঋণ ও কিস্তির পরিমাণ নিজেই হিসাব করে নিন
+                        </h2>
+                        <p className="text-sm text-slate-600 leading-relaxed">
+                          ব্যবসা, দোকান, খামার বা পারিবারিক উদ্যোগের জন্য কত টাকা মূলধন নিলে প্রতি মাসে বা সপ্তাহে কত কিস্তি পড়বে তা আগে থেকেই দেখে নিন।
+                        </p>
+                      </div>
+
+                      <div className="space-y-4">
+                        <div>
+                          <div className="flex items-center justify-between text-xs sm:text-sm mb-2">
+                            <span className="font-medium text-slate-700">ঋণের মূলধন পরিমাণ</span>
+                            <span className="font-mono tabular-nums font-bold text-lg text-[#0B5D38]">
+                              {formatBDT(calcAmount)}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={10000}
+                            max={100000}
+                            step={5000}
+                            value={calcAmount}
+                            onChange={(e) => setCalcAmount(Number(e.target.value))}
+                            aria-label="ঋণের পরিমাণ নির্বাচন করুন"
+                            className="w-full accent-[#0B5D38] cursor-pointer"
+                          />
+                          <div className="flex flex-wrap gap-2 mt-2.5">
+                            {[10000, 20000, 30000, 50000, 75000, 100000].map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => setCalcAmount(preset)}
+                                className={`px-3 py-1.5 text-xs font-mono tabular-nums rounded-lg border transition-colors whitespace-nowrap ${
+                                  calcAmount === preset
+                                    ? 'bg-[#0B5D38] text-white border-[#0B5D38] font-semibold'
+                                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                }`}
+                              >
+                                {formatBDT(preset)}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                          <div>
+                            <div className="text-xs font-medium text-slate-700 mb-1.5">পরিশোধের মেয়াদ</div>
+                            <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-lg">
+                              {([6, 12, 18] as const).map((m) => (
+                                <button
+                                  key={m}
+                                  type="button"
+                                  onClick={() => setCalcMonths(m)}
+                                  className={`py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                                    calcMonths === m
+                                      ? 'bg-white text-slate-900 shadow-xs'
+                                      : 'text-slate-600 hover:text-slate-900'
+                                  }`}
+                                >
+                                  {toBanglaDigits(m)} মাস
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <div className="text-xs font-medium text-slate-700 mb-1.5">কিস্তির ধরন</div>
+                            <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg">
+                              <button
+                                type="button"
+                                onClick={() => setCalcFreq('monthly')}
+                                className={`py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                                  calcFreq === 'monthly'
+                                    ? 'bg-white text-slate-900 shadow-xs'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                মাসিক কিস্তি
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCalcFreq('weekly')}
+                                className={`py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                                  calcFreq === 'weekly'
+                                    ? 'bg-white text-slate-900 shadow-xs'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                সাপ্তাহিক কিস্তি
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-medium text-slate-700 mb-1.5">ঋণের উদ্দেশ্য</label>
+                          <select
+                            value={calcPurpose}
+                            onChange={(e) => setCalcPurpose(e.target.value)}
+                            className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-[#0B5D38]"
+                          >
+                            <option value="ক্ষুদ্র ব্যবসা ও দোকান মূলধন">ক্ষুদ্র ব্যবসা ও দোকান মূলধন</option>
+                            <option value="নারী উদ্যোক্তা ও কুটির শিল্প">নারী উদ্যোক্তা ও কুটির শিল্প (সেলাই / বুটিক)</option>
+                            <option value="কৃষি, সবজি চাষ ও খামার">কৃষি, মৌসুমি সবজি চাষ ও পোল্ট্রি-মৎস্য খামার</option>
+                            <option value="ক্ষুদ্র পরিবহন ও যন্ত্রপাতি ক্রয়">ক্ষুদ্র পরিবহন (ভ্যান / ইজিবাইক) ও যন্ত্রপাতি</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right Output Summary */}
+                    <div className="lg:col-span-5 bg-slate-50 border border-slate-200 rounded-xl p-6 space-y-5">
+                      <div>
+                        <div className="text-xs font-semibold text-slate-500">
+                          প্রতি {calcFreq === 'monthly' ? 'মাসে' : 'সপ্তাহে'} আনুমানিক কিস্তি
+                        </div>
+                        <div className="text-3xl sm:text-4xl font-bold font-mono tabular-nums text-[#0B5D38] mt-1">
+                          {formatBDT(perInstallment)}
+                        </div>
+                        <div className="text-xs text-slate-500 mt-1">
+                          মোট {toBanglaDigits(totalInstallments)}টি কিস্তি · মেয়াদ {toBanglaDigits(calcMonths)} মাস
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5 pt-4 border-t border-slate-200 text-xs sm:text-sm">
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-600">আসল ঋণ (Principal)</span>
+                          <span className="font-mono tabular-nums font-semibold text-slate-900">{formatBDT(calcAmount)}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-600">প্রকল্প সার্ভিস চার্জ (বার্ষিক ২০% হারে)</span>
+                          <span className="font-mono tabular-nums font-semibold text-slate-900">{formatBDT(profitAmount)}</span>
+                        </div>
+                        <div className="flex items-center justify-between pt-2.5 border-t border-slate-200">
+                          <span className="font-semibold text-slate-800">সর্বমোট পরিশোধযোগ্য</span>
+                          <span className="font-mono tabular-nums font-bold text-slate-900">{formatBDT(totalPayable)}</span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setContactForm((prev) => ({
+                              ...prev,
+                              subject: `${formatBDT(calcAmount)} ঋণের আবেদন ও তথ্য (${calcPurpose})`,
+                              message: `আমি ${calcPurpose} খাতে ${toBanglaDigits(calcMonths)} মাস মেয়াদী (${
+                                calcFreq === 'monthly' ? 'মাসিক' : 'সাপ্তাহিক'
+                              } কিস্তি: প্রায় ${formatBDT(perInstallment)}) ${formatBDT(
+                                calcAmount
+                              )} টাকা ঋণ নেওয়ার শর্তাবলি সম্পর্কে জানতে আগ্রহী।`,
+                            }));
+                            document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth' });
+                          }}
+                          className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-xs sm:text-sm font-semibold text-white bg-[#F58220] hover:bg-orange-600 rounded-lg transition-colors"
+                        >
+                          এই ঋণের জন্য আবেদন / তথ্য চান
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                        {!authUser && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAuthTab('register');
+                              setAuthError('');
+                              setAuthModalOpen(true);
+                            }}
+                            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#0B5D38] bg-white hover:bg-emerald-50 border border-slate-300 rounded-lg transition-colors"
+                          >
+                            <UserPlus className="w-3.5 h-3.5" />
+                            সরাসরি নতুন সদস্য নিবন্ধন করুন
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                        * চূড়ান্ত ঋণের পরিমাণ ও কিস্তি সূচি সরেজমিন যাচাই ও সদস্যের ব্যবসার সক্ষমতার ভিত্তিতে অনুমোদিত হয়। কোনো গোপন ফি বা আবেদন ফি নেই।
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* 4-Step Loan Process & Requirements */}
+            <div id="process" className="space-y-8">
+              <div className="max-w-2xl space-y-2">
+                <div className="text-xs font-semibold text-[#0B5D38]">সহজ ও স্বচ্ছ প্রক্রিয়া</div>
+                <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 text-balance">
+                  চারটি সহজ ধাপে ঋণ গ্রহণ ও ডিজিটাল পাসবুক সুবিধা
+                </h2>
+                <p className="text-sm sm:text-base text-slate-600">
+                  অপ্রয়োজনীয় কাগজপত্র বা জটিলতা ছাড়াই দ্রুত সময়ে মূলধন পেতে আমাদের নির্ধারিত নিয়মাবলি অনুসরণ করুন।
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                {[
+                  {
+                    step: '০১',
+                    title: 'প্রাথমিক আবেদন ও পরামর্শ',
+                    desc: 'ওয়েবসাইটে সদস্য নিবন্ধন করুন অথবা সরাসরি শাখা অফিসে এসে আপনার ব্যবসা ও প্রয়োজনীয় মূলধন সম্পর্কে জানান।',
+                  },
+                  {
+                    step: '০২',
+                    title: 'কাগজপত্র ও সরেজমিন যাচাই',
+                    desc: 'মাঠ কর্মকর্তা আপনার দোকান/ব্যবসাস্থল পরিদর্শন করে জাতীয় পরিচয়পত্র ও নমিনির তথ্য যাচাই করবেন।',
+                  },
+                  {
+                    step: '০৩',
+                    title: 'দ্রুত অনুমোদন ও মূলধন প্রদান',
+                    desc: 'যাচাই শেষ হওয়ার ২৪–৪৮ ঘণ্টার মধ্যে ঋণ অনুমোদিত হয় এবং নিজস্ব SMP আইডিসহ মূলধন হস্তান্তর করা হয়।',
+                  },
+                  {
+                    step: '০৪',
+                    title: 'সহজ কিস্তি ও অনলাইন পাসবুক',
+                    desc: 'মাঠে নগদ কিংবা ঘরে বসে বিকাশ, নগদ, রকেট বা বাংলা QR-এ কিস্তি জমা দিয়ে তাৎক্ষণিক A4 রসিদ সংগ্রহ করুন।',
+                  },
+                ].map((item) => (
+                  <div key={item.step} className="bg-white border border-slate-200 rounded-xl p-5 space-y-2.5">
+                    <div className="text-xs font-mono font-bold text-[#F58220]">{item.step}.</div>
+                    <h3 className="text-base font-bold text-slate-900">{item.title}</h3>
+                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{item.desc}</p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+                  <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                    <FileText className="w-4 h-4 text-[#0B5D38]" />
+                    <span>ঋণের আবেদনের জন্য প্রয়োজনীয় কাগজপত্র</span>
+                  </div>
+                  <ul className="space-y-2.5 text-sm text-slate-700">
+                    {[
+                      'আবেদনকারীর জাতীয় পরিচয়পত্রের (NID) ফটোকপি ও সচল মোবাইল নম্বর',
+                      'সদ্য তোলা ১ কপি পাসপোর্ট সাইজের রঙিন ছবি',
+                      'বর্তমান বসবাসের ঠিকানা ও চলমান ক্ষুদ্র ব্যবসা/আয়ের উৎসের বিবরণ',
+                      'একজন স্থানীয় পরিচিত জামিনদার বা নমিনির নাম ও মোবাইল নম্বর',
+                    ].map((req, idx) => (
+                      <li key={idx} className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-[#0B5D38] mt-0.5 shrink-0" />
+                        <span>{req}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+                  <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                    <ShieldCheck className="w-4 h-4 text-[#0B5D38]" />
+                    <span>আমাদের স্বচ্ছতা ও গ্রাহক-সুরক্ষা অঙ্গীকার</span>
+                  </div>
+                  <ul className="space-y-2.5 text-sm text-slate-700">
+                    {[
+                      'কোনো গোপন সার্ভিস চার্জ, ফর্ম ফি বা আগাম কর্তন ছাড়াই পূর্ণ ঋণ প্রদান',
+                      'প্রতিটি কিস্তি পরিশোধের পর অনলাইনে যাচাইযোগ্য রসিদ ও A4 পাসবুক',
+                      'বিকাশ, নগদ, রকেট, ব্যাংক ও বাংলা QR-এর মাধ্যমে ঘরে বসে কিস্তি পরিশোধের সুবিধা',
+                      'সদস্য যেকোনো সময় নাম বা SMP আইডি দিয়ে নিজের বকেয়া ও পরবর্তী তারিখ দেখতে পারবেন',
+                    ].map((pledge, idx) => (
+                      <li key={idx} className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-[#F58220] mt-0.5 shrink-0" />
+                        <span>{pledge}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION: Frequently Asked Questions (সাধারণ প্রশ্নোত্তর) */}
+        <section id="faq" className="py-16 bg-white border-b border-slate-200">
+          <div className="max-w-4xl mx-auto px-4 sm:px-6 space-y-8">
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-[#0B5D38]">গ্রাহকদের সাধারণ জিজ্ঞাসা</div>
+              <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 text-balance">
+                প্রায়শই জিজ্ঞাসিত প্রশ্ন ও উত্তর
+              </h2>
+            </div>
+
+            <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden bg-white">
+              {[
+                {
+                  q: 'নতুন সদস্য হয়ে ঋণ নিতে কতদিন সময় লাগে এবং কীভাবে শুরু করব?',
+                  a: 'আপনি এই ওয়েবসাইটের "নতুন গ্রাহক নিবন্ধন" বাটনে ক্লিক করে প্রাথমিক অ্যাকাউন্ট খুলতে পারেন অথবা সরাসরি যোগাযোগ ফর্মে আপনার নাম, মোবাইল নম্বর ও ব্যবসার তথ্য পাঠাতে পারেন। মাঠ কর্মকর্তার সরেজমিন যাচাই ও কাগজপত্র নিশ্চিত হওয়ার ২৪ থেকে ৪৮ ঘণ্টার মধ্যেই ঋণ অনুমোদন ও প্রদান করা হয়।',
+                },
+                {
+                  q: 'আমার SMP আইডি মনে না থাকলে কিস্তি ও বকেয়া কীভাবে যাচাই করব?',
+                  a: 'উপরের "কিস্তি যাচাই" সার্চ বক্সে শুধু আপনার নাম (যেমন: রনি বা করিম), পিতার/স্বামীর নাম, এলাকার নাম অথবা নিবন্ধিত মোবাইল নম্বর লিখে খুঁজুন। একই নামে একাধিক সদস্য থাকলে পিতার নাম ও ঠিকানা দেখে সহজেই নিজের হিসাব নির্বাচন করতে পারবেন।',
+                },
+                {
+                  q: 'ঘরে বসে বিকাশ, নগদ, রকেট বা বাংলা QR-এ কিস্তি জমা দিলে কীভাবে বুঝব জমা হয়েছে?',
+                  a: 'আপনার হিসাব খোলার পর "অনলাইনে কিস্তি দিন" বাটনে ক্লিক করে পেমেন্ট মাধ্যম, টাকার পরিমাণ ও ট্রানজেকশন আইডি (TrxID) সাবমিট করুন। অ্যাডমিন যাচাই করে অনুমোদন দেওয়ার সাথে সাথে আপনার ডিজিটাল পাসবুকে কিস্তি যুক্ত হয়ে যাবে এবং সাথে সাথে রসিদ প্রিন্ট করতে পারবেন।',
+                },
+                {
+                  q: 'আগে থেকেই সূর্যোদয়ে আমার ঋণ চলমান আছে—আমি কি অনলাইন প্রোফাইল পাসওয়ার্ড নিতে পারি?',
+                  a: 'হ্যাঁ! "গ্রাহক লগইন" বাটনে ক্লিক করে "পুরোনো সক্রিয়" ট্যাবে যান। সেখানে আপনার SMP সদস্য কোড ও নিবন্ধিত মোবাইল নম্বর দিয়ে যাচাই করলেই তাৎক্ষণিক আপনার নিজস্ব লগইন পাসওয়ার্ড তৈরি হয়ে যাবে এবং সম্পূর্ণ A–Z প্রোফাইল দেখতে পারবেন।',
+                },
+                {
+                  q: 'কোনো মাসে ব্যবসা বা পারিবারিক সমস্যার কারণে নির্ধারিত তারিখে কিস্তি দিতে না পারলে করণীয় কী?',
+                  a: 'নির্ধারিত তারিখের আগে আপনার এলাকার নির্ধারিত কিস্তি অপারেটর বা অফিস নম্বরে যোগাযোগ করে বিষয়টি জানিয়ে রাখুন। আমরা মানবিক দৃষ্টিভঙ্গিতে পরামর্শ ও সমন্বয়ের মাধ্যমে সমাধানের চেষ্টা করি; পরবর্তী কিস্তির তারিখ আপনার পাসবুকে লাল রঙে স্পষ্টভাবে প্রদর্শিত থাকে।',
+                },
+              ].map((item, idx) => {
+                const isOpen = openFaqIdx === idx;
+                return (
+                  <div key={idx} className="bg-white">
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
+                      className="w-full px-5 sm:px-6 py-4 text-left flex items-center justify-between gap-4 hover:bg-slate-50 transition-colors"
+                    >
+                      <span className="text-sm sm:text-base font-semibold text-slate-900">{item.q}</span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-500 shrink-0 transition-transform duration-200 ${
+                          isOpen ? 'rotate-180 text-[#0B5D38]' : ''
+                        }`}
+                      />
+                    </button>
+                    {isOpen && (
+                      <div className="px-5 sm:px-6 pb-5 text-sm text-slate-600 leading-relaxed">
+                        {item.a}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
         {/* SECTION: Contact Us & Inquiry Form (যোগাযোগ) */}
         <section id="contact" className="py-16 bg-slate-50">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-10">
@@ -1363,15 +1731,21 @@ export function PublicPortal({
               © {toBanglaDigits(2026)} {siteContent.siteTitle} · {siteContent.motto}
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-5">
+          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-4 sm:gap-5">
             <a href="#about" className="hover:text-[#0B5D38]">
               আমাদের সম্পর্কে
             </a>
             <a href="#what-we-do" className="hover:text-[#0B5D38]">
-              আমরা যা করি
+              সেবাসমূহ
             </a>
-            <a href="#where-we-work" className="hover:text-[#0B5D38]">
-              কর্মক্ষেত্র
+            <a href="#calculator" className="hover:text-[#0B5D38]">
+              কিস্তি ক্যালকুলেটর
+            </a>
+            <a href="#process" className="hover:text-[#0B5D38]">
+              ঋণ প্রক্রিয়া
+            </a>
+            <a href="#faq" className="hover:text-[#0B5D38]">
+              জিজ্ঞাসা
             </a>
             <a href="#contact" className="hover:text-[#0B5D38]">
               যোগাযোগ
@@ -1540,8 +1914,8 @@ export function PublicPortal({
 
       {/* Customer Auth Modal (Customer Login / Member Self-Registration ONLY) */}
       {authModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md overflow-hidden shadow-xl">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92vh] overflow-y-auto shadow-xl">
             <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-slate-50">
               <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
                 <button
