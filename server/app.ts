@@ -1502,19 +1502,23 @@ export function createApiApp(): express.Express {
         pdfReportedDue: b.seedMeta?.pdfReportedDue ?? 2554500,
       };
 
-      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date());
       const sevenDaysAgoIso = addDays(todayIso, -7);
       const thisMonthPrefix = todayIso.slice(0, 7);
+      const [curY, curM] = thisMonthPrefix.split('-').map(Number);
+      const prevMonthDate = new Date(Date.UTC(curY, (curM || 1) - 2, 1));
+      const prevMonthPrefix = prevMonthDate.toISOString().slice(0, 7);
 
       const rawPeriod = await dbGet<Record<string, string | number>>(
         `SELECT
           (SELECT COALESCE(SUM(amount), 0) FROM installments WHERE substr(paid_at, 1, 10) = ?) as "todayCollected",
           (SELECT COALESCE(SUM(amount), 0) FROM installments WHERE substr(paid_at, 1, 10) >= ?) as "last7DaysCollected",
           (SELECT COALESCE(SUM(amount), 0) FROM installments WHERE substr(paid_at, 1, 7) = ?) as "thisMonthCollected",
+          (SELECT COALESCE(SUM(amount), 0) FROM installments WHERE substr(paid_at, 1, 7) = ?) as "prevMonthCollected",
           (SELECT COALESCE(SUM(principal_amount), 0) FROM loans WHERE substr(start_date, 1, 10) = ?) as "todayDisbursed",
           (SELECT COALESCE(SUM(principal_amount), 0) FROM loans WHERE substr(start_date, 1, 10) >= ?) as "last7DaysDisbursed",
           (SELECT COALESCE(SUM(principal_amount), 0) FROM loans WHERE substr(start_date, 1, 7) = ?) as "thisMonthDisbursed"`,
-        [todayIso, sevenDaysAgoIso, thisMonthPrefix, todayIso, sevenDaysAgoIso, thisMonthPrefix]
+        [todayIso, sevenDaysAgoIso, thisMonthPrefix, prevMonthPrefix, todayIso, sevenDaysAgoIso, thisMonthPrefix]
       );
 
       const collectorRows = await dbAll<{
@@ -1526,7 +1530,7 @@ export function createApiApp(): express.Express {
          FROM installments
          GROUP BY collected_by
          ORDER BY total_collected DESC
-         LIMIT 8`
+         LIMIT 10`
       );
 
       const paymentMethodRows = await dbAll<{
@@ -1566,6 +1570,134 @@ export function createApiApp(): express.Express {
         .slice(-12)
         .map(({ month, income, expense }) => ({ month, income, expense }));
 
+      // Smart Indicator: Expense Anomaly Detection (>= 2x average expense)
+      const expenseEntries = await dbAll<{
+        id: number;
+        serial_no: number;
+        entry_month: string;
+        description: string;
+        amount: string | number;
+      }>(
+        `SELECT id, serial_no, entry_month, description, amount
+         FROM other_ledger
+         WHERE entry_type = 'expense'
+         ORDER BY amount DESC`
+      );
+      const expAmounts = expenseEntries.map((e) => Number(e.amount || 0)).filter((a) => a > 0);
+      const meanExpense =
+        expAmounts.length > 0 ? Math.round(expAmounts.reduce((s, a) => s + a, 0) / expAmounts.length) : 0;
+      const anomalyThreshold = Math.max(2000, meanExpense * 2);
+      const anomalyExpenses = expenseEntries
+        .filter((e) => Number(e.amount || 0) >= anomalyThreshold)
+        .slice(0, 5)
+        .map((e) => ({
+          id: Number(e.id),
+          serialNo: Number(e.serial_no || 0),
+          entryMonth: e.entry_month || '',
+          description: e.description,
+          amount: Number(e.amount || 0),
+          ratioToAvg: meanExpense > 0 ? Math.round((Number(e.amount || 0) / meanExpense) * 10) / 10 : 0,
+        }));
+
+      const thisMonthCollected = Number(rawPeriod?.thisMonthCollected || 0);
+      const prevMonthCollected = Number(rawPeriod?.prevMonthCollected || 0);
+      const monthOverMonthPct =
+        prevMonthCollected > 0
+          ? Math.round(((thisMonthCollected - prevMonthCollected) / prevMonthCollected) * 100)
+          : null;
+      const monthlyTargetAmount = Math.max(0, Number(summary.liveNextDue || 0));
+      const monthlyTargetPct =
+        monthlyTargetAmount > 0 ? Math.round((thisMonthCollected / monthlyTargetAmount) * 100) : 0;
+
+      // Portfolio Health: Collection Efficiency, PAR-30/60/90+, Due Aging Buckets
+      const allLoansForAging = await dbAll<{
+        id: number;
+        member_id: number;
+        loan_code: string;
+        total_payable: string | number;
+        paid_amount: string | number;
+        next_due_date: string;
+        status: string;
+      }>(
+        `SELECT id, member_id, loan_code, total_payable, paid_amount, next_due_date, status
+         FROM loans
+         WHERE status != 'closed'`
+      );
+
+      const parseYmdUtcMs = (ymd: string) => {
+        const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(ymd || '').trim());
+        if (!m) return null;
+        return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+      };
+      const todayMs = parseYmdUtcMs(todayIso) || Date.now();
+      const dayMs = 86400000;
+
+      const bucketsMap: Record<
+        'current' | 'dpd1_30' | 'dpd31_60' | 'dpd61_90' | 'dpd90_plus',
+        { key: string; label: string; loanCount: number; dueAmount: number; memberIds: Set<number>; loanCodes: string[] }
+      > = {
+        current: { key: 'current', label: 'নিয়মিত / আসন্ন (০ দিন)', loanCount: 0, dueAmount: 0, memberIds: new Set(), loanCodes: [] },
+        dpd1_30: { key: 'dpd1_30', label: '১–৩০ দিন বকেয়া', loanCount: 0, dueAmount: 0, memberIds: new Set(), loanCodes: [] },
+        dpd31_60: { key: 'dpd31_60', label: '৩১–৬০ দিন (PAR-30)', loanCount: 0, dueAmount: 0, memberIds: new Set(), loanCodes: [] },
+        dpd61_90: { key: 'dpd61_90', label: '৬১–৯০ দিন (PAR-60)', loanCount: 0, dueAmount: 0, memberIds: new Set(), loanCodes: [] },
+        dpd90_plus: { key: 'dpd90_plus', label: '৯০+ দিন (PAR-90+)', loanCount: 0, dueAmount: 0, memberIds: new Set(), loanCodes: [] },
+      };
+
+      let totalOpenDueForAging = 0;
+      let par30Amount = 0;
+      let par60Amount = 0;
+      let par90Amount = 0;
+
+      for (const l of allLoansForAging) {
+        const due = Math.max(0, Number(l.total_payable || 0) - Number(l.paid_amount || 0));
+        if (due <= 0) continue;
+        totalOpenDueForAging += due;
+        const dueMs = parseYmdUtcMs(l.next_due_date);
+        const daysOverdue = dueMs ? Math.floor((todayMs - dueMs) / dayMs) : 0;
+
+        let bKey: keyof typeof bucketsMap = 'current';
+        if (daysOverdue >= 91) {
+          bKey = 'dpd90_plus';
+          par30Amount += due;
+          par60Amount += due;
+          par90Amount += due;
+        } else if (daysOverdue >= 61) {
+          bKey = 'dpd61_90';
+          par30Amount += due;
+          par60Amount += due;
+        } else if (daysOverdue >= 31) {
+          bKey = 'dpd31_60';
+          par30Amount += due;
+        } else if (daysOverdue >= 1) {
+          bKey = 'dpd1_30';
+        }
+
+        const bucket = bucketsMap[bKey];
+        bucket.loanCount += 1;
+        bucket.dueAmount += due;
+        bucket.memberIds.add(Number(l.member_id));
+        if (bucket.loanCodes.length < 30) bucket.loanCodes.push(l.loan_code);
+      }
+
+      const parBase = Math.max(1, totalOpenDueForAging);
+      const agingBuckets = (['current', 'dpd1_30', 'dpd31_60', 'dpd61_90', 'dpd90_plus'] as const).map((k) => {
+        const bk = bucketsMap[k];
+        return {
+          key: bk.key,
+          label: bk.label,
+          loanCount: bk.loanCount,
+          dueAmount: bk.dueAmount,
+          sharePct: totalOpenDueForAging > 0 ? Math.round((bk.dueAmount / totalOpenDueForAging) * 1000) / 10 : 0,
+          memberIds: Array.from(bk.memberIds),
+          loanCodes: bk.loanCodes,
+        };
+      });
+
+      const collectionEfficiencyPct =
+        summary.totalPayable > 0 ? Math.round((summary.totalCollected / summary.totalPayable) * 1000) / 10 : 0;
+      const runningMonthEfficiencyPct =
+        monthlyTargetAmount > 0 ? Math.min(100, Math.round((thisMonthCollected / monthlyTargetAmount) * 1000) / 10) : 0;
+
       const rawInstSum = await dbGet<{ total: string | number }>(
         'SELECT COALESCE(SUM(amount), 0) as total FROM installments'
       );
@@ -1596,10 +1728,35 @@ export function createApiApp(): express.Express {
           installmentCollectedTotal,
           todayCollected: Number(rawPeriod?.todayCollected || 0),
           last7DaysCollected: Number(rawPeriod?.last7DaysCollected || 0),
-          thisMonthCollected: Number(rawPeriod?.thisMonthCollected || 0),
+          thisMonthCollected,
+          prevMonthCollected,
           todayDisbursed: Number(rawPeriod?.todayDisbursed || 0),
           last7DaysDisbursed: Number(rawPeriod?.last7DaysDisbursed || 0),
           thisMonthDisbursed: Number(rawPeriod?.thisMonthDisbursed || 0),
+        },
+        smartMetrics: {
+          thisMonth: thisMonthPrefix,
+          prevMonth: prevMonthPrefix,
+          thisMonthCollected,
+          prevMonthCollected,
+          monthOverMonthPct,
+          monthlyTargetAmount,
+          monthlyTargetPct,
+          meanExpense,
+          anomalyThreshold,
+          anomalyExpenses,
+        },
+        portfolioHealth: {
+          collectionEfficiencyPct,
+          runningMonthEfficiencyPct,
+          totalOpenDue: totalOpenDueForAging,
+          par30Amount,
+          par30Pct: totalOpenDueForAging > 0 ? Math.round((par30Amount / parBase) * 1000) / 10 : 0,
+          par60Amount,
+          par60Pct: totalOpenDueForAging > 0 ? Math.round((par60Amount / parBase) * 1000) / 10 : 0,
+          par90Amount,
+          par90Pct: totalOpenDueForAging > 0 ? Math.round((par90Amount / parBase) * 1000) / 10 : 0,
+          agingBuckets,
         },
         reconciliationIssues: mismatchRows.map((r) => ({
           loanId: Number(r.loan_id),
@@ -1625,6 +1782,84 @@ export function createApiApp(): express.Express {
         recentInstallments,
         pendingRequests,
         monthlySeries,
+      });
+    })
+  );
+
+  // Admin: Searchable / Month Drill-Down Installment Receipts
+  app.get(
+    '/api/admin/installments',
+    requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
+    wrap(async (req, res) => {
+      const month = String(req.query.month || '').trim();
+      const collector = String(req.query.collector || '').trim();
+      const q = String(req.query.q || '').trim().toLowerCase();
+      const sort = String(req.query.sort || 'date_desc').trim();
+
+      const whereClauses: string[] = [];
+      const params: unknown[] = [];
+
+      if (/^\d{4}-\d{2}$/.test(month)) {
+        whereClauses.push('substr(i.paid_at, 1, 7) = ?');
+        params.push(month);
+      }
+      if (collector) {
+        whereClauses.push('i.collected_by = ?');
+        params.push(collector);
+      }
+
+      const orderBy =
+        sort === 'date_asc'
+          ? 'i.paid_at ASC, i.id ASC'
+          : sort === 'amount_desc'
+          ? 'i.amount DESC, i.id DESC'
+          : sort === 'amount_asc'
+          ? 'i.amount ASC, i.id DESC'
+          : 'i.paid_at DESC, i.id DESC';
+
+      const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+      const raw = await dbAll<Record<string, unknown>>(
+        `SELECT i.*, m.name as member_name, m.member_no, m.phone as member_phone, m.photo_url as member_photo, l.loan_code, l.operator_name
+         FROM installments i
+         JOIN members m ON m.id = i.member_id
+         JOIN loans l ON l.id = i.loan_id
+         ${whereSql}
+         ORDER BY ${orderBy}
+         LIMIT 500`,
+        params
+      );
+
+      let items = raw.map((r) => ({
+        ...normalizeInstallmentRow(r),
+        member_name: String(r.member_name || ''),
+        member_no: String(r.member_no || ''),
+        member_phone: String(r.member_phone || ''),
+        member_photo: String(r.member_photo || ''),
+        loan_code: String(r.loan_code || ''),
+        receipt_no: String(r.receipt_no || ''),
+        collected_by: String(r.collected_by || ''),
+        payment_method: String(r.payment_method || ''),
+        paid_at: String(r.paid_at || ''),
+        operator_name: String(r.operator_name || ''),
+      }));
+
+      if (q) {
+        items = items.filter(
+          (item) =>
+            item.member_name.toLowerCase().includes(q) ||
+            item.member_no.toLowerCase().includes(q) ||
+            item.loan_code.toLowerCase().includes(q) ||
+            item.receipt_no.toLowerCase().includes(q) ||
+            item.collected_by.toLowerCase().includes(q)
+        );
+      }
+
+      const totalAmount = items.reduce((s, r) => s + Number(r.amount || 0), 0);
+      res.json({
+        month: month || 'all',
+        count: items.length,
+        totalAmount,
+        items,
       });
     })
   );
@@ -2066,7 +2301,7 @@ export function createApiApp(): express.Express {
           occupation?.trim() || '',
           photoUrl?.trim() || '',
           joinedAt,
-          req.auth!.email || req.auth!.username,
+          req.auth!.role === 'superadmin' ? 'system' : req.auth!.email || req.auth!.username,
         ]
       );
 
@@ -2080,7 +2315,8 @@ export function createApiApp(): express.Express {
         const instAmount = Math.ceil(totalPayable / instCount);
         createdLoanCode = await generateLoanCode();
         const freqDays = freq === 'daily' ? 1 : freq === 'monthly' ? 30 : 7;
-        const opName = initialLoan.operatorName?.trim() || initialLoan.guarantorName?.trim() || req.auth!.fullName;
+        const fallbackOp = req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName;
+        const opName = initialLoan.operatorName?.trim() || initialLoan.guarantorName?.trim() || fallbackOp;
 
         await dbRun(
           `INSERT INTO loans (
@@ -2161,7 +2397,8 @@ export function createApiApp(): express.Express {
       const loanCode = await generateLoanCode();
       const startDate = new Date().toISOString().slice(0, 10);
       const freqDays = freq === 'daily' ? 1 : freq === 'monthly' ? 30 : 7;
-      const opName = operatorName?.trim() || guarantorName?.trim() || req.auth!.fullName;
+      const fallbackOp = req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName;
+      const opName = operatorName?.trim() || guarantorName?.trim() || fallbackOp;
 
       await dbRun(
         `INSERT INTO loans (
@@ -2656,7 +2893,7 @@ export function createApiApp(): express.Express {
           paidAt,
           paymentMethod || 'cash',
           trxId?.trim() || '',
-          req.auth!.fullName,
+          req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName,
           receiptNo,
           notes?.trim() || `${newPaidInst} নং কিস্তি আদায়`,
         ]
@@ -2831,9 +3068,10 @@ export function createApiApp(): express.Express {
       }
 
       const reviewedAt = new Date().toISOString();
+      const visibleReviewer = req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName;
       await dbRun('UPDATE payment_requests SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?', [
         decision,
-        req.auth!.fullName,
+        visibleReviewer,
         reviewedAt,
         pr.id,
       ]);
@@ -2877,7 +3115,7 @@ export function createApiApp(): express.Express {
               reviewedAt,
               pr.method,
               pr.trx_id,
-              `${req.auth!.fullName} (অনলাইন অনুমোদন)`,
+              `${visibleReviewer} (অনলাইন অনুমোদন)`,
               receiptNo,
               `অনলাইন পেমেন্ট অনুমোদিত (${pr.method.toUpperCase()} - ${pr.trx_id})`,
             ]
@@ -3212,10 +3450,11 @@ export function createApiApp(): express.Express {
       }
 
       const txDate = new Date().toISOString().slice(0, 10);
+      const visibleRecBy = req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName;
       await dbRun(
         `INSERT INTO investor_transactions (investor_id, tx_type, amount, note, tx_date, recorded_by)
          VALUES (?, ?, ?, ?, ?, ?)`,
-        [inv.id, txType, Number(amount), note?.trim() || '', txDate, req.auth!.fullName]
+        [inv.id, txType, Number(amount), note?.trim() || '', txDate, visibleRecBy]
       );
 
       if (txType === 'deposit') {

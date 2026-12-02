@@ -57,6 +57,101 @@ export function formatBanglaDate(dateInput: string | undefined | null): string {
   return `${toBanglaDigits(d.getDate())} ${months[d.getMonth()]} ${toBanglaDigits(d.getFullYear())}`;
 }
 
+function parseTimestampToDate(input: string | Date | undefined | null): Date | null {
+  if (!input) return null;
+  if (input instanceof Date) return Number.isNaN(input.getTime()) ? null : input;
+  const raw = String(input).trim();
+  if (!raw) return null;
+
+  // Date-only strings have no exact time component
+  if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(raw)) return null;
+
+  // SQLite CURRENT_TIMESTAMP & Postgres TIMESTAMP WITHOUT TIME ZONE use UTC "YYYY-MM-DD HH:MM:SS"
+  let normalized = raw;
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(raw)) {
+    normalized = raw.replace(' ', 'T') + 'Z';
+  }
+  const parsed = new Date(normalized);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function getDhakaParts(d: Date) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const map: Record<string, number> = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = Number(p.value);
+  }
+  const hour24 = map.hour === 24 ? 0 : map.hour || 0;
+  return {
+    year: map.year || d.getFullYear(),
+    month: map.month || d.getMonth() + 1,
+    day: map.day || d.getDate(),
+    hour24,
+    minute: map.minute || 0,
+    second: map.second || 0,
+  };
+}
+
+function getBanglaPeriodAndHour12(hour24: number): { period: string; hour12: number } {
+  let period = 'রাত';
+  if (hour24 >= 4 && hour24 < 6) period = 'ভোর';
+  else if (hour24 >= 6 && hour24 < 12) period = 'সকাল';
+  else if (hour24 >= 12 && hour24 < 16) period = 'দুপুর';
+  else if (hour24 >= 16 && hour24 < 18) period = 'বিকাল';
+  else if (hour24 >= 18 && hour24 < 20) period = 'সন্ধ্যা';
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return { period, hour12 };
+}
+
+export function formatBanglaTimeOnly(dateInput: string | Date | undefined | null): string {
+  const d = parseTimestampToDate(dateInput);
+  if (!d) return '—';
+  const { hour24, minute, second } = getDhakaParts(d);
+  const { period, hour12 } = getBanglaPeriodAndHour12(hour24);
+  const hh = String(hour12).padStart(2, '0');
+  const mm = String(minute).padStart(2, '0');
+  const ss = String(second).padStart(2, '0');
+  return `${period} ${toBanglaDigits(hh)}:${toBanglaDigits(mm)}:${toBanglaDigits(ss)}`;
+}
+
+export function formatBanglaDateTime(dateInput: string | Date | undefined | null): string {
+  if (!dateInput) return '—';
+  const raw = dateInput instanceof Date ? dateInput.toISOString() : String(dateInput).trim();
+  if (!raw) return '—';
+  const d = parseTimestampToDate(raw);
+  if (!d) return formatBanglaDate(raw);
+
+  const months = [
+    'জানুয়ারি',
+    'ফেব্রুয়ারি',
+    'মার্চ',
+    'এপ্রিল',
+    'মে',
+    'জুন',
+    'জুলাই',
+    'আগস্ট',
+    'সেপ্টেম্বর',
+    'অক্টোবর',
+    'নভেম্বর',
+    'ডিসেম্বর',
+  ];
+  const { year, month, day, hour24, minute, second } = getDhakaParts(d);
+  const { period, hour12 } = getBanglaPeriodAndHour12(hour24);
+  const hh = String(hour12).padStart(2, '0');
+  const mm = String(minute).padStart(2, '0');
+  const ss = String(second).padStart(2, '0');
+  return `${toBanglaDigits(day)} ${months[Math.max(0, month - 1)]} ${toBanglaDigits(year)} · ${period} ${toBanglaDigits(hh)}:${toBanglaDigits(mm)}:${toBanglaDigits(ss)}`;
+}
+
 export function normalizeBanglaSearchText(input: string): string {
   return String(input || '')
     .normalize('NFC')

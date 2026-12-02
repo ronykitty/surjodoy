@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Download } from 'lucide-react';
 import { formatBDT, toBanglaDigits } from '../lib/bijoy';
 import { FounderSavingRow, InvestorRecord } from '../types';
 
-interface CashflowPoint {
+export interface CashflowPoint {
+  ym?: string;
   month: string;
   collected: number;
   disbursed: number;
@@ -11,7 +13,7 @@ interface CashflowPoint {
 }
 
 /* ------------------------------------------------------------------ */
-/* Shared helpers                                                      */
+/* Shared helpers & exporters                                          */
 /* ------------------------------------------------------------------ */
 
 const SHORT_MONTHS = ['জানু', 'ফেব্রু', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে'];
@@ -105,6 +107,210 @@ function buildSmoothPath(points: Array<{ x: number; y: number }>): string {
   return d;
 }
 
+function downloadCsvRows(filename: string, rows: Array<Array<string | number>>) {
+  const csv =
+    '\uFEFF' +
+    rows
+      .map((row) => row.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${filename}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportChartImage(
+  container: HTMLElement | null,
+  title: string,
+  subtitle: string | undefined,
+  csvRows: Array<Array<string | number>> | undefined,
+  filename: string,
+  format: 'png' | 'jpg'
+) {
+  if (!container) return;
+  const svgEl = container.querySelector('svg');
+  const scale = 2;
+  const mime = format === 'jpg' ? 'image/jpeg' : 'image/png';
+
+  if (svgEl) {
+    const cloned = svgEl.cloneNode(true) as SVGSVGElement;
+    const bbox = svgEl.getBoundingClientRect();
+    const svgW = Math.max(480, Math.round(bbox.width || Number(svgEl.getAttribute('width')) || 640));
+    const svgH = Math.max(220, Math.round(bbox.height || Number(svgEl.getAttribute('height')) || 280));
+    cloned.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    cloned.setAttribute('width', String(svgW));
+    cloned.setAttribute('height', String(svgH));
+    const xml = new XMLSerializer().serializeToString(cloned);
+    const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+    const svgUrl = URL.createObjectURL(svgBlob);
+    const img = new Image();
+    img.onload = () => {
+      const pad = 28;
+      const headerH = 54;
+      const footerH = 26;
+      const canvas = document.createElement('canvas');
+      canvas.width = (svgW + pad * 2) * scale;
+      canvas.height = (svgH + pad * 2 + headerH + footerH) * scale;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.scale(scale, scale);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '700 16px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
+        ctx.fillText(title, pad, pad + 16);
+        if (subtitle) {
+          ctx.fillStyle = '#64748b';
+          ctx.font = '400 12px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
+          ctx.fillText(subtitle, pad, pad + 36);
+        }
+
+        ctx.drawImage(img, pad, pad + headerH, svgW, svgH);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '400 11px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
+        ctx.fillText('সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প · বন্দর, নারায়ণগঞ্জ', pad, pad + headerH + svgH + 18);
+
+        const outUrl = canvas.toDataURL(mime, 0.94);
+        const a = document.createElement('a');
+        a.href = outUrl;
+        a.download = `${filename}.${format}`;
+        a.click();
+      }
+      URL.revokeObjectURL(svgUrl);
+    };
+    img.src = svgUrl;
+    return;
+  }
+
+  // Fallback for HTML-based bar/progress charts: draw a crisp vector summary card on canvas
+  const rows = csvRows && csvRows.length > 0 ? csvRows : [[title]];
+  const cardW = 760;
+  const rowH = 30;
+  const headerH = 74;
+  const footerH = 36;
+  const cardH = headerH + rows.length * rowH + footerH;
+  const canvas = document.createElement('canvas');
+  canvas.width = cardW * scale;
+  canvas.height = cardH * scale;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.scale(scale, scale);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, cardW, cardH);
+
+  ctx.fillStyle = '#0B5D38';
+  ctx.fillRect(0, 0, cardW, 5);
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '700 17px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
+  ctx.fillText(title, 28, 36);
+  if (subtitle) {
+    ctx.fillStyle = '#64748b';
+    ctx.font = '400 12px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
+    ctx.fillText(subtitle, 28, 56);
+  }
+
+  rows.forEach((r, idx) => {
+    const y = headerH + idx * rowH;
+    if (idx === 0) {
+      ctx.fillStyle = '#f1f5f9';
+      ctx.fillRect(28, y, cardW - 56, rowH - 2);
+      ctx.fillStyle = '#334155';
+      ctx.font = '700 12px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
+    } else {
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.moveTo(28, y + rowH - 2);
+      ctx.lineTo(cardW - 28, y + rowH - 2);
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '500 12px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
+    }
+    const cols = r.length;
+    const usableW = cardW - 56;
+    r.forEach((cell, cIdx) => {
+      const colX = 36 + (usableW / Math.max(1, cols)) * cIdx;
+      ctx.fillText(String(cell ?? '').slice(0, 32), colX, y + 19);
+    });
+  });
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '400 11px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
+  ctx.fillText('সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প · বন্দর, নারায়ণগঞ্জ', 28, cardH - 14);
+
+  const outUrl = canvas.toDataURL(mime, 0.94);
+  const a = document.createElement('a');
+  a.href = outUrl;
+  a.download = `${filename}.${format}`;
+  a.click();
+}
+
+export function ChartFrame({
+  title,
+  subtitle,
+  filename,
+  csvRows,
+  rightExtra,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  filename: string;
+  csvRows?: Array<Array<string | number>>;
+  rightExtra?: ReactNode;
+  children: ReactNode;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  return (
+    <div ref={containerRef} className="w-full space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-2.5">
+        <div className="min-w-0">
+          <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">{title}</h3>
+          {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+        </div>
+        <div className="no-print flex flex-wrap items-center gap-1.5 shrink-0">
+          {rightExtra}
+          <div className="inline-flex items-center border border-slate-200 bg-slate-50 rounded-lg p-0.5 text-[11px] font-medium text-slate-600">
+            <button
+              type="button"
+              onClick={() => exportChartImage(containerRef.current, title, subtitle, csvRows, filename, 'png')}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:bg-white hover:text-slate-900 transition-colors"
+              title="PNG ছবি ডাউনলোড"
+            >
+              <Download className="w-3 h-3" />
+              PNG
+            </button>
+            <button
+              type="button"
+              onClick={() => exportChartImage(containerRef.current, title, subtitle, csvRows, filename, 'jpg')}
+              className="px-2 py-1 rounded-md hover:bg-white hover:text-slate-900 transition-colors"
+              title="JPG ছবি ডাউনলোড"
+            >
+              JPG
+            </button>
+            {csvRows && csvRows.length > 0 && (
+              <button
+                type="button"
+                onClick={() => downloadCsvRows(filename, csvRows)}
+                className="px-2 py-1 rounded-md hover:bg-white hover:text-[#0B5D38] transition-colors"
+                title="Excel/CSV ডেটা ডাউনলোড"
+              >
+                CSV
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+      <div>{children}</div>
+    </div>
+  );
+}
+
 /** মাসের লেবেল (নাম + প্রয়োজনে বছর) — বার ও লাইন একই x-অবস্থানে */
 function MonthTicks({
   labels,
@@ -147,7 +353,13 @@ function MonthTicks({
 /* Cashflow bar + trend                                                */
 /* ------------------------------------------------------------------ */
 
-export function CashflowChart({ data }: { data: CashflowPoint[] }) {
+export function CashflowChart({
+  data,
+  onSelectMonth,
+}: {
+  data: CashflowPoint[];
+  onSelectMonth?: (point: CashflowPoint) => void;
+}) {
   const [wrapRef, width] = useChartWidth();
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const safeData: CashflowPoint[] =
@@ -186,18 +398,25 @@ export function CashflowChart({ data }: { data: CashflowPoint[] }) {
       : '';
 
   const hp = hoverIdx !== null ? safeData[hoverIdx] : null;
+  const csvRows: Array<Array<string | number>> = [
+    ['মাস', 'কিস্তি আদায় (৳)', 'ঋণ বিতরণ (৳)', 'নিট প্রবাহ (৳)', 'অবস্থা'],
+    ...safeData.map((d) => [
+      d.month,
+      d.collected,
+      d.disbursed,
+      d.collected - d.disbursed,
+      d.partial ? 'চলমান (আংশিক)' : 'সম্পূর্ণ',
+    ]),
+  ];
 
   return (
-    <div className="w-full">
-      <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-        <div>
-          <h3 className="text-base font-bold text-slate-900">মাসিক ঋণ বিতরণ ও কিস্তি আদায় প্রবাহ</h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            সর্বশেষ {toBanglaDigits(safeData.length)} মাসের নগদ আদায় ও বিতরণের তুলনা (টাকায়)
-            {hasPartial ? ' · চলতি মাস আংশিক' : ''}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-3 text-xs font-medium text-slate-600">
+    <ChartFrame
+      title="মাসিক ঋণ বিতরণ ও কিস্তি আদায় প্রবাহ"
+      subtitle={`সর্বশেষ ${toBanglaDigits(safeData.length)} মাসের নগদ আদায় ও বিতরণের তুলনা (টাকায়)${hasPartial ? ' · চলতি মাস আংশিক' : ''}${onSelectMonth ? ' · রসিদ দেখতে মাসে ক্লিক করুন' : ''}`}
+      filename="surjodoy-monthly-cashflow"
+      csvRows={csvRows}
+      rightExtra={
+        <div className="flex flex-wrap items-center gap-3 text-xs font-medium text-slate-600 mr-1">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-sm bg-[#0B5D38]" />
             কিস্তি আদায়
@@ -208,24 +427,24 @@ export function CashflowChart({ data }: { data: CashflowPoint[] }) {
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="w-4 h-0.5 bg-[#0284C7] rounded-full" />
-            আদায়ের প্রবণতা
+            প্রবণতা
           </span>
         </div>
-      </div>
-
+      }
+    >
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-3 p-3 bg-slate-50 border border-slate-200/80 rounded-xl text-xs">
         <div className="flex sm:block items-center justify-between">
           <span className="text-slate-500 block text-[11px]">প্রদর্শিত আদায়</span>
-          <span className="font-mono tabular-nums font-bold text-[#0B5D38]">{formatBDT(totalCollectedPeriod)}</span>
+          <span className="font-num tabular-nums font-bold text-[#0B5D38]">{formatBDT(totalCollectedPeriod)}</span>
         </div>
         <div className="flex sm:block items-center justify-between">
           <span className="text-slate-500 block text-[11px]">প্রদর্শিত বিতরণ</span>
-          <span className="font-mono tabular-nums font-bold text-[#F58220]">{formatBDT(totalDisbursedPeriod)}</span>
+          <span className="font-num tabular-nums font-bold text-[#F58220]">{formatBDT(totalDisbursedPeriod)}</span>
         </div>
         <div className="flex sm:block items-center justify-between">
           <span className="text-slate-500 block text-[11px]">নিট প্রবাহ (আদায় − বিতরণ)</span>
           <span
-            className={`font-mono tabular-nums font-bold ${netPeriod >= 0 ? 'text-sky-700' : 'text-red-700'}`}
+            className={`font-num tabular-nums font-bold ${netPeriod >= 0 ? 'text-sky-700' : 'text-red-700'}`}
           >
             {netPeriod >= 0 ? '+' : '-'}
             {formatBDT(Math.abs(netPeriod))}
@@ -245,7 +464,7 @@ export function CashflowChart({ data }: { data: CashflowPoint[] }) {
           {ticks.map((t) => (
             <g key={t}>
               <line x1={ml} x2={width - mr} y1={yOf(t)} y2={yOf(t)} stroke={t === 0 ? '#CBD5E1' : '#E2E8F0'} strokeDasharray={t === 0 ? undefined : '4 4'} />
-              <text x={ml - 8} y={yOf(t) + 4} textAnchor="end" fontSize="10" className="fill-slate-400 font-mono">
+              <text x={ml - 8} y={yOf(t) + 4} textAnchor="end" fontSize="10" className="fill-slate-400 font-num tabular-nums">
                 {formatAxisBDT(t)}
               </text>
             </g>
@@ -289,7 +508,10 @@ export function CashflowChart({ data }: { data: CashflowPoint[] }) {
               fill="transparent"
               className="cursor-pointer"
               onMouseEnter={() => setHoverIdx(i)}
-              onClick={() => setHoverIdx(hoverIdx === i ? null : i)}
+              onClick={() => {
+                setHoverIdx(i);
+                onSelectMonth?.(d);
+              }}
             />
           ))}
         </svg>
@@ -303,16 +525,19 @@ export function CashflowChart({ data }: { data: CashflowPoint[] }) {
               {hp.month}
               {hp.partial ? ' (চলমান)' : ''}
             </div>
-            <div className="font-mono tabular-nums text-emerald-300">আদায়: {formatBDT(hp.collected)}</div>
-            <div className="font-mono tabular-nums text-orange-300">বিতরণ: {formatBDT(hp.disbursed)}</div>
-            <div className="font-mono tabular-nums text-sky-300 border-t border-slate-700 mt-1 pt-1">
+            <div className="font-num tabular-nums text-emerald-300">আদায়: {formatBDT(hp.collected)}</div>
+            <div className="font-num tabular-nums text-orange-300">বিতরণ: {formatBDT(hp.disbursed)}</div>
+            <div className="font-num tabular-nums text-sky-300 border-t border-slate-700 mt-1 pt-1">
               নিট: {hp.collected - hp.disbursed >= 0 ? '+' : '-'}
               {formatBDT(Math.abs(hp.collected - hp.disbursed))}
             </div>
+            {onSelectMonth && (
+              <div className="text-[10px] text-slate-400 mt-1">ক্লিক করলে রসিদ তালিকা খুলবে</div>
+            )}
           </div>
         )}
       </div>
-    </div>
+    </ChartFrame>
   );
 }
 
@@ -320,7 +545,13 @@ export function CashflowChart({ data }: { data: CashflowPoint[] }) {
 /* Collected vs disbursed trend lines                                  */
 /* ------------------------------------------------------------------ */
 
-export function MonthlyRecoveryCurveChart({ data }: { data: CashflowPoint[] }) {
+export function MonthlyRecoveryCurveChart({
+  data,
+  onSelectMonth,
+}: {
+  data: CashflowPoint[];
+  onSelectMonth?: (point: CashflowPoint) => void;
+}) {
   const [wrapRef, width] = useChartWidth();
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const safeData: CashflowPoint[] =
@@ -365,18 +596,19 @@ export function MonthlyRecoveryCurveChart({ data }: { data: CashflowPoint[] }) {
     ) : null;
 
   const hp = hoverIdx !== null ? safeData[hoverIdx] : null;
+  const csvRows: Array<Array<string | number>> = [
+    ['মাস', 'আদায় (৳)', 'বিতরণ (৳)', 'অবস্থা'],
+    ...safeData.map((d) => [d.month, d.collected, d.disbursed, d.partial ? 'চলমান' : 'সম্পূর্ণ']),
+  ];
 
   return (
-    <div className="w-full space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-bold text-slate-900">আদায় বনাম বিতরণ প্রবণতা</h3>
-          <p className="text-[11px] text-slate-500">
-            সম্পূর্ণ মাসের গড় মাসিক আদায়: {formatBDT(avgCollected)}
-            {partialIdx >= 0 ? ' · চলতি মাস বাদে' : ''}
-          </p>
-        </div>
-        <div className="flex items-center gap-3 text-[11px] font-medium text-slate-600">
+    <ChartFrame
+      title="আদায় বনাম বিতরণ প্রবণতা"
+      subtitle={`সম্পূর্ণ মাসের গড় মাসিক আদায়: ${formatBDT(avgCollected)}${partialIdx >= 0 ? ' · চলতি মাস বাদে' : ''}`}
+      filename="surjodoy-recovery-trend"
+      csvRows={csvRows}
+      rightExtra={
+        <div className="flex items-center gap-3 text-[11px] font-medium text-slate-600 mr-1">
           <span className="inline-flex items-center gap-1">
             <span className="w-2.5 h-2.5 rounded-full bg-[#0B5D38]" />
             আদায়
@@ -386,8 +618,8 @@ export function MonthlyRecoveryCurveChart({ data }: { data: CashflowPoint[] }) {
             বিতরণ
           </span>
         </div>
-      </div>
-
+      }
+    >
       <div ref={wrapRef} className="relative w-full" onMouseLeave={() => setHoverIdx(null)}>
         <svg width={width} height={H} role="img" aria-label="আদায় ও বিতরণের মাসভিত্তিক প্রবণতা রেখা">
           <defs>
@@ -399,7 +631,7 @@ export function MonthlyRecoveryCurveChart({ data }: { data: CashflowPoint[] }) {
           {ticks.map((t) => (
             <g key={t}>
               <line x1={ml} x2={width - mr} y1={yOf(t)} y2={yOf(t)} stroke={t === 0 ? '#CBD5E1' : '#E2E8F0'} strokeDasharray={t === 0 ? undefined : '4 4'} />
-              <text x={ml - 8} y={yOf(t) + 4} textAnchor="end" fontSize="10" className="fill-slate-400 font-mono">
+              <text x={ml - 8} y={yOf(t) + 4} textAnchor="end" fontSize="10" className="fill-slate-400 font-num tabular-nums">
                 {formatAxisBDT(t)}
               </text>
             </g>
@@ -447,7 +679,10 @@ export function MonthlyRecoveryCurveChart({ data }: { data: CashflowPoint[] }) {
               fill="transparent"
               className="cursor-pointer"
               onMouseEnter={() => setHoverIdx(i)}
-              onClick={() => setHoverIdx(hoverIdx === i ? null : i)}
+              onClick={() => {
+                setHoverIdx(i);
+                onSelectMonth?.(d);
+              }}
             />
           ))}
         </svg>
@@ -461,24 +696,29 @@ export function MonthlyRecoveryCurveChart({ data }: { data: CashflowPoint[] }) {
               {hp.month}
               {hp.partial ? ' (চলমান)' : ''}
             </div>
-            <div className="font-mono text-emerald-300">আদায়: {formatBDT(hp.collected)}</div>
-            <div className="font-mono text-orange-300">বিতরণ: {formatBDT(hp.disbursed)}</div>
+            <div className="font-num tabular-nums text-emerald-300">আদায়: {formatBDT(hp.collected)}</div>
+            <div className="font-num tabular-nums text-orange-300">বিতরণ: {formatBDT(hp.disbursed)}</div>
           </div>
         )}
       </div>
-    </div>
+    </ChartFrame>
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Running Month Donut Chart                                           */
+/* ------------------------------------------------------------------ */
 
 export function RunningMonthDonutChart({
   paidCount,
   unpaidCount,
   runningMonth,
+  onSelectStatus,
 }: {
   paidCount: number;
   unpaidCount: number;
   runningMonth: string;
+  onSelectStatus?: (status: 'paid_month' | 'unpaid_month') => void;
 }) {
   const [hovered, setHovered] = useState<'paid' | 'unpaid' | null>(null);
   const total = Math.max(1, paidCount + unpaidCount);
@@ -518,6 +758,7 @@ export function RunningMonthDonutChart({
             className="transition-all duration-150 cursor-pointer"
             onMouseEnter={() => setHovered('paid')}
             onMouseLeave={() => setHovered(null)}
+            onClick={() => onSelectStatus?.('paid_month')}
           />
           <circle
             cx="60"
@@ -531,11 +772,12 @@ export function RunningMonthDonutChart({
             className="transition-all duration-150 cursor-pointer"
             onMouseEnter={() => setHovered('unpaid')}
             onMouseLeave={() => setHovered(null)}
+            onClick={() => onSelectStatus?.('unpaid_month')}
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
           <span
-            className={`text-xl font-bold font-mono tabular-nums ${
+            className={`text-xl font-bold font-num tabular-nums ${
               hovered === 'unpaid' ? (isOngoing ? 'text-amber-600' : 'text-red-600') : 'text-[#0B5D38]'
             }`}
           >
@@ -551,25 +793,31 @@ export function RunningMonthDonutChart({
             রানিং মাস: {formatBanglaMonthYm(runningMonth)}
             {isOngoing ? ` (${toBanglaDigits(dayOfMonth)} তারিখ পর্যন্ত)` : ''}
           </span>
-          <span className="font-mono font-semibold text-slate-700">মোট {toBanglaDigits(paidCount + unpaidCount)}টি চলমান</span>
+          <span className="font-num tabular-nums font-semibold text-slate-700">
+            মোট {toBanglaDigits(paidCount + unpaidCount)}টি চলমান
+          </span>
         </div>
-        <div
+        <button
+          type="button"
           onMouseEnter={() => setHovered('paid')}
           onMouseLeave={() => setHovered(null)}
-          className="flex items-center justify-between py-1.5 px-2 rounded-lg hover:bg-emerald-50/70 cursor-pointer"
+          onClick={() => onSelectStatus?.('paid_month')}
+          className="w-full flex items-center justify-between py-1.5 px-2 rounded-lg hover:bg-emerald-50/70 cursor-pointer text-left"
         >
           <span className="flex items-center gap-2 font-medium text-slate-700">
             <span className="w-2.5 h-2.5 rounded-full bg-[#0B5D38]" />
             জমা করেছে
           </span>
-          <span className="font-mono tabular-nums font-bold text-[#0B5D38]">
+          <span className="font-num tabular-nums font-bold text-[#0B5D38]">
             {toBanglaDigits(paidCount)}টি ({toBanglaDigits(paidPct)}%)
           </span>
-        </div>
-        <div
+        </button>
+        <button
+          type="button"
           onMouseEnter={() => setHovered('unpaid')}
           onMouseLeave={() => setHovered(null)}
-          className={`flex items-center justify-between py-1.5 px-2 rounded-lg ${isOngoing ? 'bg-amber-50/70 hover:bg-amber-100/70' : 'bg-red-50/60 hover:bg-red-100/70'} cursor-pointer`}
+          onClick={() => onSelectStatus?.('unpaid_month')}
+          className={`w-full flex items-center justify-between py-1.5 px-2 rounded-lg ${isOngoing ? 'bg-amber-50/70 hover:bg-amber-100/70' : 'bg-red-50/60 hover:bg-red-100/70'} cursor-pointer text-left`}
         >
           <span className={`flex items-center gap-2 font-bold ${isOngoing ? 'text-amber-700' : 'text-red-700'}`}>
             <span className="relative flex h-2.5 w-2.5">
@@ -578,23 +826,29 @@ export function RunningMonthDonutChart({
             </span>
             {unpaidLabel}
           </span>
-          <span className={`font-mono tabular-nums font-bold ${isOngoing ? 'text-amber-600' : 'text-red-600'}`}>
+          <span className={`font-num tabular-nums font-bold ${isOngoing ? 'text-amber-600' : 'text-red-600'}`}>
             {toBanglaDigits(unpaidCount)}টি ({toBanglaDigits(unpaidPct)}%)
           </span>
-        </div>
+        </button>
       </div>
     </div>
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Portfolio Donut Chart                                               */
+/* ------------------------------------------------------------------ */
+
 export function PortfolioDonutChart({
   activeLoans,
   closedLoans,
   overdueLoans,
+  onSelectSlice,
 }: {
   activeLoans: number;
   closedLoans: number;
   overdueLoans: number;
+  onSelectSlice?: (slice: 'active' | 'closed' | 'overdue') => void;
 }) {
   const [hoveredSlice, setHoveredSlice] = useState<'active' | 'closed' | 'overdue' | null>(null);
   const total = Math.max(1, activeLoans + closedLoans + overdueLoans);
@@ -607,7 +861,6 @@ export function PortfolioDonutChart({
 
   const regularPct = Math.round(((activeLoans + closedLoans) / total) * 100);
   const realTotal = activeLoans + closedLoans + overdueLoans;
-  // ডিফল্টে মোট ঋণের সংখ্যা দেখাই (রিংয়ের সাথে সঙ্গতিপূর্ণ); স্লাইসের উপর হোভার করলে সেই স্লাইসের শতাংশ।
   const centerValue =
     hoveredSlice === 'active'
       ? `${toBanglaDigits(Math.round((activeLoans / total) * 100))}%`
@@ -642,6 +895,7 @@ export function PortfolioDonutChart({
             className="transition-all duration-150 cursor-pointer"
             onMouseEnter={() => setHoveredSlice('active')}
             onMouseLeave={() => setHoveredSlice(null)}
+            onClick={() => onSelectSlice?.('active')}
           />
           <circle
             cx="60"
@@ -655,6 +909,7 @@ export function PortfolioDonutChart({
             className="transition-all duration-150 cursor-pointer"
             onMouseEnter={() => setHoveredSlice('closed')}
             onMouseLeave={() => setHoveredSlice(null)}
+            onClick={() => onSelectSlice?.('closed')}
           />
           <circle
             cx="60"
@@ -668,10 +923,11 @@ export function PortfolioDonutChart({
             className="transition-all duration-150 cursor-pointer"
             onMouseEnter={() => setHoveredSlice('overdue')}
             onMouseLeave={() => setHoveredSlice(null)}
+            onClick={() => onSelectSlice?.('overdue')}
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
-          <span className="text-xl font-bold font-mono tabular-nums text-slate-900">
+          <span className="text-xl font-bold font-num tabular-nums text-slate-900">
             {centerValue}
           </span>
           <span className="text-[11px] text-slate-500">{centerLabel}</span>
@@ -679,53 +935,63 @@ export function PortfolioDonutChart({
       </div>
 
       <div className="flex-1 w-full space-y-2.5 text-xs">
-        <div
+        <button
+          type="button"
           onMouseEnter={() => setHoveredSlice('active')}
           onMouseLeave={() => setHoveredSlice(null)}
-          className="flex items-center justify-between py-2 px-2.5 rounded-lg hover:bg-slate-50 border-b border-slate-100 cursor-pointer"
+          onClick={() => onSelectSlice?.('active')}
+          className="w-full flex items-center justify-between py-2 px-2.5 rounded-lg hover:bg-slate-50 border-b border-slate-100 cursor-pointer text-left"
         >
           <span className="flex items-center gap-2 text-slate-700 font-medium">
             <span className="w-2.5 h-2.5 rounded-full bg-[#0B5D38]" />
             চলমান ঋণ
           </span>
-          <span className="font-mono tabular-nums font-bold text-slate-900">
+          <span className="font-num tabular-nums font-bold text-slate-900">
             {toBanglaDigits(activeLoans)}টি ({toBanglaDigits(Math.round((activeLoans / total) * 100))}%)
           </span>
-        </div>
-        <div
+        </button>
+        <button
+          type="button"
           onMouseEnter={() => setHoveredSlice('closed')}
           onMouseLeave={() => setHoveredSlice(null)}
-          className="flex items-center justify-between py-2 px-2.5 rounded-lg hover:bg-slate-50 border-b border-slate-100 cursor-pointer"
+          onClick={() => onSelectSlice?.('closed')}
+          className="w-full flex items-center justify-between py-2 px-2.5 rounded-lg hover:bg-slate-50 border-b border-slate-100 cursor-pointer text-left"
         >
           <span className="flex items-center gap-2 text-slate-700 font-medium">
             <span className="w-2.5 h-2.5 rounded-full bg-sky-600" />
             পরিশোধিত ঋণ
           </span>
-          <span className="font-mono tabular-nums font-bold text-sky-700">
+          <span className="font-num tabular-nums font-bold text-sky-700">
             {toBanglaDigits(closedLoans)}টি ({toBanglaDigits(Math.round((closedLoans / total) * 100))}%)
           </span>
-        </div>
-        <div
+        </button>
+        <button
+          type="button"
           onMouseEnter={() => setHoveredSlice('overdue')}
           onMouseLeave={() => setHoveredSlice(null)}
-          className="flex items-center justify-between py-2 px-2.5 rounded-lg hover:bg-red-50/60 cursor-pointer"
+          onClick={() => onSelectSlice?.('overdue')}
+          className="w-full flex items-center justify-between py-2 px-2.5 rounded-lg hover:bg-red-50/60 cursor-pointer text-left"
         >
           <span className="flex items-center gap-2 text-red-700 font-semibold">
             <span className="w-2.5 h-2.5 rounded-full bg-red-600" />
             মেয়াদোত্তীর্ণ বকেয়া
           </span>
-          <span className="font-mono tabular-nums font-bold text-red-700">
+          <span className="font-num tabular-nums font-bold text-red-700">
             {toBanglaDigits(overdueLoans)}টি ({toBanglaDigits(Math.round((overdueLoans / total) * 100))}%)
           </span>
-        </div>
+        </button>
         <div className="flex items-center justify-between pt-2 px-2.5 text-[11px] text-slate-500">
           <span>নিয়মিত হার (মেয়াদোত্তীর্ণ নয় এমন ঋণ)</span>
-          <span className="font-mono tabular-nums font-semibold text-slate-700">{toBanglaDigits(regularPct)}%</span>
+          <span className="font-num tabular-nums font-semibold text-slate-700">{toBanglaDigits(regularPct)}%</span>
         </div>
       </div>
     </div>
   );
 }
+
+/* ------------------------------------------------------------------ */
+/* Fund Utilization Chart                                              */
+/* ------------------------------------------------------------------ */
 
 export function FundUtilizationChart({
   totalCapital,
@@ -764,104 +1030,221 @@ export function FundUtilizationChart({
     },
   ];
 
+  const csvRows: Array<Array<string | number>> = [
+    ['খাত', 'পরিমাণ (৳)', 'নোট'],
+    ...rows.map((r) => [r.label, r.amount, r.note]),
+  ];
+
   return (
-    <div className="space-y-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-slate-100">
-        <div>
-          <h3 className="text-sm font-bold text-slate-900">তহবিল ব্যবহার ও আদায় অগ্রগতি</h3>
-          <p className="text-xs text-slate-500">মোট প্রদেয় পাওনার বিপরীতে বর্তমান আদায় হার: {toBanglaDigits(recoveryPct)}%</p>
-        </div>
-        <span className="font-mono text-xs font-bold text-[#0B5D38]">
+    <ChartFrame
+      title="তহবিল ব্যবহার ও আদায় অগ্রগতি"
+      subtitle={`মোট প্রদেয় পাওনার বিপরীতে বর্তমান আদায় হার: ${toBanglaDigits(recoveryPct)}%`}
+      filename="surjodoy-fund-utilization"
+      csvRows={csvRows}
+      rightExtra={
+        <span className="font-num tabular-nums text-xs font-bold text-[#0B5D38] mr-1">
           আদায় {toBanglaDigits(recoveryPct)}%
         </span>
+      }
+    >
+      <div className="space-y-3.5 pt-2 border-t border-slate-100">
+        {rows.map((row) => {
+          const pct = Math.max(2, Math.min(100, Math.round((Math.abs(row.amount) / maxVal) * 100)));
+          const isRed = row.amount < 0;
+          return (
+            <div key={row.label} className={`space-y-1.5 ${isRed ? 'p-2.5 rounded-lg bg-red-50/70 border border-red-200' : ''}`}>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className={`font-medium truncate flex items-center gap-1.5 ${isRed ? 'text-red-600 font-bold' : 'text-slate-700'}`}>
+                  {isRed && (
+                    <span className="relative flex h-2 w-2 shrink-0">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-red-600" />
+                    </span>
+                  )}
+                  <span className="truncate">{row.label}</span>
+                  <span className="text-[10px] text-slate-400 font-normal hidden sm:inline">· {row.note}</span>
+                </div>
+                <div
+                  className={`font-num tabular-nums font-bold shrink-0 ${
+                    isRed ? 'text-red-600' : 'text-slate-900'
+                  }`}
+                >
+                  {row.amount < 0 ? '-' : ''}
+                  {formatBDT(Math.abs(row.amount))}
+                </div>
+              </div>
+              <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                <div className={`h-full rounded-full transition-all duration-300 ${row.color}`} style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          );
+        })}
       </div>
-      {rows.map((row) => {
-        const pct = Math.max(2, Math.min(100, Math.round((Math.abs(row.amount) / maxVal) * 100)));
-        const isRed = row.amount < 0;
-        return (
-          <div key={row.label} className={`space-y-1.5 ${isRed ? 'p-2.5 rounded-lg bg-red-50/70 border border-red-200' : ''}`}>
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <div className={`font-medium truncate flex items-center gap-1.5 ${isRed ? 'text-red-600 font-bold' : 'text-slate-700'}`}>
-                {isRed && (
-                  <span className="relative flex h-2 w-2 shrink-0">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-red-600" />
-                  </span>
-                )}
-                <span className="truncate">{row.label}</span>
-                <span className="text-[10px] text-slate-400 font-normal hidden sm:inline">· {row.note}</span>
-              </div>
-              <div
-                className={`font-mono tabular-nums font-bold shrink-0 ${
-                  isRed ? 'text-red-600' : 'text-slate-900'
-                }`}
-              >
-                {row.amount < 0 ? '-' : ''}
-                {formatBDT(Math.abs(row.amount))}
-              </div>
-            </div>
-            <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
-              <div className={`h-full rounded-full transition-all duration-300 ${row.color}`} style={{ width: `${pct}%` }} />
-            </div>
-          </div>
-        );
-      })}
-    </div>
+    </ChartFrame>
   );
 }
 
-export function FounderCapitalBarChart({ investors }: { investors: InvestorRecord[] }) {
+/* ------------------------------------------------------------------ */
+/* Founder Capital Split Bar Chart                                     */
+/* ------------------------------------------------------------------ */
+
+export function FounderCapitalBarChart({
+  investors,
+  onOpenInvestors,
+}: {
+  investors: InvestorRecord[];
+  onOpenInvestors?: () => void;
+}) {
   const maxCapital = Math.max(100000, ...investors.map((i) => Number(i.invested_amount || 0)));
+  const csvRows: Array<Array<string | number>> = [
+    ['উদ্যোক্তা', 'প্রাথমিক মূলধন (৳)', 'মাসিক সঞ্চয় (৳)', 'মোট পুঁজি (৳)', 'শেয়ার (%)'],
+    ...investors.map((inv) => [
+      inv.full_name,
+      Number(inv.initial_capital || 0),
+      Number(inv.monthly_savings || 0),
+      Number(inv.invested_amount || 0),
+      inv.share_percent,
+    ]),
+  ];
 
   return (
-    <div className="space-y-3.5">
-      {investors.map((inv) => {
-        const init = Number(inv.initial_capital || 0);
-        const sav = Number(inv.monthly_savings || 0);
-        const total = Number(inv.invested_amount || 0);
-        const initPct = Math.round((init / maxCapital) * 100);
-        const savPct = Math.round((sav / maxCapital) * 100);
-        return (
-          <div key={inv.id} className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs gap-2">
-              <div className="font-semibold text-slate-800 truncate">
-                {inv.full_name}{' '}
-                <span className="font-mono text-[11px] font-normal text-slate-500">
-                  ({toBanglaDigits(inv.share_percent)}%)
-                </span>
+    <ChartFrame
+      title="উদ্যোক্তাদের মূলধন ও সঞ্চয় বণ্টন"
+      subtitle="৫ জন উদ্যোক্তার মোট বিনিয়োগ ও সঞ্চয় অংশ"
+      filename="surjodoy-founder-capital"
+      csvRows={csvRows}
+      rightExtra={
+        onOpenInvestors ? (
+          <button
+            type="button"
+            onClick={onOpenInvestors}
+            className="text-xs font-semibold text-[#0B5D38] hover:underline mr-1"
+          >
+            বিস্তারিত
+          </button>
+        ) : null
+      }
+    >
+      <div className="space-y-3.5">
+        {investors.map((inv) => {
+          const init = Number(inv.initial_capital || 0);
+          const sav = Number(inv.monthly_savings || 0);
+          const total = Number(inv.invested_amount || 0);
+          const initPct = Math.round((init / maxCapital) * 100);
+          const savPct = Math.round((sav / maxCapital) * 100);
+          return (
+            <div key={inv.id} className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs gap-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenInvestors?.()}
+                  className="font-semibold text-slate-800 hover:text-[#0B5D38] truncate text-left"
+                >
+                  {inv.full_name}{' '}
+                  <span className="font-num tabular-nums text-[11px] font-normal text-slate-500">
+                    ({toBanglaDigits(inv.share_percent)}%)
+                  </span>
+                </button>
+                <div className="font-num tabular-nums font-bold text-slate-900 shrink-0">
+                  {formatBDT(total)}
+                </div>
               </div>
-              <div className="font-mono tabular-nums font-bold text-slate-900 shrink-0">
-                {formatBDT(total)}
+              <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden flex">
+                <div
+                  className="h-full bg-[#0B5D38]"
+                  style={{ width: `${Math.min(100, initPct)}%` }}
+                  title={`প্রাথমিক মূলধন: ${formatBDT(init)}`}
+                />
+                <div
+                  className="h-full bg-[#F58220]"
+                  style={{ width: `${Math.min(100 - initPct, savPct)}%` }}
+                  title={`মাসিক সঞ্চয়: ${formatBDT(sav)}`}
+                />
               </div>
             </div>
-            <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden flex">
-              <div
-                className="h-full bg-[#0B5D38]"
-                style={{ width: `${Math.min(100, initPct)}%` }}
-                title={`প্রাথমিক মূলধন: ${formatBDT(init)}`}
-              />
-              <div
-                className="h-full bg-[#F58220]"
-                style={{ width: `${Math.min(100 - initPct, savPct)}%` }}
-                title={`মাসিক সঞ্চয়: ${formatBDT(sav)}`}
-              />
-            </div>
-          </div>
-        );
-      })}
-      <div className="flex items-center gap-4 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-sm bg-[#0B5D38]" />
-          প্রাথমিক মূলধন
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-sm bg-[#F58220]" />
-          মাসিক সঞ্চয়
-        </span>
+          );
+        })}
+        <div className="flex items-center gap-4 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-sm bg-[#0B5D38]" />
+            প্রাথমিক মূলধন
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-sm bg-[#F58220]" />
+            মাসিক সঞ্চয়
+          </span>
+        </div>
       </div>
-    </div>
+    </ChartFrame>
   );
 }
+
+/* ------------------------------------------------------------------ */
+/* Field Collector Performance Horizontal Bar Chart                    */
+/* ------------------------------------------------------------------ */
+
+export function CollectorPerformanceChart({
+  collectors,
+  onSelectCollector,
+}: {
+  collectors: Array<{ collector: string; installmentCount: number; totalCollected: number }>;
+  onSelectCollector?: (collector: string) => void;
+}) {
+  const maxCollected = Math.max(1000, ...collectors.map((c) => Number(c.totalCollected || 0)));
+  const csvRows: Array<Array<string | number>> = [
+    ['আদায়কারী / কর্মকর্তা', 'কিস্তি রসিদ সংখ্যা', 'মোট আদায় (৳)'],
+    ...collectors.map((c) => [c.collector, c.installmentCount, c.totalCollected]),
+  ];
+
+  return (
+    <ChartFrame
+      title="মাঠ কর্মকর্তাদের কিস্তি আদায় তুলনা"
+      subtitle={onSelectCollector ? 'যেকোনো কর্মকর্তার নামে ক্লিক করে তাঁর আদায়কৃত রসিদ দেখুন' : 'কর্মকর্তা অনুযায়ী মোট কিস্তি আদায়'}
+      filename="surjodoy-collector-performance"
+      csvRows={csvRows}
+    >
+      {collectors.length === 0 ? (
+        <div className="py-6 text-center text-xs text-slate-400">কোনো আদায়কারীর রেকর্ড পাওয়া যায়নি।</div>
+      ) : (
+        <div className="space-y-2.5">
+          {collectors.slice(0, 8).map((col) => {
+            const pct = Math.max(4, Math.min(100, Math.round((col.totalCollected / maxCollected) * 100)));
+            return (
+              <button
+                key={col.collector}
+                type="button"
+                onClick={() => onSelectCollector?.(col.collector)}
+                className="w-full text-left group space-y-1 p-1.5 -mx-1.5 rounded-lg hover:bg-slate-50 transition-colors"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-slate-800 group-hover:text-[#0B5D38] truncate">
+                    {col.collector}{' '}
+                    <span className="font-num tabular-nums text-[11px] font-normal text-slate-500">
+                      ({toBanglaDigits(col.installmentCount)}টি রসিদ)
+                    </span>
+                  </span>
+                  <span className="font-num tabular-nums font-bold text-[#0B5D38] shrink-0">
+                    {formatBDT(col.totalCollected)}
+                  </span>
+                </div>
+                <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-[#0B5D38] group-hover:bg-[#074227] rounded-full transition-all"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </ChartFrame>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Payment Method & Other Ledger Monthly Chart                         */
+/* ------------------------------------------------------------------ */
 
 const METHOD_META: Record<string, { label: string; color: string }> = {
   cash: { label: 'নগদ ক্যাশ (Cash)', color: 'bg-[#0B5D38]' },
@@ -891,132 +1274,145 @@ export function PaymentMethodAndLedgerChart({
   const ledgerScale = niceScale(Math.max(...safeLedger.flatMap((d) => [d.income, d.expense])), 2);
   const maxLedgerVal = ledgerScale.max;
 
+  const pmCsvRows: Array<Array<string | number>> = [
+    ['মাধ্যম', 'রসিদ সংখ্যা', 'মোট টাকা (৳)'],
+    ...paymentMethodStats.map((pm) => [METHOD_META[pm.method]?.label || pm.method, pm.count, pm.total]),
+  ];
+
+  const ledgerCsvRows: Array<Array<string | number>> = [
+    ['মাস', 'অন্যান্য আয় (৳)', 'অন্যান্য ব্যয় (৳)'],
+    ...safeLedger.map((d) => [d.month, d.income, d.expense]),
+  ];
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
       {/* Payment Method Breakdown */}
-      <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-        <div>
-          <h3 className="text-sm font-bold text-slate-900">কিস্তি আদায় মাধ্যম বিশ্লেষণ</h3>
-          <p className="text-xs text-slate-500 mt-0.5">নগদ বনাম মোবাইল ব্যাংকিং ও ব্যাংক মাধ্যমে আদায়</p>
-        </div>
-
-        {paymentMethodStats.length === 0 ? (
-          <div className="py-8 text-center text-xs text-slate-400">এখনো কোনো রসিদ রেকর্ড নেই।</div>
-        ) : (
-          <div className="space-y-3">
-            {paymentMethodStats.map((pm) => {
-              const meta = METHOD_META[pm.method] || { label: pm.method.toUpperCase(), color: 'bg-slate-700' };
-              const pct = Math.max(1, Math.round((pm.total / totalMethodAmount) * 100));
-              return (
-                <div key={pm.method} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs gap-2">
-                    <span className="font-medium text-slate-700 truncate">
-                      {meta.label}{' '}
-                      <span className="text-[11px] font-mono text-slate-400">({toBanglaDigits(pm.count)}টি)</span>
-                    </span>
-                    <span className="font-mono tabular-nums font-bold text-slate-900 shrink-0">
-                      {formatBDT(pm.total)} <span className="text-[10px] text-slate-500">({toBanglaDigits(pct)}%)</span>
-                    </span>
+      <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5">
+        <ChartFrame
+          title="কিস্তি আদায় মাধ্যম বিশ্লেষণ"
+          subtitle="নগদ বনাম মোবাইল ব্যাংকিং ও ব্যাংক মাধ্যমে আদায়"
+          filename="surjodoy-payment-methods"
+          csvRows={pmCsvRows}
+        >
+          {paymentMethodStats.length === 0 ? (
+            <div className="py-8 text-center text-xs text-slate-400">এখনো কোনো রসিদ রেকর্ড নেই।</div>
+          ) : (
+            <div className="space-y-3 pt-1">
+              {paymentMethodStats.map((pm) => {
+                const meta = METHOD_META[pm.method] || { label: pm.method.toUpperCase(), color: 'bg-slate-700' };
+                const pct = Math.max(1, Math.round((pm.total / totalMethodAmount) * 100));
+                return (
+                  <div key={pm.method} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="font-medium text-slate-700 truncate">
+                        {meta.label}{' '}
+                        <span className="text-[11px] font-num tabular-nums text-slate-400">({toBanglaDigits(pm.count)}টি)</span>
+                      </span>
+                      <span className="font-num tabular-nums font-bold text-slate-900 shrink-0">
+                        {formatBDT(pm.total)} <span className="text-[10px] text-slate-500">({toBanglaDigits(pct)}%)</span>
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                      <div className={`h-full rounded-full ${meta.color}`} style={{ width: `${pct}%` }} />
+                    </div>
                   </div>
-                  <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
-                    <div className={`h-full rounded-full ${meta.color}`} style={{ width: `${pct}%` }} />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                );
+              })}
+            </div>
+          )}
+        </ChartFrame>
       </div>
 
       {/* Other Income vs Expense Monthly Dynamic Chart */}
       <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">মাসভিত্তিক অন্যান্য আয় ও ব্যয় বিশ্লেষণ</h3>
-            <p className="text-xs text-slate-500 mt-0.5">সর্বশেষ {toBanglaDigits(safeLedger.length)} মাসের আয়-ব্যয় খাতা</p>
-          </div>
-          <div className="flex items-center gap-3 text-[11px] font-medium text-slate-600">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-[#0B5D38]" />
-              অন্যান্য আয়
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-red-500" />
-              অন্যান্য ব্যয়
-            </span>
-          </div>
-        </div>
-
-        <div className="relative h-44 flex items-end gap-1 sm:gap-2 pt-6 pb-1 pl-12 border-b border-slate-200">
-          {ledgerScale.ticks.filter((t) => t > 0).map((t) => (
-            <div
-              key={t}
-              className="absolute left-0 right-0 border-t border-dashed border-slate-200 pointer-events-none flex items-center"
-              style={{ bottom: `${(t / maxLedgerVal) * 136 + 4}px` }}
-            >
-              <span className="text-[10px] font-mono tabular-nums text-slate-400 bg-white pr-1.5 w-12 text-right">
-                {formatAxisBDT(t)}
+        <ChartFrame
+          title="মাসভিত্তিক অন্যান্য আয় ও ব্যয় বিশ্লেষণ"
+          subtitle={`সর্বশেষ ${toBanglaDigits(safeLedger.length)} মাসের আয়-ব্যয় খাতা`}
+          filename="surjodoy-other-ledger-monthly"
+          csvRows={ledgerCsvRows}
+          rightExtra={
+            <div className="flex items-center gap-3 text-[11px] font-medium text-slate-600 mr-1">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#0B5D38]" />
+                অন্যান্য আয়
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-red-500" />
+                অন্যান্য ব্যয়
               </span>
             </div>
-          ))}
-
-          {safeLedger.map((item, idx) => {
-            const incH = item.income > 0 ? Math.max(6, Math.round((item.income / maxLedgerVal) * 136)) : 2;
-            const expH = item.expense > 0 ? Math.max(6, Math.round((item.expense / maxLedgerVal) * 136)) : 2;
-            const net = item.income - item.expense;
-            const isHovered = hoverLedgerIdx === idx;
-            return (
+          }
+        >
+          <div className="relative h-44 flex items-end gap-1 sm:gap-2 pt-6 pb-1 pl-12 border-b border-slate-200">
+            {ledgerScale.ticks.filter((t) => t > 0).map((t) => (
               <div
-                key={`${item.month}-${idx}`}
-                onMouseEnter={() => setHoverLedgerIdx(idx)}
-                onMouseLeave={() => setHoverLedgerIdx(null)}
-                onClick={() => setHoverLedgerIdx(isHovered ? null : idx)}
-                className="relative flex-1 flex items-end justify-center gap-0.5 h-full cursor-pointer"
+                key={t}
+                className="absolute left-0 right-0 border-t border-dashed border-slate-200 pointer-events-none flex items-center"
+                style={{ bottom: `${(t / maxLedgerVal) * 136 + 4}px` }}
               >
-                {isHovered && (
-                  <div className="absolute -top-6 z-30 bg-slate-900 text-white text-[11px] rounded-lg px-2.5 py-1.5 shadow-lg whitespace-nowrap pointer-events-none">
-                    <div className="font-semibold text-slate-200 mb-0.5">{item.month}</div>
-                    <div className="font-mono text-emerald-300">আয়: {formatBDT(item.income)}</div>
-                    <div className="font-mono text-red-300">ব্যয়: {formatBDT(item.expense)}</div>
-                    <div className="font-mono text-sky-300 border-t border-slate-700 mt-0.5 pt-0.5">
-                      নিট: {net >= 0 ? '+' : '-'}
-                      {formatBDT(Math.abs(net))}
-                    </div>
-                  </div>
-                )}
-                <div
-                  className={`w-2 sm:w-3 rounded-t-sm transition-colors ${
-                    isHovered ? 'bg-[#074227]' : 'bg-[#0B5D38]'
-                  }`}
-                  style={{ height: `${incH}px` }}
-                />
-                <div
-                  className={`w-2 sm:w-3 rounded-t-sm transition-colors ${
-                    isHovered ? 'bg-red-700' : 'bg-red-500'
-                  }`}
-                  style={{ height: `${expH}px` }}
-                />
+                <span className="text-[10px] font-num tabular-nums text-slate-400 bg-white pr-1.5 w-12 text-right">
+                  {formatAxisBDT(t)}
+                </span>
               </div>
-            );
-          })}
-        </div>
-        <div className="flex items-center justify-between gap-1 pl-12 pt-2">
-          {safeLedger.map((item, idx) => (
-            <div
-              key={`${item.month}-lbl-${idx}`}
-              title={item.month}
-              className={`flex-1 min-w-0 text-center text-[10px] whitespace-nowrap ${
-                hoverLedgerIdx === idx ? 'font-bold text-slate-900' : 'text-slate-500'
-              }`}
-            >
-              {splitMonthLabel(item.month).name}
-            </div>
-          ))}
-        </div>
+            ))}
+
+            {safeLedger.map((item, idx) => {
+              const incH = item.income > 0 ? Math.max(4, Math.round((item.income / maxLedgerVal) * 136)) : 2;
+              const expH = item.expense > 0 ? Math.max(4, Math.round((item.expense / maxLedgerVal) * 136)) : 2;
+              const isHovered = hoverLedgerIdx === idx;
+              return (
+                <div
+                  key={`${item.month}-${idx}`}
+                  onMouseEnter={() => setHoverLedgerIdx(idx)}
+                  onMouseLeave={() => setHoverLedgerIdx(null)}
+                  onClick={() => setHoverLedgerIdx(isHovered ? null : idx)}
+                  className="relative flex-1 flex items-end justify-center gap-0.5 sm:gap-1 h-full cursor-pointer"
+                >
+                  {isHovered && (
+                    <div className="absolute -top-6 z-30 bg-slate-900 text-white text-[11px] rounded-md px-2.5 py-1.5 shadow-lg whitespace-nowrap pointer-events-none">
+                      <div className="font-semibold text-slate-200">{item.month}</div>
+                      <div className="font-num tabular-nums text-emerald-300">আয়: {formatBDT(item.income)}</div>
+                      <div className="font-num tabular-nums text-red-300">ব্যয়: {formatBDT(item.expense)}</div>
+                    </div>
+                  )}
+                  <div
+                    className={`w-2 sm:w-3 rounded-t-sm transition-colors ${
+                      isHovered ? 'bg-[#074227]' : 'bg-[#0B5D38]'
+                    }`}
+                    style={{ height: `${incH}px` }}
+                  />
+                  <div
+                    className={`w-2 sm:w-3 rounded-t-sm transition-colors ${
+                      isHovered ? 'bg-red-700' : 'bg-red-500'
+                    }`}
+                    style={{ height: `${expH}px` }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex items-center justify-between gap-1 pl-12 pt-2">
+            {safeLedger.map((item, idx) => (
+              <div
+                key={`${item.month}-lbl-${idx}`}
+                title={item.month}
+                className={`flex-1 min-w-0 text-center text-[10px] whitespace-nowrap ${
+                  hoverLedgerIdx === idx ? 'font-bold text-slate-900' : 'text-slate-500'
+                }`}
+              >
+                {splitMonthLabel(item.month).name}
+              </div>
+            ))}
+          </div>
+        </ChartFrame>
       </div>
     </div>
   );
 }
+
+/* ------------------------------------------------------------------ */
+/* Founder Monthly Savings Chart                                       */
+/* ------------------------------------------------------------------ */
 
 export function FounderMonthlySavingsChart({ rows }: { rows: FounderSavingRow[] }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -1047,75 +1443,88 @@ export function FounderMonthlySavingsChart({ rows }: { rows: FounderSavingRow[] 
     0
   );
 
+  const csvRows: Array<Array<string | number>> = [
+    ['মাস', 'ফয়সাল', 'নোমান', 'তাজুল', 'ইকবাল', 'মিকাইল', 'মোট'],
+    ...rows.map((r) => [
+      r.month,
+      r.faysal,
+      r.noman,
+      r.tajul,
+      r.ikbal,
+      r.mikail,
+      Number(r.faysal || 0) + Number(r.noman || 0) + Number(r.tajul || 0) + Number(r.ikbal || 0) + Number(r.mikail || 0),
+    ]),
+  ];
+
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <div>
-          <h3 className="text-sm font-bold text-slate-900">মাসভিত্তিক উদ্যোক্তা সঞ্চয় সংগ্রহ ধারা</h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            প্রতি মাসে ৫ জন উদ্যোক্তার সম্মিলিত মাসিক সঞ্চয় জমা ({toBanglaDigits(rows.length)} মাস)
-          </p>
-        </div>
-        <div className="text-right">
-          <div className="text-[11px] text-slate-500">সর্বমোট মাসিক সঞ্চয়</div>
-          <div className="text-base font-bold font-mono tabular-nums text-[#0B5D38]">
-            {formatBDT(totalSavedAllMonths)}
-          </div>
-        </div>
-      </div>
-
-      <div className="relative h-36 flex items-end gap-1.5 sm:gap-2 pt-5 pb-1 pl-12 border-b border-slate-200">
-        {savScale.ticks.filter((t) => t > 0).map((t) => (
-          <div
-            key={t}
-            className="absolute left-0 right-0 border-t border-dashed border-slate-200 pointer-events-none flex items-center"
-            style={{ bottom: `${(t / maxVal) * 108 + 4}px` }}
-          >
-            <span className="text-[10px] font-mono tabular-nums text-slate-400 bg-white pr-1.5 w-12 text-right">
-              {formatAxisBDT(t)}
-            </span>
-          </div>
-        ))}
-        {series.map((pt, idx) => {
-          const h = pt.total > 0 ? Math.max(6, Math.round((pt.total / maxVal) * 108)) : 3;
-          const isHovered = hoverIdx === idx;
-          return (
-            <div
-              key={`${pt.month}-${idx}`}
-              onMouseEnter={() => setHoverIdx(idx)}
-              onMouseLeave={() => setHoverIdx(null)}
-              onClick={() => setHoverIdx(isHovered ? null : idx)}
-              className="relative flex-1 flex items-end justify-center h-full cursor-pointer"
-            >
-              {isHovered && (
-                <div className="absolute -top-5 z-30 bg-slate-900 text-white text-[11px] rounded-md px-2 py-1 shadow-lg whitespace-nowrap pointer-events-none">
-                  <span className="text-slate-300">{pt.month}:</span>{' '}
-                  <strong className="font-mono text-emerald-300">{formatBDT(pt.total)}</strong>
-                </div>
-              )}
-              <div
-                className={`w-full max-w-[26px] rounded-t-sm transition-colors ${
-                  isHovered ? 'bg-[#074227]' : 'bg-[#0B5D38]'
-                }`}
-                style={{ height: `${h}px` }}
-              />
+      <ChartFrame
+        title="মাসভিত্তিক উদ্যোক্তা সঞ্চয় সংগ্রহ ধারা"
+        subtitle={`প্রতি মাসে ৫ জন উদ্যোক্তার সম্মিলিত মাসিক সঞ্চয় জমা (${toBanglaDigits(rows.length)} মাস)`}
+        filename="surjodoy-founder-savings"
+        csvRows={csvRows}
+        rightExtra={
+          <div className="text-right mr-1">
+            <div className="text-[10px] text-slate-500">সর্বমোট মাসিক সঞ্চয়</div>
+            <div className="text-sm font-bold font-num tabular-nums text-[#0B5D38]">
+              {formatBDT(totalSavedAllMonths)}
             </div>
-          );
-        })}
-      </div>
-      <div className="flex items-center justify-between gap-1 pl-12 pt-2">
-        {series.map((pt, idx) => (
-          <div
-            key={`${pt.month}-lbl-${idx}`}
-            title={pt.month}
-            className={`flex-1 min-w-0 text-center text-[10px] whitespace-nowrap ${
-              hoverIdx === idx ? 'font-bold text-slate-900' : 'text-slate-500'
-            }`}
-          >
-            {splitMonthLabel(pt.month).name}
           </div>
-        ))}
-      </div>
+        }
+      >
+        <div className="relative h-36 flex items-end gap-1.5 sm:gap-2 pt-5 pb-1 pl-12 border-b border-slate-200">
+          {savScale.ticks.filter((t) => t > 0).map((t) => (
+            <div
+              key={t}
+              className="absolute left-0 right-0 border-t border-dashed border-slate-200 pointer-events-none flex items-center"
+              style={{ bottom: `${(t / maxVal) * 108 + 4}px` }}
+            >
+              <span className="text-[10px] font-num tabular-nums text-slate-400 bg-white pr-1.5 w-12 text-right">
+                {formatAxisBDT(t)}
+              </span>
+            </div>
+          ))}
+          {series.map((pt, idx) => {
+            const h = pt.total > 0 ? Math.max(6, Math.round((pt.total / maxVal) * 108)) : 3;
+            const isHovered = hoverIdx === idx;
+            return (
+              <div
+                key={`${pt.month}-${idx}`}
+                onMouseEnter={() => setHoverIdx(idx)}
+                onMouseLeave={() => setHoverIdx(null)}
+                onClick={() => setHoverIdx(isHovered ? null : idx)}
+                className="relative flex-1 flex items-end justify-center h-full cursor-pointer"
+              >
+                {isHovered && (
+                  <div className="absolute -top-5 z-30 bg-slate-900 text-white text-[11px] rounded-md px-2 py-1 shadow-lg whitespace-nowrap pointer-events-none">
+                    <span className="text-slate-300">{pt.month}:</span>{' '}
+                    <strong className="font-num tabular-nums text-emerald-300">{formatBDT(pt.total)}</strong>
+                  </div>
+                )}
+                <div
+                  className={`w-full max-w-[26px] rounded-t-sm transition-colors ${
+                    isHovered ? 'bg-[#074227]' : 'bg-[#0B5D38]'
+                  }`}
+                  style={{ height: `${h}px` }}
+                />
+              </div>
+            );
+          })}
+        </div>
+        <div className="flex items-center justify-between gap-1 pl-12 pt-2">
+          {series.map((pt, idx) => (
+            <div
+              key={`${pt.month}-lbl-${idx}`}
+              title={pt.month}
+              className={`flex-1 min-w-0 text-center text-[10px] whitespace-nowrap ${
+                hoverIdx === idx ? 'font-bold text-slate-900' : 'text-slate-500'
+              }`}
+            >
+              {splitMonthLabel(pt.month).name}
+            </div>
+          ))}
+        </div>
+      </ChartFrame>
     </div>
   );
 }

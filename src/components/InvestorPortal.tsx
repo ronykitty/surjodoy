@@ -205,30 +205,30 @@ export function InvestorPortal({ authToken, authUser, onLogout, onBackHome }: In
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-white border border-slate-200 rounded-xl p-4">
                 <div className="text-xs text-slate-500">মোট মূলধন ও সঞ্চয়</div>
-                <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                <div className="text-2xl font-bold font-num tabular-nums text-slate-900 mt-1">
                   {formatBDT(investor.invested_amount)}
                 </div>
                 {(investor.initial_capital !== undefined || investor.monthly_savings !== undefined) && (
-                  <div className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
+                  <div className="text-[11px] text-slate-500 mt-1 font-num tabular-nums">
                     মূলধন {formatBDT(investor.initial_capital || 0)} + সঞ্চয় {formatBDT(investor.monthly_savings || 0)}
                   </div>
                 )}
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-4">
                 <div className="text-xs text-slate-500">অর্জিত আনুপাতিক মুনাফা</div>
-                <div className="text-2xl font-bold font-mono tabular-nums text-[#0B5D38] mt-1">
+                <div className="text-2xl font-bold font-num tabular-nums text-[#0B5D38] mt-1">
                   {formatBDT(investor.total_profit_earned)}
                 </div>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-4">
                 <div className="text-xs text-slate-500">উত্তোলিত লভ্যাংশ</div>
-                <div className="text-2xl font-bold font-mono tabular-nums text-slate-700 mt-1">
+                <div className="text-2xl font-bold font-num tabular-nums text-slate-700 mt-1">
                   {formatBDT(investor.profit_withdrawn)}
                 </div>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-4">
                 <div className="text-xs text-slate-500">নিট প্রাপ্য লভ্যাংশ</div>
-                <div className="text-2xl font-bold font-mono tabular-nums text-[#F58220] mt-1">
+                <div className="text-2xl font-bold font-num tabular-nums text-[#F58220] mt-1">
                   {formatBDT(Math.max(0, investor.total_profit_earned - investor.profit_withdrawn))}
                 </div>
               </div>
@@ -238,19 +238,19 @@ export function InvestorPortal({ authToken, authUser, onLogout, onBackHome }: In
               <div className="bg-white border border-slate-200 rounded-xl p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
                 <div>
                   <span className="text-slate-500">প্রকল্পের মোট পুঁজি তহবিল:</span>{' '}
-                  <strong className="font-mono tabular-nums text-slate-900">{formatBDT(fundSummary.totalPoolCapital)}</strong>
+                  <strong className="font-num tabular-nums text-slate-900">{formatBDT(fundSummary.totalPoolCapital)}</strong>
                 </div>
                 <div>
                   <span className="text-slate-500">মাঠে বিতরণকৃত ঋণ:</span>{' '}
-                  <strong className="font-mono tabular-nums text-slate-900">{formatBDT(fundSummary.totalDisbursed)}</strong>
+                  <strong className="font-num tabular-nums text-slate-900">{formatBDT(fundSummary.totalDisbursed)}</strong>
                 </div>
                 <div>
                   <span className="text-slate-500">মোট কিস্তি আদায়:</span>{' '}
-                  <strong className="font-mono tabular-nums text-[#0B5D38]">{formatBDT(fundSummary.totalCollected)}</strong>
+                  <strong className="font-num tabular-nums text-[#0B5D38]">{formatBDT(fundSummary.totalCollected)}</strong>
                 </div>
                 <div>
                   <span className="text-slate-500">পরিচালিত কিস্তি ফাইল:</span>{' '}
-                  <strong className="font-mono tabular-nums text-slate-900">
+                  <strong className="font-num tabular-nums text-slate-900">
                     {toBanglaDigits(investor.operatedLoansCount || 0)}টি
                   </strong>{' '}
                   <span className="text-slate-500">
@@ -339,7 +339,7 @@ export function InvestorPortal({ authToken, authUser, onLogout, onBackHome }: In
                             : 'লভ্যাংশ উত্তোলন'}
                         </td>
                         <td className="px-5 py-3 text-slate-600">{tx.note || '—'}</td>
-                        <td className="px-5 py-3 text-right font-mono tabular-nums font-semibold text-slate-900">
+                        <td className="px-5 py-3 text-right font-num tabular-nums font-semibold text-slate-900">
                           {formatBDT(tx.amount)}
                         </td>
                       </tr>

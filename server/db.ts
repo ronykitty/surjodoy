@@ -1872,8 +1872,8 @@ export async function logAudit(params: {
   afterObj?: unknown;
 }): Promise<void> {
   await dbRun(
-    `INSERT INTO audit_logs (actor_email, actor_name, actor_role, action, entity_type, entity_id, details, before_json, after_json)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO audit_logs (actor_email, actor_name, actor_role, action, entity_type, entity_id, details, before_json, after_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       params.actorEmail,
       params.actorName,
@@ -1884,6 +1884,7 @@ export async function logAudit(params: {
       params.details,
       params.beforeObj ? JSON.stringify(params.beforeObj) : '',
       params.afterObj ? JSON.stringify(params.afterObj) : '',
+      new Date().toISOString(),
     ]
   );
 }

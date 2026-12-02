@@ -3,9 +3,11 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeft,
+  ArrowUpDown,
   BookOpen,
   Camera,
   Check,
+  Clock,
   Copy,
   CreditCard,
   Database,
@@ -22,22 +24,36 @@ import {
   LogOut,
   Menu,
   MessageCircle,
+  Pause,
   Phone,
+  Play,
   Plus,
   Printer,
   RefreshCw,
   Save,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Terminal,
   Trash2,
+  TrendingDown,
+  TrendingUp,
+  Type,
   Upload,
   UserCheck,
   Users,
   Wallet,
   X,
 } from 'lucide-react';
-import { convertBijoyToUnicode, formatBDT, formatBanglaDate, normalizeBanglaSearchText, toBanglaDigits } from '../lib/bijoy';
+import {
+  convertBijoyToUnicode,
+  formatBDT,
+  formatBanglaDate,
+  formatBanglaDateTime,
+  formatBanglaTimeOnly,
+  normalizeBanglaSearchText,
+  toBanglaDigits,
+} from '../lib/bijoy';
 import { CLIENT_DEFAULT_SITE_CONTENT } from '../lib/defaultSiteContent';
 import { compressImageToDataUrl } from '../lib/imageUpload';
 import { ParsedLedgerRow, extractTextFromPdfFile, parseLedgerTextToRows } from '../lib/pdfImport';
@@ -58,6 +74,8 @@ import {
 import { AvatarImg } from './AvatarImg';
 import {
   CashflowChart,
+  CashflowPoint,
+  CollectorPerformanceChart,
   FounderCapitalBarChart,
   FounderMonthlySavingsChart,
   FundUtilizationChart,
@@ -124,9 +142,60 @@ export function AdminConsole({
   const [reportAutoSeal, setReportAutoSeal] = useState(true);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
+  const [silentRefreshing, setSilentRefreshing] = useState(false);
+  const [liveAutoRefresh, setLiveAutoRefresh] = useState(true);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
+  const [fontPreset, setFontPreset] = useState<'hind' | 'anek' | 'noto'>(() => {
+    try {
+      const saved = localStorage.getItem('surjodoy_font_preset');
+      return saved === 'anek' || saved === 'noto' ? saved : 'hind';
+    } catch {
+      return 'hind';
+    }
+  });
+  const [showFontCompare, setShowFontCompare] = useState(false);
 
   const [overview, setOverview] = useState<{
     summary: Record<string, number>;
+    smartMetrics?: {
+      thisMonth: string;
+      prevMonth: string;
+      thisMonthCollected: number;
+      prevMonthCollected: number;
+      monthOverMonthPct: number | null;
+      monthlyTargetAmount: number;
+      monthlyTargetPct: number;
+      meanExpense: number;
+      anomalyThreshold: number;
+      anomalyExpenses: Array<{
+        id: number;
+        serialNo: number;
+        entryMonth: string;
+        description: string;
+        amount: number;
+        ratioToAvg: number;
+      }>;
+    };
+    portfolioHealth?: {
+      collectionEfficiencyPct: number;
+      runningMonthEfficiencyPct: number;
+      totalOpenDue: number;
+      par30Amount: number;
+      par30Pct: number;
+      par60Amount: number;
+      par60Pct: number;
+      par90Amount: number;
+      par90Pct: number;
+      agingBuckets: Array<{
+        key: string;
+        label: string;
+        loanCount: number;
+        dueAmount: number;
+        sharePct: number;
+        memberIds: number[];
+        loanCodes: string[];
+      }>;
+    };
     reconciliationIssues?: Array<{
       loanId: number;
       loanCode: string;
@@ -153,6 +222,8 @@ export function AdminConsole({
     loanChargeRules: Array<{ range: string; fee: number }>;
   } | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditActionFilter, setAuditActionFilter] = useState('all');
   const [teamUsers, setTeamUsers] = useState<TeamUserRecord[]>([]);
 
   // Search, Filters & Pagination
@@ -160,6 +231,26 @@ export function AdminConsole({
   const [memberFilter, setMemberFilter] = useState<
     'all' | 'active' | 'repeat' | 'overdue' | 'completed' | 'paid_month' | 'unpaid_month'
   >('all');
+  const [memberOperatorFilter, setMemberOperatorFilter] = useState('all');
+  const [memberSort, setMemberSort] = useState<
+    'default' | 'due_desc' | 'due_asc' | 'paid_desc' | 'name_asc' | 'next_due_asc'
+  >('default');
+  const [agingBucketFilter, setAgingBucketFilter] = useState<{
+    key: string;
+    label: string;
+    memberIds: number[];
+  } | null>(null);
+  const [drilldownModal, setDrilldownModal] = useState<{
+    title: string;
+    subtitle: string;
+    month?: string;
+    collector?: string;
+    loading: boolean;
+    items: InstallmentRecord[];
+    totalAmount: number;
+    q: string;
+    sort: 'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc';
+  } | null>(null);
   const [runningMonth, setRunningMonth] = useState(() => currentYmDhaka());
   const [memberPage, setMemberPage] = useState(1);
   const [detailMember, setDetailMember] = useState<MemberRecord | null>(null);
@@ -535,10 +626,32 @@ export function AdminConsole({
     };
   }, [members, runningMonth]);
 
+  const availableOperators = useMemo(() => {
+    const set = new Set<string>();
+    for (const op of operatorOptions) set.add(op);
+    for (const m of members) {
+      for (const l of m.loans || []) {
+        const op = (l.operator_name || l.guarantor_name || '').trim();
+        if (op) set.add(op);
+      }
+    }
+    return Array.from(set);
+  }, [members]);
+
   const filteredMembers = useMemo(() => {
     const rawTrim = memberSearch.trim();
     const q = normalizeBanglaSearchText(rawTrim);
-    return members.filter((m) => {
+    const agingSet = agingBucketFilter ? new Set(agingBucketFilter.memberIds.map(Number)) : null;
+
+    const list = members.filter((m) => {
+      if (agingSet && !agingSet.has(Number(m.id))) return false;
+      if (memberOperatorFilter !== 'all') {
+        const hasOp = (m.loans || []).some(
+          (l) => (l.operator_name || l.guarantor_name || 'প্রকল্প সরাসরি').trim() === memberOperatorFilter
+        );
+        if (!hasOp) return false;
+      }
+
       const matchesSearch =
         !q ||
         normalizeBanglaSearchText(m.name).includes(q) ||
@@ -565,7 +678,26 @@ export function AdminConsole({
           : m.status === memberFilter;
       return matchesSearch && matchesFilter;
     });
-  }, [members, memberSearch, memberFilter, runningMonthStats]);
+
+    if (memberSort === 'default') return list;
+
+    return [...list].sort((a, b) => {
+      const la = (a.loans || []).find((l) => l.status !== 'closed') || a.loans?.[0];
+      const lb = (b.loans || []).find((l) => l.status !== 'closed') || b.loans?.[0];
+      const dueA = la ? Math.max(0, Number(la.total_payable || 0) - Number(la.paid_amount || 0)) : 0;
+      const dueB = lb ? Math.max(0, Number(lb.total_payable || 0) - Number(lb.paid_amount || 0)) : 0;
+      if (memberSort === 'due_desc') return dueB - dueA;
+      if (memberSort === 'due_asc') return dueA - dueB;
+      if (memberSort === 'paid_desc') return Number(lb?.paid_amount || 0) - Number(la?.paid_amount || 0);
+      if (memberSort === 'name_asc') return a.name.localeCompare(b.name, 'bn');
+      if (memberSort === 'next_due_asc') {
+        const da = la?.status !== 'closed' && la?.next_due_date ? String(la.next_due_date) : '9999-12-31';
+        const db = lb?.status !== 'closed' && lb?.next_due_date ? String(lb.next_due_date) : '9999-12-31';
+        return da.localeCompare(db);
+      }
+      return 0;
+    });
+  }, [members, memberSearch, memberFilter, memberOperatorFilter, memberSort, agingBucketFilter, runningMonthStats]);
 
   const pageSize = 25;
   const totalMemberPages = Math.max(1, Math.ceil(filteredMembers.length / pageSize));
@@ -575,10 +707,23 @@ export function AdminConsole({
     [filteredMembers, safeMemberPage]
   );
 
-  const refreshAll = async () => {
+  useEffect(() => {
+    document.documentElement.setAttribute('data-font-preset', fontPreset);
+    try {
+      localStorage.setItem('surjodoy_font_preset', fontPreset);
+    } catch {
+      // ignore
+    }
+  }, [fontPreset]);
+
+  const refreshAll = async (silent = false) => {
     if (!authToken || !isStaffAccess) return;
-    setLoadingData(true);
-    setDataLoadError('');
+    if (silent) {
+      setSilentRefreshing(true);
+    } else {
+      setLoadingData(true);
+      setDataLoadError('');
+    }
     try {
       const fetchOpts: RequestInit = { headers: authHeaders, cache: 'no-store' };
       const [ovRes, memRes, invRes, audRes, ledRes, cmsRes] = await Promise.all([
@@ -591,7 +736,7 @@ export function AdminConsole({
       ]);
       if (ovRes.ok) {
         setOverview(await ovRes.json());
-      } else {
+      } else if (!silent) {
         const errBody = await ovRes.json().catch(() => ({}));
         setDataLoadError(
           errBody.error || `ড্যাশবোর্ড ডেটা লোড হয়নি (HTTP ${ovRes.status})। অনুগ্রহ করে পুনরায় লগইন করুন।`
@@ -619,10 +764,14 @@ export function AdminConsole({
         const itRes = await fetch('/api/superadmin/it-info', fetchOpts);
         if (itRes.ok) setItInfo(await itRes.json());
       }
+      setLastUpdatedAt(new Date());
     } catch {
-      setDataLoadError('সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি।');
+      if (!silent) {
+        setDataLoadError('সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি।');
+      }
     } finally {
       setLoadingData(false);
+      setSilentRefreshing(false);
     }
   };
 
@@ -631,6 +780,78 @@ export function AdminConsole({
       refreshAll();
     }
   }, [authToken, authUser?.role]);
+
+  useEffect(() => {
+    if (!isStaffAccess || !liveAutoRefresh) return;
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      refreshAll(true);
+    }, 45000);
+    return () => window.clearInterval(timer);
+  }, [isStaffAccess, liveAutoRefresh, authToken]);
+
+  const fetchDrilldown = async (opts: {
+    month?: string;
+    collector?: string;
+    q?: string;
+    sort?: 'date_desc' | 'date_asc' | 'amount_desc' | 'amount_asc';
+  }) => {
+    const params = new URLSearchParams();
+    if (opts.month) params.set('month', opts.month);
+    if (opts.collector) params.set('collector', opts.collector);
+    if (opts.q?.trim()) params.set('q', opts.q.trim());
+    if (opts.sort) params.set('sort', opts.sort);
+
+    const res = await fetch(`/api/admin/installments?${params.toString()}`, {
+      headers: authHeaders,
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      return { items: [] as InstallmentRecord[], totalAmount: 0 };
+    }
+    const data = await res.json();
+    return {
+      items: (data.items || []) as InstallmentRecord[],
+      totalAmount: Number(data.totalAmount || 0),
+    };
+  };
+
+  const openMonthDrilldown = async (point: CashflowPoint) => {
+    const monthParam = point.ym && /^\d{4}-\d{2}$/.test(point.ym) ? point.ym : undefined;
+    const title = monthParam ? `${formatBanglaMonthYm(monthParam)} — কিস্তি আদায় রসিদ` : `${point.month} — কিস্তি রসিদ`;
+    const subtitle = `মোট আদায়: ${formatBDT(point.collected)} · বিতরণ: ${formatBDT(point.disbursed)}`;
+    setDrilldownModal({
+      title,
+      subtitle,
+      month: monthParam,
+      loading: true,
+      items: [],
+      totalAmount: 0,
+      q: '',
+      sort: 'date_desc',
+    });
+    const result = await fetchDrilldown({ month: monthParam, sort: 'date_desc' });
+    setDrilldownModal((prev) =>
+      prev ? { ...prev, loading: false, items: result.items, totalAmount: result.totalAmount } : null
+    );
+  };
+
+  const openCollectorDrilldown = async (collector: string) => {
+    setDrilldownModal({
+      title: `${collector} — আদায়কৃত কিস্তি রসিদ`,
+      subtitle: 'মাঠ কর্মকর্তার সংগ্রহকৃত রসিদ তালিকা',
+      collector,
+      loading: true,
+      items: [],
+      totalAmount: 0,
+      q: '',
+      sort: 'date_desc',
+    });
+    const result = await fetchDrilldown({ collector, sort: 'date_desc' });
+    setDrilldownModal((prev) =>
+      prev ? { ...prev, loading: false, items: result.items, totalAmount: result.totalAmount } : null
+    );
+  };
 
   const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1927,7 +2148,7 @@ export function AdminConsole({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={refreshAll}
+                  onClick={() => refreshAll()}
                   className="px-3 py-1.5 bg-white border border-red-200 rounded-lg font-semibold hover:bg-red-100"
                 >
                   পুনরায় চেষ্টা করুন
@@ -1962,46 +2183,226 @@ export function AdminConsole({
           {/* TAB 1: EXECUTIVE ERP OVERVIEW */}
           {activeTab === 'overview' && overview && (
             <div className="space-y-6">
-              {/* Executive Title & Period Bar */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              {/* Executive Title, Live Auto-Refresh, Font Switcher & Period Bar */}
+              <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
                 <div>
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <span className="relative flex h-2.5 w-2.5 shrink-0">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                      <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#0B5D38]" />
+                      {liveAutoRefresh && (
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                      )}
+                      <span
+                        className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
+                          liveAutoRefresh ? 'bg-[#0B5D38]' : 'bg-slate-400'
+                        }`}
+                      />
                     </span>
                     <h1 className="text-lg sm:text-xl font-bold text-slate-900">
                       সূর্যোদয় ক্ষুদ্রঋণ — লাইভ আর্থিক ড্যাশবোর্ড
                     </h1>
+                    {lastUpdatedAt && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-num text-slate-500">
+                        <Clock className="w-3 h-3 text-[#0B5D38]" />
+                        সর্বশেষ হালনাগাদ: {formatBanglaTimeOnly(lastUpdatedAt)}
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5">
                     প্রকল্পের মোট পুঁজি, কিস্তি আদায়, মাঠ বকেয়া ও আয়-ব্যয়ের সমন্বিত হিসাব (বন্দর, নারায়ণগঞ্জ)
                   </p>
                 </div>
-                <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg self-start">
-                  {(
-                    [
-                      { id: 'all', label: 'সব সময়' },
-                      { id: 'month', label: 'চলতি মাস' },
-                      { id: '7d', label: '৭ দিন' },
-                      { id: 'today', label: 'আজকে' },
-                    ] as const
-                  ).map((p) => (
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Live Auto-Refresh & Manual Refresh */}
+                  <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg text-[11px]">
                     <button
-                      key={p.id}
                       type="button"
-                      onClick={() => setDashPeriod(p.id)}
-                      className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                        dashPeriod === p.id
-                          ? 'bg-[#0B5D38] text-white'
+                      onClick={() => setLiveAutoRefresh((v) => !v)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md font-semibold transition-colors whitespace-nowrap ${
+                        liveAutoRefresh
+                          ? 'bg-emerald-50 text-[#0B5D38]'
                           : 'text-slate-600 hover:bg-slate-100'
                       }`}
+                      title="প্রতি ৪৫ সেকেন্ডে স্বয়ংক্রিয় রিফ্রেশ চালু/বন্ধ করুন"
                     >
-                      {p.label}
+                      {liveAutoRefresh ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                      {liveAutoRefresh ? 'লাইভ (৪৫সে)' : 'বিরতি'}
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => refreshAll(true)}
+                      disabled={silentRefreshing}
+                      className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-slate-600 hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap"
+                      title="এখনই রিফ্রেশ করুন"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${silentRefreshing ? 'animate-spin text-[#0B5D38]' : ''}`} />
+                      রিফ্রেশ
+                    </button>
+                  </div>
+
+                  {/* Font Switcher & Comparison Modal Trigger */}
+                  <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg text-[11px]">
+                    <span className="px-1.5 text-slate-400" title="বাংলা ফন্ট নির্বাচন">
+                      <Type className="w-3.5 h-3.5" />
+                    </span>
+                    {(
+                      [
+                        { id: 'hind', label: 'হিন্দ' },
+                        { id: 'anek', label: 'অনেক' },
+                        { id: 'noto', label: 'নোটো' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setFontPreset(f.id)}
+                        className={`px-2 py-1 rounded-md font-semibold transition-colors whitespace-nowrap ${
+                          fontPreset === f.id
+                            ? 'bg-slate-900 text-white'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setShowFontCompare(true)}
+                      className="px-2 py-1 rounded-md text-[#0B5D38] hover:bg-emerald-50 font-semibold whitespace-nowrap"
+                    >
+                      তুলনা
+                    </button>
+                  </div>
+
+                  {/* Period Filter */}
+                  <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg">
+                    {(
+                      [
+                        { id: 'all', label: 'সব সময়' },
+                        { id: 'month', label: 'চলতি মাস' },
+                        { id: '7d', label: '৭ দিন' },
+                        { id: 'today', label: 'আজকে' },
+                      ] as const
+                    ).map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setDashPeriod(p.id)}
+                        className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                          dashPeriod === p.id
+                            ? 'bg-[#0B5D38] text-white'
+                            : 'text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
+
+              {/* Row 0: Smart Indicators Strip */}
+              {overview.smartMetrics && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-600">
+                        মাসিক আদায় লক্ষ্যমাত্রা ({formatBanglaMonthYm(overview.smartMetrics.thisMonth)})
+                      </span>
+                      <span className="font-num tabular-nums font-bold text-[#0B5D38]">
+                        {toBanglaDigits(overview.smartMetrics.monthlyTargetPct)}%
+                      </span>
+                    </div>
+                    <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#0B5D38] rounded-full transition-all"
+                        style={{ width: `${Math.min(100, overview.smartMetrics.monthlyTargetPct)}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] font-num tabular-nums text-slate-500">
+                      <span>আদায়: {formatBDT(overview.smartMetrics.thisMonthCollected)}</span>
+                      <span>লক্ষ্য: {formatBDT(overview.smartMetrics.monthlyTargetAmount)}</span>
+                    </div>
+                  </div>
+
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-600">গত মাসের তুলনায় আদায় (MoM)</span>
+                      {overview.smartMetrics.monthOverMonthPct !== null && (
+                        <span
+                          className={`inline-flex items-center gap-1 font-num tabular-nums font-bold ${
+                            overview.smartMetrics.monthOverMonthPct >= 0 ? 'text-[#0B5D38]' : 'text-red-600'
+                          }`}
+                        >
+                          {overview.smartMetrics.monthOverMonthPct >= 0 ? (
+                            <TrendingUp className="w-3.5 h-3.5" />
+                          ) : (
+                            <TrendingDown className="w-3.5 h-3.5" />
+                          )}
+                          {overview.smartMetrics.monthOverMonthPct >= 0 ? '+' : ''}
+                          {toBanglaDigits(overview.smartMetrics.monthOverMonthPct)}%
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2 mt-2 text-xs font-num tabular-nums">
+                      <div>
+                        <span className="text-[11px] text-slate-400 block">চলতি মাস</span>
+                        <strong className="text-sm text-slate-900">
+                          {formatBDT(overview.smartMetrics.thisMonthCollected)}
+                        </strong>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[11px] text-slate-400 block">
+                          পূর্বের মাস ({formatBanglaMonthYm(overview.smartMetrics.prevMonth)})
+                        </span>
+                        <span className="font-semibold text-slate-700">
+                          {formatBDT(overview.smartMetrics.prevMonthCollected)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLedgerView('expense');
+                      setActiveTab('ledger');
+                    }}
+                    className={`text-left rounded-xl p-4 border transition-colors flex flex-col justify-between ${
+                      overview.smartMetrics.anomalyExpenses.length > 0
+                        ? 'bg-amber-50/60 border-amber-300 hover:bg-amber-50'
+                        : 'bg-white border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-slate-700 inline-flex items-center gap-1.5">
+                        <AlertTriangle
+                          className={`w-3.5 h-3.5 ${
+                            overview.smartMetrics.anomalyExpenses.length > 0 ? 'text-amber-600' : 'text-slate-400'
+                          }`}
+                        />
+                        বড় ব্যয় সতর্কতা (গড়ের ২×+)
+                      </span>
+                      <span className="font-num tabular-nums font-bold text-amber-800">
+                        {toBanglaDigits(overview.smartMetrics.anomalyExpenses.length)}টি
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-2">
+                      {overview.smartMetrics.anomalyExpenses.length > 0 ? (
+                        <span>
+                          সর্বোচ্চ ব্যয়:{' '}
+                          <strong className="text-red-700 font-num tabular-nums">
+                            {formatBDT(overview.smartMetrics.anomalyExpenses[0].amount)}
+                          </strong>{' '}
+                          ({overview.smartMetrics.anomalyExpenses[0].description}) → খাতায় দেখুন
+                        </span>
+                      ) : (
+                        <span>সকল ব্যয় স্বাভাবিক সীমার মধ্যে রয়েছে (গড়: {formatBDT(overview.smartMetrics.meanExpense)})</span>
+                      )}
+                    </div>
+                  </button>
+                </div>
+              )}
 
               {/* Row 1: 3 Featured Financial Balance Cards */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -2408,17 +2809,23 @@ export function AdminConsole({
               {/* Row 3: Charts Row */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
-                  <CashflowChart data={overview.monthlySeries} />
+                  <CashflowChart data={overview.monthlySeries} onSelectMonth={openMonthDrilldown} />
                 </div>
                 <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 flex flex-col justify-between">
                   <div>
                     <h3 className="text-base font-bold text-slate-900">ঋণ পোর্টফোলিও অবস্থা</h3>
-                    <p className="text-xs text-slate-500 mt-0.5 mb-5">চলমান, পরিশোধিত এবং বকেয়া ঋণের অনুপাত</p>
+                    <p className="text-xs text-slate-500 mt-0.5 mb-5">চলমান, পরিশোধিত এবং বকেয়া ঋণের অনুপাত (ক্লিক করলে তালিকা খুলবে)</p>
                   </div>
                   <PortfolioDonutChart
                     activeLoans={overview.summary.activeLoans || 0}
                     closedLoans={overview.summary.closedLoans || 0}
                     overdueLoans={overview.summary.overdueLoans || 0}
+                    onSelectSlice={(slice) => {
+                      setAgingBucketFilter(null);
+                      setMemberFilter(slice === 'closed' ? 'completed' : slice);
+                      setMemberPage(1);
+                      setActiveTab('members');
+                    }}
                   />
                 </div>
               </div>
@@ -2434,12 +2841,134 @@ export function AdminConsole({
                     paidCount={runningMonthStats.paidLoansCount}
                     unpaidCount={runningMonthStats.unpaidLoansCount}
                     runningMonth={runningMonth}
+                    onSelectStatus={(st) => {
+                      setAgingBucketFilter(null);
+                      setMemberFilter(st);
+                      setMemberPage(1);
+                      setActiveTab('members');
+                    }}
                   />
                 </div>
                 <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
-                  <MonthlyRecoveryCurveChart data={overview.monthlySeries} />
+                  <MonthlyRecoveryCurveChart data={overview.monthlySeries} onSelectMonth={openMonthDrilldown} />
                 </div>
               </div>
+
+              {/* Row 3A-2: Collection Efficiency & PAR-30/60/90+ Aging Table */}
+              {overview.portfolioHealth && (
+                <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                        আদায় দক্ষতা, ঝুঁকি সূচক (PAR-30/60/90+) ও বকেয়া সময়সীমা বিশ্লেষণ
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        যেকোনো সারিতে ক্লিক করলে ওই মেয়াদের বকেয়া গ্রাহকদের তালিকা ফিল্টার হয়ে খুলে যাবে
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-4 text-xs font-num tabular-nums">
+                      <div>
+                        <span className="text-slate-500">সর্বমোট আদায় দক্ষতা: </span>
+                        <strong className="text-[#0B5D38]">{toBanglaDigits(overview.portfolioHealth.collectionEfficiencyPct)}%</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">চলতি মাসের দক্ষতা: </span>
+                        <strong className="text-sky-700">{toBanglaDigits(overview.portfolioHealth.runningMonthEfficiencyPct)}%</strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
+                      <div>
+                        <div className="text-slate-500">PAR-30+ (৩০+ দিন)</div>
+                        <div className="font-num tabular-nums font-bold text-slate-900 mt-0.5">
+                          {formatBDT(overview.portfolioHealth.par30Amount)}
+                        </div>
+                      </div>
+                      <span className="font-num tabular-nums text-sm font-bold text-amber-700">
+                        {toBanglaDigits(overview.portfolioHealth.par30Pct)}%
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
+                      <div>
+                        <div className="text-slate-500">PAR-60+ (৬০+ দিন)</div>
+                        <div className="font-num tabular-nums font-bold text-slate-900 mt-0.5">
+                          {formatBDT(overview.portfolioHealth.par60Amount)}
+                        </div>
+                      </div>
+                      <span className="font-num tabular-nums text-sm font-bold text-orange-700">
+                        {toBanglaDigits(overview.portfolioHealth.par60Pct)}%
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
+                      <div>
+                        <div className="text-slate-500">PAR-90+ (৯০+ দিন ঝুঁকি)</div>
+                        <div className="font-num tabular-nums font-bold text-red-700 mt-0.5">
+                          {formatBDT(overview.portfolioHealth.par90Amount)}
+                        </div>
+                      </div>
+                      <span className="font-num tabular-nums text-sm font-bold text-red-700">
+                        {toBanglaDigits(overview.portfolioHealth.par90Pct)}%
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                        <tr>
+                          <th className="px-4 py-2.5 font-semibold">বকেয়ার সময়সীমা (Aging Bucket)</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">ঋণ সংখ্যা</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">অনাদায়ী পরিমাণ</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">অংশ (%)</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">তালিকা</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {overview.portfolioHealth.agingBuckets.map((bkt) => {
+                          const isHighRisk = bkt.key === 'dpd61_90' || bkt.key === 'dpd90_plus';
+                          return (
+                            <tr
+                              key={bkt.key}
+                              onClick={() => {
+                                if (bkt.memberIds.length === 0) return;
+                                setAgingBucketFilter({
+                                  key: bkt.key,
+                                  label: bkt.label,
+                                  memberIds: bkt.memberIds,
+                                });
+                                setMemberFilter('all');
+                                setMemberPage(1);
+                                setActiveTab('members');
+                              }}
+                              className={`transition-colors ${
+                                bkt.memberIds.length > 0 ? 'hover:bg-slate-50 cursor-pointer' : 'opacity-65'
+                              }`}
+                            >
+                              <td className={`px-4 py-2.5 font-semibold ${isHighRisk && bkt.loanCount > 0 ? 'text-red-700' : 'text-slate-800'}`}>
+                                {bkt.label}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-num tabular-nums text-slate-700">
+                                {toBanglaDigits(bkt.loanCount)}টি
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-num tabular-nums font-bold text-slate-900">
+                                {formatBDT(bkt.dueAmount)}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-num tabular-nums text-slate-600">
+                                {toBanglaDigits(bkt.sharePct)}%
+                              </td>
+                              <td className="px-4 py-2.5 text-right text-[#0B5D38] font-semibold">
+                                {bkt.memberIds.length > 0 ? 'দেখুন →' : '—'}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
               {/* Row 3B: Fund Utilization & Recovery Progress Graph */}
               <div className="bg-white border border-slate-200 rounded-xl p-6">
@@ -2461,47 +2990,41 @@ export function AdminConsole({
 
               {/* Row 4: Founders Capital Split & Field Collector Performance */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900">উদ্যোক্তাদের মূলধন ও সঞ্চয় বণ্টন</h3>
-                      <p className="text-xs text-slate-500 mt-0.5">৫ জন উদ্যোক্তার মোট বিনিয়োগ ও সঞ্চয় অংশ</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('investors')}
-                      className="text-xs font-semibold text-[#0B5D38] hover:underline"
-                    >
-                      বিস্তারিত
-                    </button>
-                  </div>
-                  <FounderCapitalBarChart investors={investors} />
+                <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-6">
+                  <FounderCapitalBarChart
+                    investors={investors}
+                    onOpenInvestors={() => setActiveTab('investors')}
+                  />
                 </div>
 
-                <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl overflow-hidden">
-                  <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900">মাঠভিত্তিক কিস্তি আদায় সারসংক্ষেপ</h3>
-                      <p className="text-xs text-slate-500 mt-0.5">আদায়কারী ও মাঠ কর্মকর্তাদের মোট আদায়ের হিসাব</p>
-                    </div>
-                  </div>
-                  <div className="overflow-x-auto">
+                <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+                  <CollectorPerformanceChart
+                    collectors={overview.collectorStats || []}
+                    onSelectCollector={openCollectorDrilldown}
+                  />
+                  <div className="overflow-x-auto border-t border-slate-100 pt-3">
                     <table className="w-full text-xs text-left">
                       <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
                         <tr>
-                          <th className="px-4 py-2.5">আদায়কারী / কর্মকর্তা</th>
-                          <th className="px-4 py-2.5 text-right">কিস্তি সংখ্যা</th>
-                          <th className="px-4 py-2.5 text-right">মোট আদায়</th>
+                          <th className="px-3 py-2">আদায়কারী / কর্মকর্তা</th>
+                          <th className="px-3 py-2 text-right">কিস্তি সংখ্যা</th>
+                          <th className="px-3 py-2 text-right">মোট আদায়</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {(overview.collectorStats || []).map((col) => (
-                          <tr key={col.collector} className="hover:bg-slate-50">
-                            <td className="px-4 py-2.5 font-semibold text-slate-800">{col.collector}</td>
-                            <td className="px-4 py-2.5 text-right font-mono tabular-nums text-slate-600">
+                          <tr
+                            key={col.collector}
+                            onClick={() => openCollectorDrilldown(col.collector)}
+                            className="hover:bg-slate-50 cursor-pointer"
+                          >
+                            <td className="px-3 py-2 font-semibold text-slate-800 hover:text-[#0B5D38]">
+                              {col.collector}
+                            </td>
+                            <td className="px-3 py-2 text-right font-num tabular-nums text-slate-600">
                               {toBanglaDigits(col.installmentCount)}টি
                             </td>
-                            <td className="px-4 py-2.5 text-right font-mono tabular-nums font-bold text-[#0B5D38]">
+                            <td className="px-3 py-2 text-right font-num tabular-nums font-bold text-[#0B5D38]">
                               {formatBDT(col.totalCollected)}
                             </td>
                           </tr>
@@ -2531,7 +3054,7 @@ export function AdminConsole({
                         <tr>
                           <th className="px-4 py-2.5">সদস্য</th>
                           <th className="px-4 py-2.5">রসিদ</th>
-                          <th className="px-4 py-2.5">তারিখ</th>
+                          <th className="px-4 py-2.5">তারিখ ও সময়</th>
                           <th className="px-4 py-2.5 text-right">পরিমাণ</th>
                         </tr>
                       </thead>
@@ -2548,13 +3071,15 @@ export function AdminConsole({
                                 >
                                   {ins.member_name}
                                 </button>
-                                <div className="text-[11px] font-mono text-slate-500">
-                                  {ins.member_no} · {toBanglaDigits(ins.installment_no)} তম কিস্তি
+                                <div className="text-[11px] font-num tabular-nums text-slate-500">
+                                  <span className="font-mono">{ins.member_no}</span> · {toBanglaDigits(ins.installment_no)} তম কিস্তি
                                 </div>
                               </td>
                               <td className="px-4 py-2.5 font-mono text-slate-600">{ins.receipt_no}</td>
-                              <td className="px-4 py-2.5 font-sans text-slate-600">{formatBanglaDate(ins.paid_at)}</td>
-                              <td className="px-4 py-2.5 text-right font-mono tabular-nums font-semibold text-[#0B5D38]">
+                              <td className="px-4 py-2.5 font-num text-slate-600 whitespace-nowrap">
+                                {formatBanglaDateTime(ins.paid_at)}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-num tabular-nums font-semibold text-[#0B5D38]">
                                 {formatBDT(ins.amount)}
                               </td>
                             </tr>
@@ -2692,19 +3217,77 @@ export function AdminConsole({
                 </div>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div className="relative flex-1 min-w-0">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={memberSearch}
-                    onChange={(e) => {
-                      setMemberSearch(e.target.value);
-                      setMemberPage(1);
-                    }}
-                    placeholder="SMP আইডি (SMP-01), নাম, পিতার নাম, অপারেটর, এলাকা বা মোবাইল..."
-                    className="w-full pl-9 pr-4 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
-                  />
+              {agingBucketFilter && (
+                <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+                  <span>
+                    এজিং ফিল্টার সক্রিয়: <strong>{agingBucketFilter.label}</strong> ({toBanglaDigits(filteredMembers.length)} জন গ্রাহক)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAgingBucketFilter(null)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-amber-300 rounded-md font-semibold text-amber-900 hover:bg-amber-100"
+                  >
+                    <X className="w-3 h-3" />
+                    ফিল্টার সরান
+                  </button>
+                </div>
+              )}
+
+              <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 space-y-3">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="relative flex-1 min-w-0">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={memberSearch}
+                      onChange={(e) => {
+                        setMemberSearch(e.target.value);
+                        setMemberPage(1);
+                      }}
+                      placeholder="SMP আইডি (SMP-01), নাম, পিতার নাম, অপারেটর, এলাকা বা মোবাইল..."
+                      className="w-full pl-9 pr-4 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <div className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5">
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
+                      <select
+                        value={memberOperatorFilter}
+                        onChange={(e) => {
+                          setMemberOperatorFilter(e.target.value);
+                          setMemberPage(1);
+                        }}
+                        className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none"
+                        aria-label="মাঠ অপারেটর ফিল্টার"
+                      >
+                        <option value="all">সকল অপারেটর</option>
+                        {availableOperators.map((op) => (
+                          <option key={op} value={op}>
+                            {op}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="inline-flex items-center gap-1.5 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5">
+                      <ArrowUpDown className="w-3.5 h-3.5 text-slate-500" />
+                      <select
+                        value={memberSort}
+                        onChange={(e) => {
+                          setMemberSort(e.target.value as typeof memberSort);
+                          setMemberPage(1);
+                        }}
+                        className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none"
+                        aria-label="গ্রাহক সাজানোর ক্রম"
+                      >
+                        <option value="default">সাজান: ডিফল্ট</option>
+                        <option value="due_desc">সর্বোচ্চ বকেয়া</option>
+                        <option value="due_asc">সর্বনিম্ন বকেয়া</option>
+                        <option value="paid_desc">সর্বোচ্চ আদায়</option>
+                        <option value="next_due_asc">আসন্ন কিস্তির তারিখ</option>
+                        <option value="name_asc">নাম (ক–হ)</option>
+                      </select>
+                    </div>
+                  </div>
                 </div>
                 <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto max-w-full">
                   {(
@@ -3698,6 +4281,19 @@ export function AdminConsole({
                     className="w-full sm:w-auto px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg min-w-[200px]"
                   />
                 </div>
+                {ledgerView === 'expense' &&
+                  overview.smartMetrics &&
+                  overview.smartMetrics.anomalyExpenses.length > 0 && (
+                    <div className="px-4 sm:px-5 py-2.5 bg-amber-50/80 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+                      <span className="inline-flex items-center gap-1.5">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>
+                          স্বাভাবিক গড় ব্যয়ের ({formatBDT(overview.smartMetrics.meanExpense)}) ২ গুণ বা বেশি এমন{' '}
+                          <strong>{toBanglaDigits(overview.smartMetrics.anomalyExpenses.length)}টি বড় ব্যয়</strong> শনাক্ত হয়েছে।
+                        </span>
+                      </span>
+                    </div>
+                  )}
                 <div className="overflow-x-auto max-h-96">
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 sticky top-0">
@@ -3719,9 +4315,13 @@ export function AdminConsole({
                         )
                         .map((item) => {
                           const isEditing = editingLedgerRow?.id === item.id;
+                          const anomaly =
+                            ledgerView === 'expense'
+                              ? overview.smartMetrics?.anomalyExpenses.find((a) => a.id === item.id)
+                              : undefined;
                           return (
-                            <tr key={item.id} className="hover:bg-slate-50">
-                              <td className="px-4 py-2 font-mono text-slate-500">#{toBanglaDigits(item.serial_no)}</td>
+                            <tr key={item.id} className={`hover:bg-slate-50 ${anomaly ? 'bg-amber-50/40' : ''}`}>
+                              <td className="px-4 py-2 font-num tabular-nums text-slate-500">#{toBanglaDigits(item.serial_no)}</td>
                               <td className="px-4 py-2 text-slate-600">
                                 {isEditing ? (
                                   <input
@@ -3747,11 +4347,18 @@ export function AdminConsole({
                                     className="w-full min-w-[160px] px-2 py-1 bg-white border border-slate-300 rounded text-xs"
                                   />
                                 ) : (
-                                  item.description
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span>{item.description}</span>
+                                    {anomaly && (
+                                      <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded">
+                                        গড়ের {toBanglaDigits(anomaly.ratioToAvg)}×
+                                      </span>
+                                    )}
+                                  </div>
                                 )}
                               </td>
                               <td
-                                className={`px-4 py-2 text-right font-mono tabular-nums font-semibold ${
+                                className={`px-4 py-2 text-right font-num tabular-nums font-semibold ${
                                   ledgerView === 'income' ? 'text-[#0B5D38]' : 'text-red-700'
                                 }`}
                               >
@@ -3763,7 +4370,7 @@ export function AdminConsole({
                                     onChange={(e) =>
                                       setEditingLedgerRow({ ...editingLedgerRow, amount: e.target.value })
                                     }
-                                    className="w-24 px-2 py-1 bg-white border border-slate-300 rounded text-xs text-right font-mono"
+                                    className="w-24 px-2 py-1 bg-white border border-slate-300 rounded text-xs text-right font-num"
                                   />
                                 ) : (
                                   formatBDT(item.amount)
@@ -4395,45 +5002,93 @@ export function AdminConsole({
           )}
 
           {/* TAB 7: TEAM AUDIT LOGS */}
-          {activeTab === 'audit' && (
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-200">
-                <h2 className="text-base font-semibold text-slate-900">স্বচ্ছ কার্যবিবরণী লগ (Audit Trail)</h2>
-                <p className="text-xs text-slate-500">
-                  সিস্টেমে যেকোনো সদস্য যোগ, কিস্তি আদায় বা তথ্য পরিবর্তনের পূর্ণাঙ্গ রেকর্ড সকলের দেখার জন্য সংরক্ষিত।
-                </p>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                    <tr>
-                      <th className="px-4 py-3">সময়</th>
-                      <th className="px-4 py-3">ব্যবহারকারী</th>
-                      <th className="px-4 py-3">রোল</th>
-                      <th className="px-4 py-3">কার্যক্রম</th>
-                      <th className="px-4 py-3">বিস্তারিত বিবরণ</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {auditLogs.map((log) => (
-                      <tr key={log.id} className="hover:bg-slate-50">
-                        <td className="px-4 py-2.5 font-sans text-[11px] text-slate-500 whitespace-nowrap">
-                          {formatBanglaDate(log.created_at)}
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <div className="font-semibold text-slate-900">{log.actor_name}</div>
-                          <div className="text-[11px] text-slate-500 font-mono">{log.actor_email}</div>
-                        </td>
-                        <td className="px-4 py-2.5 uppercase font-mono text-[11px]">{log.actor_role}</td>
-                        <td className="px-4 py-2.5 font-mono text-[11px] text-[#0B5D38]">{log.action}</td>
-                        <td className="px-4 py-2.5 text-slate-700">{log.details}</td>
+          {activeTab === 'audit' && (() => {
+            const distinctActions = Array.from(new Set(auditLogs.map((l) => l.action))).sort();
+            const q = normalizeBanglaSearchText(auditSearch);
+            const filteredAuditLogs = auditLogs.filter((log) => {
+              if (auditActionFilter !== 'all' && log.action !== auditActionFilter) return false;
+              if (!q) return true;
+              return (
+                normalizeBanglaSearchText(log.actor_name).includes(q) ||
+                log.actor_email.toLowerCase().includes(q) ||
+                log.action.toLowerCase().includes(q) ||
+                normalizeBanglaSearchText(log.details).includes(q)
+              );
+            });
+            return (
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-semibold text-slate-900">স্বচ্ছ কার্যবিবরণী লগ (Audit Trail)</h2>
+                    <p className="text-xs text-slate-500">
+                      সিস্টেমে যেকোনো সদস্য যোগ, কিস্তি আদায় বা তথ্য পরিবর্তনের পূর্ণাঙ্গ রেকর্ড তারিখ ও সময়সহ সংরক্ষিত।
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={auditSearch}
+                        onChange={(e) => setAuditSearch(e.target.value)}
+                        placeholder="নাম, বিবরণ বা কার্যক্রম খুঁজুন..."
+                        className="pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg min-w-[200px]"
+                      />
+                    </div>
+                    <select
+                      value={auditActionFilter}
+                      onChange={(e) => setAuditActionFilter(e.target.value)}
+                      className="px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-medium text-slate-700"
+                    >
+                      <option value="all">সকল কার্যক্রম ({toBanglaDigits(auditLogs.length)})</option>
+                      {distinctActions.map((act) => (
+                        <option key={act} value={act}>
+                          {act}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                      <tr>
+                        <th className="px-4 py-3">তারিখ ও সময় (বাংলাদেশ)</th>
+                        <th className="px-4 py-3">ব্যবহারকারী</th>
+                        <th className="px-4 py-3">রোল</th>
+                        <th className="px-4 py-3">কার্যক্রম</th>
+                        <th className="px-4 py-3">বিস্তারিত বিবরণ</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {filteredAuditLogs.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
+                            কোনো কার্যবিবরণী লগ পাওয়া যায়নি।
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredAuditLogs.map((log) => (
+                          <tr key={log.id} className="hover:bg-slate-50">
+                            <td className="px-4 py-2.5 font-num tabular-nums text-[11px] text-slate-600 whitespace-nowrap">
+                              {formatBanglaDateTime(log.created_at)}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <div className="font-semibold text-slate-900">{log.actor_name}</div>
+                              <div className="text-[11px] text-slate-500 font-mono">{log.actor_email}</div>
+                            </td>
+                            <td className="px-4 py-2.5 uppercase font-mono text-[11px]">{log.actor_role}</td>
+                            <td className="px-4 py-2.5 font-mono text-[11px] text-[#0B5D38]">{log.action}</td>
+                            <td className="px-4 py-2.5 text-slate-700">{log.details}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* TAB 7B: SITE CONTENT CMS (ADMIN & SUPERADMIN) */}
           {activeTab === 'cms' && isAdminAccess && (
@@ -7407,7 +8062,9 @@ export function AdminConsole({
                                       className="px-2 py-1 bg-white border border-slate-300 rounded font-mono text-[11px]"
                                     />
                                   ) : (
-                                    <span className="font-sans">{formatBanglaDate(ins.paid_at)}</span>
+                                    <span className="font-num tabular-nums whitespace-nowrap">
+                                      {formatBanglaDateTime(ins.paid_at)}
+                                    </span>
                                   )}
                                 </td>
                                 <td className="px-3 py-1.5 font-mono text-slate-500">
@@ -8116,6 +8773,236 @@ export function AdminConsole({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Chart Drill-Down Receipts Modal (Month or Collector) */}
+      {drilldownModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-start justify-between gap-3 shrink-0">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">{drilldownModal.title}</h3>
+                <p className="text-xs text-slate-500 mt-0.5">{drilldownModal.subtitle}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrilldownModal(null)}
+                className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg"
+                aria-label="বন্ধ করুন"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+                <div className="relative flex-1 max-w-xs">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={drilldownModal.q}
+                    onChange={async (e) => {
+                      const nextQ = e.target.value;
+                      setDrilldownModal((prev) => (prev ? { ...prev, q: nextQ, loading: true } : null));
+                      const res = await fetchDrilldown({
+                        month: drilldownModal.month,
+                        collector: drilldownModal.collector,
+                        q: nextQ,
+                        sort: drilldownModal.sort,
+                      });
+                      setDrilldownModal((prev) =>
+                        prev ? { ...prev, loading: false, items: res.items, totalAmount: res.totalAmount } : null
+                      );
+                    }}
+                    placeholder="সদস্যের নাম, আইডি বা রসিদ খুঁজুন..."
+                    className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <select
+                  value={drilldownModal.sort}
+                  onChange={async (e) => {
+                    const nextSort = e.target.value as typeof drilldownModal.sort;
+                    setDrilldownModal((prev) => (prev ? { ...prev, sort: nextSort, loading: true } : null));
+                    const res = await fetchDrilldown({
+                      month: drilldownModal.month,
+                      collector: drilldownModal.collector,
+                      q: drilldownModal.q,
+                      sort: nextSort,
+                    });
+                    setDrilldownModal((prev) =>
+                      prev ? { ...prev, loading: false, items: res.items, totalAmount: res.totalAmount } : null
+                    );
+                  }}
+                  className="px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-medium"
+                >
+                  <option value="date_desc">সর্বশেষ তারিখ</option>
+                  <option value="date_asc">পুরোনো তারিখ</option>
+                  <option value="amount_desc">সর্বোচ্চ টাকা</option>
+                  <option value="amount_asc">সর্বনিম্ন টাকা</option>
+                </select>
+              </div>
+              <div className="font-num tabular-nums font-semibold text-slate-700">
+                মোট {toBanglaDigits(drilldownModal.items.length)}টি রসিদ ·{' '}
+                <strong className="text-[#0B5D38]">{formatBDT(drilldownModal.totalAmount)}</strong>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto">
+              {drilldownModal.loading ? (
+                <div className="p-10 text-center text-xs text-slate-500">রসিদ লোড হচ্ছে...</div>
+              ) : drilldownModal.items.length === 0 ? (
+                <div className="p-10 text-center text-xs text-slate-400">এই সময়ে কোনো কিস্তি রসিদ পাওয়া যায়নি।</div>
+              ) : (
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 sticky top-0">
+                    <tr>
+                      <th className="px-4 py-2.5">সদস্য</th>
+                      <th className="px-4 py-2.5">রসিদ ও মাধ্যম</th>
+                      <th className="px-4 py-2.5">তারিখ ও সময়</th>
+                      <th className="px-4 py-2.5">আদায়কারী</th>
+                      <th className="px-4 py-2.5 text-right">পরিমাণ</th>
+                      <th className="px-4 py-2.5 text-right">প্রিন্ট</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {drilldownModal.items.map((ins) => {
+                      const matchedMember = members.find((m) => Number(m.id) === Number(ins.member_id));
+                      const matchedLoan = matchedMember?.loans?.find((l) => Number(l.id) === Number(ins.loan_id));
+                      return (
+                        <tr key={ins.id} className="hover:bg-slate-50">
+                          <td className="px-4 py-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (matchedMember) {
+                                  setDrilldownModal(null);
+                                  openMemberProfile(matchedMember);
+                                }
+                              }}
+                              className="font-semibold text-slate-900 hover:text-[#0B5D38] hover:underline text-left"
+                            >
+                              {ins.member_name}
+                            </button>
+                            <div className="text-[11px] font-mono text-slate-500">
+                              {ins.member_no} · {ins.loan_code}
+                            </div>
+                          </td>
+                          <td className="px-4 py-2 font-mono text-slate-600">
+                            <div>{ins.receipt_no}</div>
+                            <div className="text-[10px] text-slate-400 uppercase">{ins.payment_method}</div>
+                          </td>
+                          <td className="px-4 py-2 font-num tabular-nums text-slate-600 whitespace-nowrap">
+                            {formatBanglaDateTime(ins.paid_at)}
+                          </td>
+                          <td className="px-4 py-2 text-slate-700">{ins.collected_by}</td>
+                          <td className="px-4 py-2 text-right font-num tabular-nums font-bold text-[#0B5D38]">
+                            {formatBDT(ins.amount)}
+                          </td>
+                          <td className="px-4 py-2 text-right">
+                            {matchedMember && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPrintData({
+                                    member: matchedMember,
+                                    loan: matchedLoan || matchedMember.loans?.[0],
+                                    allLoans: matchedMember.loans || [],
+                                    installment: ins,
+                                    allInstallments: matchedMember.recentInstallments,
+                                  })
+                                }
+                                className="p-1.5 text-slate-600 hover:text-[#0B5D38] bg-slate-100 hover:bg-slate-200 rounded"
+                                title="রসিদ প্রিন্ট"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bangla Font Preview & Switcher Modal */}
+      {showFontCompare && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-2xl overflow-hidden shadow-xl">
+            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">বাংলা ফন্ট প্রিভিউ ও নির্বাচন</h3>
+                <p className="text-xs text-slate-500">আপনার পছন্দের বাংলা ফন্টটি বেছে নিন—সমস্ত সংখ্যায় সমান প্রস্থের ডিজিট থাকবে</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowFontCompare(false)}
+                className="p-1.5 text-slate-500 hover:text-slate-900"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {(
+                [
+                  {
+                    id: 'hind',
+                    name: 'Hind Siliguri',
+                    bn: 'হিন্দ শিলিগুড়ি',
+                    family: '"Hind Siliguri", sans-serif',
+                    note: 'ফিনটেক ও ড্যাশবোর্ডের জন্য পরিচ্ছন্ন, গোলাকার এবং সহজে পাঠযোগ্য',
+                  },
+                  {
+                    id: 'anek',
+                    name: 'Anek Bangla',
+                    bn: 'অনেক বাংলা',
+                    family: '"Anek Bangla", sans-serif',
+                    note: 'আধুনিক জ্যামিতিক গড়ন ও স্পষ্ট শিরোনামের জন্য উপযোগী',
+                  },
+                  {
+                    id: 'noto',
+                    name: 'Noto Sans Bengali',
+                    bn: 'নোটো স্যান্স বাংলা',
+                    family: '"Noto Sans Bengali", sans-serif',
+                    note: 'দীর্ঘ প্রতিবেদন ও অফিশিয়াল প্রিন্টের জন্য ক্লাসিক ভারসাম্য',
+                  },
+                ] as const
+              ).map((item) => {
+                const selected = fontPreset === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setFontPreset(item.id);
+                      setShowFontCompare(false);
+                    }}
+                    style={{ fontFamily: item.family }}
+                    className={`text-left p-4 rounded-xl border-2 transition-colors space-y-2 ${
+                      selected
+                        ? 'border-[#0B5D38] bg-emerald-50/50'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-slate-900">{item.bn}</span>
+                      {selected && <Check className="w-4 h-4 text-[#0B5D38]" />}
+                    </div>
+                    <div className="text-lg font-bold text-[#0B5D38] tabular-nums">৳২৫,৪৫,৫০০</div>
+                    <div className="text-xs text-slate-700 leading-relaxed">
+                      নতুন দিনের স্বপ্ন, আপনার পাশে আমরা · কিস্তি আদায় ১২/১২।
+                    </div>
+                    <div className="text-[11px] text-slate-500 pt-1 border-t border-slate-100">{item.note}</div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
