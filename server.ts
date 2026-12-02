@@ -17,6 +17,23 @@ async function startServer(): Promise<void> {
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
+      plugins: [
+        {
+          name: 'disable-vite-hmr-websocket',
+          enforce: 'post',
+          transform(code, id) {
+            if (id.replace(/\\/g, '/').endsWith('/vite/dist/client/client.mjs')) {
+              const updated = code.replace(
+                /const transport = normalizeModuleRunnerTransport\(\(\(\) => \{[\s\S]*?\}\)\(\)\);/,
+                'const transport = normalizeModuleRunnerTransport({ async connect() {}, async disconnect() {}, async send() {} });',
+              );
+              if (updated !== code) {
+                return { code: updated, map: null };
+              }
+            }
+          },
+        },
+      ],
     });
     app.use(vite.middlewares);
   } else {
