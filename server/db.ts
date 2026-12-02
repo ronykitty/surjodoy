@@ -472,7 +472,7 @@ export function loadPdfSeed(): PdfSeedPayload | null {
   return null;
 }
 
-const BOOTSTRAP_VERSION = 'v2026_12_27_smp_r4';
+const BOOTSTRAP_VERSION = 'v2026_12_27_smp_r5';
 
 async function pgBatchInsert<T = Record<string, unknown>>(
   client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: T[] }> },

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Camera,
   CreditCard,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import { formatBDT, formatBanglaDate, toBanglaDigits } from '../lib/bijoy';
 import { compressImageToDataUrl } from '../lib/imageUpload';
+import { getNextDueCountdown } from '../lib/installmentReminder';
 import {
   AuthUser,
   InstallmentRecord,
@@ -427,6 +429,58 @@ export function MemberPortal({
               </div>
             </div>
 
+            {/* Upcoming / Overdue Installment Alert Banner */}
+            {(() => {
+              const urgentLoan = loans.find((l) => {
+                const due = Math.max(0, l.total_payable - l.paid_amount);
+                if (l.status === 'closed' || due <= 0) return false;
+                const cd = getNextDueCountdown(l.next_due_date, l.status);
+                return cd.diffDays !== null && cd.diffDays <= 5;
+              });
+              if (!urgentLoan) return null;
+              const cd = getNextDueCountdown(urgentLoan.next_due_date, urgentLoan.status);
+              return (
+                <div
+                  className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs ${
+                    cd.level === 'overdue'
+                      ? 'bg-red-50 border-red-300 text-red-900'
+                      : 'bg-amber-50 border-amber-300 text-amber-950'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle
+                      className={`w-4 h-4 mt-0.5 shrink-0 ${
+                        cd.level === 'overdue' ? 'text-red-600' : 'text-amber-600'
+                      }`}
+                    />
+                    <div className="space-y-0.5">
+                      <div className="font-bold">
+                        আসন্ন কিস্তির সতর্কবার্তা — ঋণ {urgentLoan.loan_code}
+                      </div>
+                      <div>
+                        {cd.label} · নির্ধারিত তারিখ: <strong>{formatBanglaDate(urgentLoan.next_due_date)}</strong> · কিস্তির পরিমাণ:{' '}
+                        <strong className="font-mono">{formatBDT(urgentLoan.installment_amount)}</strong>
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPayLoan(urgentLoan);
+                      setPayAmount(String(urgentLoan.installment_amount));
+                      setPaySenderPhone(member?.phone || '');
+                      setPayTrxId('');
+                      setPayNotes('');
+                      setPayReply(null);
+                    }}
+                    className="px-3.5 py-2 bg-[#0B5D38] hover:bg-[#074227] text-white font-semibold rounded-lg whitespace-nowrap shrink-0"
+                  >
+                    অনলাইনে কিস্তি দিন
+                  </button>
+                </div>
+              );
+            })()}
+
             {/* All Loans History & Pay Online */}
             <section className="space-y-3">
               <h2 className="text-base font-bold text-slate-900">
@@ -445,6 +499,7 @@ export function MemberPortal({
                         ? Math.min(100, Math.round((loan.paid_amount / loan.total_payable) * 100))
                         : 0;
                     const isClosed = due <= 0 || loan.status === 'closed';
+                    const countdown = getNextDueCountdown(loan.next_due_date, loan.status);
                     return (
                       <div key={loan.id} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
                         <div className="flex items-start justify-between gap-3">
@@ -515,16 +570,31 @@ export function MemberPortal({
                         )}
 
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                          <div className="text-xs text-slate-600">
+                          <div className="text-xs text-slate-600 space-y-0.5">
                             {isClosed ? (
                               <span className="font-semibold text-[#0B5D38]">সম্পন্ন · Successful (পরিশোধিত)</span>
                             ) : (
                               <>
-                                পরবর্তী কিস্তি:{' '}
-                                <span className="font-sans font-semibold text-red-600">
-                                  {formatBanglaDate(loan.next_due_date)}
-                                </span>{' '}
-                                (<span className="font-mono tabular-nums">{formatBDT(loan.installment_amount)}</span>)
+                                <div>
+                                  পরবর্তী কিস্তি:{' '}
+                                  <span className="font-sans font-semibold text-red-600">
+                                    {formatBanglaDate(loan.next_due_date)}
+                                  </span>{' '}
+                                  (<span className="font-mono tabular-nums">{formatBDT(loan.installment_amount)}</span>)
+                                </div>
+                                {countdown.level !== 'none' && (
+                                  <div
+                                    className={`text-[11px] font-bold ${
+                                      countdown.level === 'overdue'
+                                        ? 'text-red-600'
+                                        : countdown.level === 'today' || countdown.level === 'soon'
+                                        ? 'text-amber-700'
+                                        : 'text-slate-500'
+                                    }`}
+                                  >
+                                    {countdown.label}
+                                  </div>
+                                )}
                               </>
                             )}
                           </div>

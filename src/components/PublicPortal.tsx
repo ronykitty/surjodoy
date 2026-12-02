@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Calculator,
   CheckCircle2,
@@ -26,6 +27,7 @@ import {
 import { formatBDT, formatBanglaDate, toBanglaDigits } from '../lib/bijoy';
 import { CLIENT_DEFAULT_SITE_CONTENT } from '../lib/defaultSiteContent';
 import { compressImageToDataUrl } from '../lib/imageUpload';
+import { getNextDueCountdown } from '../lib/installmentReminder';
 import {
   AuthUser,
   InstallmentRecord,
@@ -38,6 +40,7 @@ import { AvatarImg } from './AvatarImg';
 import { BanglaQrCard } from './BanglaQrCard';
 import { PaidDueSeal } from './OfficialSeal';
 import { PrintModal, PrintableReceiptData } from './PrintModal';
+import { EditorialGraphic, IllustrationVariant, resolveIllustrationVariant } from './PublicIllustrations';
 import { PWAInstallButton } from './PWAInstallPrompt';
 
 interface TrackResult {
@@ -540,6 +543,17 @@ export function PublicPortal({
         >
           {slides.map((slide, idx) => {
             const isActive = idx === safeSlideIdx;
+            const slideFallbackMap: IllustrationVariant[] = [
+              'river-commerce',
+              'shop-capital',
+              'women-enterprise',
+              'agri-farm',
+              'digital-passbook',
+            ];
+            const graphicVariant = resolveIllustrationVariant(
+              slide.imageUrl,
+              slideFallbackMap[idx % slideFallbackMap.length]
+            );
             return (
               <div
                 key={slide.id || idx}
@@ -547,14 +561,23 @@ export function PublicPortal({
                   isActive ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
                 }`}
               >
-                <img
-                  src={slide.imageUrl}
-                  alt={slide.title}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover object-center"
-                />
-                {/* Measured Contrast Scrim */}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/15" />
+                {graphicVariant ? (
+                  <>
+                    <EditorialGraphic variant={graphicVariant} mode="hero" />
+                    <div className="absolute inset-0 bg-gradient-to-r from-[#042415]/95 via-[#063820]/82 to-[#063820]/30" />
+                  </>
+                ) : (
+                  <>
+                    <img
+                      src={slide.imageUrl}
+                      alt={slide.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover object-center"
+                    />
+                    {/* Measured Contrast Scrim */}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/15" />
+                  </>
+                )}
               </div>
             );
           })}
@@ -908,10 +931,54 @@ export function PublicPortal({
                     বর্তমানে কোনো সক্রিয় ঋণ অ্যাকাউন্ট নেই।
                   </div>
                 ) : (
+                  <div className="space-y-4">
+                    {(() => {
+                      const urgentLoans = activeLedger.loans.filter((l) => {
+                        const due = Math.max(0, l.total_payable - l.paid_amount);
+                        if (l.status === 'closed' || due <= 0) return false;
+                        const cd = getNextDueCountdown(l.next_due_date, l.status);
+                        return cd.diffDays !== null && cd.diffDays <= 5;
+                      });
+                      if (urgentLoans.length === 0) return null;
+                      const primary = urgentLoans[0];
+                      const cd = getNextDueCountdown(primary.next_due_date, primary.status);
+                      return (
+                        <div
+                          className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs ${
+                            cd.level === 'overdue'
+                              ? 'bg-red-50 border-red-300 text-red-900'
+                              : 'bg-amber-50 border-amber-300 text-amber-950'
+                          }`}
+                        >
+                          <div className="flex items-start gap-2.5">
+                            <AlertTriangle
+                              className={`w-4 h-4 mt-0.5 shrink-0 ${
+                                cd.level === 'overdue' ? 'text-red-600' : 'text-amber-600'
+                              }`}
+                            />
+                            <div>
+                              <span className="font-bold">কিস্তির সতর্কবার্তা ({primary.loan_code}): </span>
+                              <span>
+                                {cd.label} · নির্ধারিত তারিখ {formatBanglaDate(primary.next_due_date)} (কিস্তি{' '}
+                                <strong className="font-mono">{formatBDT(primary.installment_amount)}</strong>)
+                              </span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openPaymentModal(primary, activeLedger.member.phone)}
+                            className="px-3 py-1.5 bg-[#0B5D38] hover:bg-[#074227] text-white font-semibold rounded-lg whitespace-nowrap shrink-0"
+                          >
+                            এখনই কিস্তি দিন
+                          </button>
+                        </div>
+                      );
+                    })()}
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                     {activeLedger.loans.map((loan) => {
                       const due = Math.max(0, loan.total_payable - loan.paid_amount);
                       const pct = Math.min(100, Math.round((loan.paid_installments / loan.total_installments) * 100));
+                      const countdown = getNextDueCountdown(loan.next_due_date, loan.status);
                       return (
                         <div key={loan.id} className="p-5 border border-slate-200 rounded-xl bg-slate-50/70 space-y-4">
                           <div className="flex items-start justify-between gap-4">
@@ -990,12 +1057,27 @@ export function PublicPortal({
 
                           {loan.status !== 'closed' && (
                             <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200">
-                              <div className="text-xs text-slate-600">
-                                পরবর্তী কিস্তি:{' '}
-                                <span className="font-sans font-semibold text-red-600">
-                                  {formatBanglaDate(loan.next_due_date)}
-                                </span>{' '}
-                                (<span className="font-mono tabular-nums">{formatBDT(loan.installment_amount)}</span>)
+                              <div className="text-xs text-slate-600 space-y-0.5">
+                                <div>
+                                  পরবর্তী কিস্তি:{' '}
+                                  <span className="font-sans font-semibold text-red-600">
+                                    {formatBanglaDate(loan.next_due_date)}
+                                  </span>{' '}
+                                  (<span className="font-mono tabular-nums">{formatBDT(loan.installment_amount)}</span>)
+                                </div>
+                                {countdown.level !== 'none' && (
+                                  <div
+                                    className={`text-[11px] font-bold ${
+                                      countdown.level === 'overdue'
+                                        ? 'text-red-600'
+                                        : countdown.level === 'today' || countdown.level === 'soon'
+                                        ? 'text-amber-700'
+                                        : 'text-slate-500'
+                                    }`}
+                                  >
+                                    {countdown.label}
+                                  </div>
+                                )}
                               </div>
                               <button
                                 type="button"
@@ -1010,6 +1092,7 @@ export function PublicPortal({
                         </div>
                       );
                     })}
+                  </div>
                   </div>
                 )}
 
@@ -1133,12 +1216,25 @@ export function PublicPortal({
 
               <div className="lg:col-span-6">
                 <div className="h-full min-h-[280px] rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
-                  <img
-                    src={siteContent.about.imageUrl}
-                    alt={siteContent.about.title}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
+                  {(() => {
+                    const aboutGraphic = resolveIllustrationVariant(siteContent.about.imageUrl, 'about-unity');
+                    if (aboutGraphic) {
+                      return (
+                        <EditorialGraphic
+                          variant={aboutGraphic === 'river-commerce' ? 'about-unity' : aboutGraphic}
+                          mode="card"
+                        />
+                      );
+                    }
+                    return (
+                      <img
+                        src={siteContent.about.imageUrl}
+                        alt={siteContent.about.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    );
+                  })()}
                 </div>
               </div>
             </div>
@@ -1171,6 +1267,16 @@ export function PublicPortal({
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {siteContent.whatWeDo.programs.map((prog, idx) => {
                 const isLead = idx === 0;
+                const progFallbackMap: IllustrationVariant[] = [
+                  'shop-capital',
+                  'women-enterprise',
+                  'agri-farm',
+                  'digital-passbook',
+                ];
+                const progGraphic = resolveIllustrationVariant(
+                  prog.imageUrl,
+                  progFallbackMap[idx % progFallbackMap.length]
+                );
                 return (
                   <article
                     key={prog.code + idx}
@@ -1179,12 +1285,16 @@ export function PublicPortal({
                     }`}
                   >
                     <div className={`overflow-hidden bg-slate-100 ${isLead ? 'h-64 sm:h-72' : 'h-48'}`}>
-                      <img
-                        src={prog.imageUrl}
-                        alt={prog.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
+                      {progGraphic ? (
+                        <EditorialGraphic variant={progGraphic} mode="card" />
+                      ) : (
+                        <img
+                          src={prog.imageUrl}
+                          alt={prog.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      )}
                     </div>
                     <div className="p-6 space-y-2.5 flex-1 flex flex-col justify-between">
                       <div className="space-y-2">
@@ -1209,12 +1319,20 @@ export function PublicPortal({
           <div className="max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
             <div className="lg:col-span-6">
               <div className="h-full min-h-[280px] rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
-                <img
-                  src={siteContent.whereWeWork.imageUrl}
-                  alt={siteContent.whereWeWork.title}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
+                {(() => {
+                  const mapGraphic = resolveIllustrationVariant(siteContent.whereWeWork.imageUrl, 'bandar-map');
+                  if (mapGraphic) {
+                    return <EditorialGraphic variant={mapGraphic} mode="card" />;
+                  }
+                  return (
+                    <img
+                      src={siteContent.whereWeWork.imageUrl}
+                      alt={siteContent.whereWeWork.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  );
+                })()}
               </div>
             </div>
 

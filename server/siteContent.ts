@@ -75,7 +75,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       subtitle:
         'বন্দর, মদনগঞ্জ, নবীগঞ্জ ও সোনাকান্দার স্থানীয় ব্যবসায়ী, হকার ও শ্রমজীবী পরিবারগুলোর ব্যবসায়িক পুঁজি বাড়াতে সহজ শর্তে ও মানবিক তত্ত্বাবধানে ক্ষুদ্রঋণ সেবা।',
       location: 'বন্দর ও শীতলক্ষ্যা বাণিজ্য অঞ্চল',
-      imageUrl: '/src/assets/images/narayanganj_river_trade_bd_1796114950286.jpg',
+      imageUrl: 'illustration://river-commerce',
     },
     {
       id: 'slide-2',
@@ -83,7 +83,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       subtitle:
         'পণ্য মজুত বৃদ্ধি ও দৈনন্দিন বেচাকেনা সচল রাখতে ৳১০,০০০ থেকে ৳১,০০,০০০+ পর্যন্ত স্বল্প সময়ের প্রক্রিয়াকরণে মাসিক ও সাপ্তাহিক কিস্তির ঋণ সুবিধা।',
       location: 'ক্ষুদ্র ব্যবসা ও দোকান মূলধন কর্মসূচি',
-      imageUrl: '/src/assets/images/shopkeeper_microfinance_bd_1796114949699.jpg',
+      imageUrl: 'illustration://shop-capital',
     },
     {
       id: 'slide-3',
@@ -91,7 +91,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       subtitle:
         'সেলাই, বুটিক, হস্তশিল্প ও গৃহভিত্তিক খাদ্য প্রক্রিয়াকরণে যুক্ত নারীদের স্বাবলম্বী করতে বিনা জামানতে বিশেষ অগ্রাধিকারমূলক ঋণ ও পরামর্শ।',
       location: 'নারী উদ্যোক্তা উন্নয়ন কর্মসূচি',
-      imageUrl: '/src/assets/images/hero_rural_entrepreneurs_1795848879747.jpg',
+      imageUrl: 'illustration://women-enterprise',
     },
     {
       id: 'slide-4',
@@ -99,7 +99,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       subtitle:
         'বীজ, সার, সেচ ও পোল্ট্রি-মৎস্য খামার পরিচালনায় ফসলের মৌসুমের সাথে সামঞ্জস্যপূর্ণ কিস্তি সুবিধা এবং মাঠ পর্যায়ে সরাসরি সেবা।',
       location: 'কৃষি ও প্রান্তিক খামার সহায়তা',
-      imageUrl: '/src/assets/images/hero_village_market_farmer_1795848880157.jpg',
+      imageUrl: 'illustration://agri-farm',
     },
     {
       id: 'slide-5',
@@ -107,7 +107,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       subtitle:
         'নিজস্ব SMP আইডি বা নাম দিয়ে যেকোনো সময় কিস্তির হিসাব যাচাই করুন এবং বিকাশ, নগদ, রকেট বা বাংলা QR-এ ঘরে বসে কিস্তি পরিশোধ করুন।',
       location: 'শতভাগ স্বচ্ছ ডিজিটাল ক্ষুদ্রঋণ',
-      imageUrl: '/src/assets/images/hero_river_sunrise_1795848878983.jpg',
+      imageUrl: 'illustration://digital-passbook',
     },
   ],
   about: {
@@ -118,7 +118,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     vision:
       'একটি আত্মনির্ভরশীল ও দারিদ্র্যমুক্ত স্থানীয় সমাজ গড়ে তোলা—যেখানে প্রতিটি পরিশ্রমী মানুষ ন্যায্য মূলধন, স্বচ্ছ ডিজিটাল হিসাব এবং মানবিক তত্ত্বাবধানের মাধ্যমে নিজের পরিবার ও ব্যবসার টেকসই উন্নতি ঘটাতে পারবেন।',
     established: 'জানুয়ারি ২০২৫',
-    imageUrl: '/src/assets/images/narayanganj_river_trade_bd_1796114950286.jpg',
+    imageUrl: 'illustration://about-unity',
     pillars: [
       {
         title: 'শতভাগ স্বচ্ছ ডিজিটাল পাসবুক',
@@ -149,7 +149,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         summary:
           'মুদি ও মনিহারি দোকান, কাঁচাবাজার, চায়ের দোকান, তৈরি পোশাক, ইলেকট্রনিক্স মেরামত ও ক্ষুদ্র পরিবহন (ভ্যান/ইজিবাইক) ব্যবসায়ীদের মালামাল মজুত ও চলতি পুঁজি বাড়াতে ৬ থেকে ১২ মাসের সহজ মাসিক কিস্তির ঋণ।',
         highlight: '৳১০,০০০ থেকে ৳১,০০,০০০+ · দ্রুত অনুমোদন',
-        imageUrl: '/src/assets/images/shopkeeper_microfinance_bd_1796114949699.jpg',
+        imageUrl: 'illustration://shop-capital',
       },
       {
         code: '02',
@@ -157,7 +157,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         summary:
           'দর্জি ও সেলাই কাজ, বুটিক ও এমব্রয়ডারি, নকশিকাঁথা, গৃহভিত্তিক খাবার তৈরি এবং ক্ষুদ্র পারিবারিক ব্যবসার মাধ্যমে নারীদের স্বনির্ভর করতে বিশেষ অগ্রাধিকারমূলক ও সহজ শর্তের ঋণ সহায়তা।',
         highlight: 'বিনা জামানতে স্বনির্ভর নারী তহবিল',
-        imageUrl: '/src/assets/images/hero_rural_entrepreneurs_1795848879747.jpg',
+        imageUrl: 'illustration://women-enterprise',
       },
       {
         code: '03',
@@ -165,7 +165,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         summary:
           'ধান ও মৌসুমি সবজি চাষি, পোল্ট্রি ও হাঁস-মুরগি খামারি, ডেইরি ও মৎস্য চাষিদের উন্নত বীজ, সার, সেচ ও গো-খাদ্য ক্রয়ের জন্য ফসল-উপযোগী নমনীয় কিস্তি সুবিধা।',
         highlight: 'মৌসুমি ফসল ও খামার মূলধন',
-        imageUrl: '/src/assets/images/hero_village_market_farmer_1795848880157.jpg',
+        imageUrl: 'illustration://agri-farm',
       },
       {
         code: '04',
@@ -173,7 +173,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
         summary:
           'অফিসে আসার ঝামেলা ছাড়াই বিকাশ, নগদ, রকেট, ব্যাংক বা বাংলা QR-এর মাধ্যমে কিস্তি পরিশোধ করুন; অ্যাডমিন যাচাইয়ের সাথে সাথে ডিজিটাল পাসবুক আপডেট ও A4 প্রিন্টযোগ্য রসিদ পান।',
         highlight: '২৪/৭ অনলাইন যাচাই · SMP ডিজিটাল পাসবুক',
-        imageUrl: '/src/assets/images/hero_paddy_field_1795848879257.jpg',
+        imageUrl: 'illustration://digital-passbook',
       },
     ],
   },
@@ -182,7 +182,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     title: 'বন্দর, শীতলক্ষ্যা তীর ও নারায়ণগঞ্জের প্রান্তিক জনপদে আমাদের বিস্তৃত কার্যক্রম',
     description:
       'নারায়ণগঞ্জ জেলার বন্দর উপজেলার প্রধান বাজার, নদীর ঘাট, শিল্পাঞ্চল এবং আশপাশের গ্রামীণ জনপদে সূর্যোদয় ক্ষুদ্রঋণ প্রকল্পের মাঠ কর্মকর্তারা প্রতিদিন সরাসরি সেবা পৌঁছে দিচ্ছেন। প্রতিটি এলাকায় নির্ধারিত কিস্তি অপারেটরের মাধ্যমে সদস্যদের দ্রুততম যোগাযোগ ও সহায়তা নিশ্চিত করা হয়।',
-    imageUrl: '/src/assets/images/hero_paddy_field_1795848879257.jpg',
+    imageUrl: 'illustration://bandar-map',
     regions: [
       'বন্দর বাজার, র্যালি বাগান, মদনগঞ্জ ও নবীগঞ্জ অঞ্চল',
       'সোনাকান্দা, কলাগাছিয়া, চিতাশাল ও ফরাজীকান্দা এলাকা',

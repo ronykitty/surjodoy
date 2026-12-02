@@ -4166,6 +4166,56 @@ export function createApiApp(): express.Express {
     })
   );
 
+  // Admin: Recalculate investor share percentages proportionally from total invested capital (initial + savings)
+  app.post(
+    '/api/admin/investors/recalculate-shares',
+    requireAuth(['superadmin', 'admin']),
+    wrap(async (req: AuthedRequest, res) => {
+      const activeInvestors = await dbAll<{
+        id: number;
+        full_name: string;
+        invested_amount: number;
+      }>("SELECT id, full_name, invested_amount FROM investors WHERE status = 'active' ORDER BY id ASC");
+
+      if (activeInvestors.length === 0) {
+        res.status(400).json({ error: 'সক্রিয় কোনো বিনিয়োগকারী পাওয়া যায়নি।' });
+        return;
+      }
+
+      const totalCap = activeInvestors.reduce((s, inv) => s + Math.max(0, Number(inv.invested_amount || 0)), 0);
+      if (totalCap <= 0) {
+        res.status(400).json({ error: 'মোট মূলধন শূন্য হওয়ায় শেয়ার শতাংশ হিসাব করা যায়নি।' });
+        return;
+      }
+
+      const shares = activeInvestors.map((inv) => ({
+        id: Number(inv.id),
+        fullName: inv.full_name,
+        pct: Math.round(((Math.max(0, Number(inv.invested_amount || 0)) / totalCap) * 100) * 100) / 100,
+      }));
+      const sumPct = Math.round(shares.reduce((s, x) => s + x.pct, 0) * 100) / 100;
+      if (shares.length > 0 && sumPct !== 100) {
+        shares[0].pct = Math.round((shares[0].pct + (100 - sumPct)) * 100) / 100;
+      }
+
+      for (const s of shares) {
+        await dbRun('UPDATE investors SET share_percent = ? WHERE id = ?', [s.pct, s.id]);
+      }
+
+      await logAudit({
+        actorEmail: req.auth!.email || req.auth!.username,
+        actorName: req.auth!.fullName,
+        actorRole: req.auth!.role,
+        action: 'RECALCULATE_INVESTOR_SHARES',
+        entityType: 'investors',
+        entityId: 'all',
+        details: `সকল সক্রিয় উদ্যোক্তার মোট পুঁজি (৳${totalCap}) অনুযায়ী শেয়ার শতাংশ পুনরায় হালনাগাদ করা হয়েছে।`,
+      });
+
+      res.json({ ok: true, totalCapital: totalCap, shares });
+    })
+  );
+
   // Mistake Correction: Edit or Reverse Investor Transaction
   app.patch(
     '/api/admin/investor-transactions/:txId',
