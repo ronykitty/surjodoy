@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, Camera, LogOut, Printer, Save } from 'lucide-react';
+import { ArrowLeft, BookOpen, Camera, LogOut, Printer, Save } from 'lucide-react';
 import { formatBDT, formatBanglaDate, toBanglaDigits } from '../lib/bijoy';
 import { compressImageToDataUrl } from '../lib/imageUpload';
 import { AuthUser, InvestorRecord, InvestorTransaction } from '../types';
@@ -260,6 +260,16 @@ export function InvestorPortal({ authToken, authUser, onLogout, onBackHome }: In
                 </div>
               </div>
             )}
+
+            <div className="bg-gradient-to-r from-emerald-50/80 via-white to-amber-50/50 border border-emerald-200 rounded-xl p-4 text-xs text-slate-700 leading-relaxed space-y-1">
+              <div className="font-bold text-[#0B5D38] flex items-center gap-1.5">
+                <BookOpen className="w-4 h-4 shrink-0" />
+                হিসাব বোঝার নোট: মোট কিস্তি লাখ লাখ টাকা হলেও মুনাফা কম দেখায় কেন?
+              </div>
+              <p>
+                প্রকল্পের মূল পুঁজি প্রায় <strong>৳১৩.৬১ লাখ</strong> হলেও কিস্তির টাকা ফেরত আসার সাথে সাথে আবার নতুন ঋণ দেওয়ায় মোট <strong>৳৬২+ লাখ</strong> বিতরণ হয়েছে (ঘূর্ণায়মান তহবিল)। প্রতিটি কিস্তির <strong>~৮৩.৩% অংশ আপনার মূল আসল টাকা ফেরত</strong> এবং <strong>~১৬.৭%</strong> হলো ২০% সার্ভিস চার্জের মুনাফা। চলমান ঋণের মুনাফা এখনো মাঠে বকেয়ার ভেতরে থাকে—ঋণ সম্পূর্ণ পরিশোধ হয়ে শেষ হলেই তা স্থায়ী বণ্টনযোগ্য মুনাফায় যুক্ত হয়ে শেয়ার অনুযায়ী বণ্টিত হয়।
+              </p>
+            </div>
 
             {/* Profile Edit Form */}
             <form

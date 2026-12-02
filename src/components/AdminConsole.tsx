@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -29,7 +29,6 @@ import {
   Menu,
   MessageCircle,
   Paperclip,
-  Pause,
   Phone,
   Play,
   Plus,
@@ -160,13 +159,14 @@ export function AdminConsole({
   const [loadingData, setLoadingData] = useState(false);
   const [silentRefreshing, setSilentRefreshing] = useState(false);
   const [liveAutoRefresh, setLiveAutoRefresh] = useState(true);
+  const [liveCountdown, setLiveCountdown] = useState(45);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
   const [fontPreset, setFontPreset] = useState<'hind' | 'anek' | 'noto'>(() => {
     try {
-      const saved = localStorage.getItem('surjodoy_font_preset');
-      return saved === 'anek' || saved === 'noto' ? saved : 'hind';
+      const saved = localStorage.getItem('surjodoy_font_preset_v2');
+      return saved === 'hind' || saved === 'anek' ? saved : 'noto';
     } catch {
-      return 'hind';
+      return 'noto';
     }
   });
   const [showFontCompare, setShowFontCompare] = useState(false);
@@ -797,7 +797,7 @@ export function AdminConsole({
   useEffect(() => {
     document.documentElement.setAttribute('data-font-preset', fontPreset);
     try {
-      localStorage.setItem('surjodoy_font_preset', fontPreset);
+      localStorage.setItem('surjodoy_font_preset_v2', fontPreset);
     } catch {
       // ignore
     }
@@ -858,6 +858,7 @@ export function AdminConsole({
         if (itRes.ok) setItInfo(await itRes.json());
       }
       setLastUpdatedAt(new Date());
+      setLiveCountdown(45);
     } catch {
       if (!silent) {
         setDataLoadError('সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি।');
@@ -868,6 +869,9 @@ export function AdminConsole({
     }
   };
 
+  const refreshAllRef = useRef(refreshAll);
+  refreshAllRef.current = refreshAll;
+
   useEffect(() => {
     if (isStaffAccess) {
       refreshAll();
@@ -875,13 +879,32 @@ export function AdminConsole({
   }, [authToken, authUser?.role]);
 
   useEffect(() => {
-    if (!isStaffAccess || !liveAutoRefresh) return;
-    const timer = window.setInterval(() => {
+    if (!isStaffAccess || !liveAutoRefresh) {
+      setLiveCountdown(45);
+      return;
+    }
+    const tick = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      refreshAll(true);
-    }, 45000);
-    return () => window.clearInterval(timer);
-  }, [isStaffAccess, liveAutoRefresh, authToken]);
+      setLiveCountdown((prev) => {
+        if (prev <= 1) {
+          refreshAllRef.current(true);
+          return 45;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        setLiveCountdown(45);
+        refreshAllRef.current(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(tick);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [isStaffAccess, liveAutoRefresh, authToken, authUser?.role]);
 
   const fetchDrilldown = async (opts: {
     month?: string;
@@ -2570,16 +2593,37 @@ export function AdminConsole({
                   <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg text-[11px]">
                     <button
                       type="button"
-                      onClick={() => setLiveAutoRefresh((v) => !v)}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md font-semibold transition-colors whitespace-nowrap ${
+                      onClick={() => {
+                        setLiveAutoRefresh((v) => {
+                          const next = !v;
+                          if (next) setLiveCountdown(45);
+                          return next;
+                        });
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-semibold transition-colors whitespace-nowrap ${
                         liveAutoRefresh
-                          ? 'bg-emerald-50 text-[#0B5D38]'
+                          ? 'bg-emerald-50 text-[#0B5D38] border border-emerald-200/80'
                           : 'text-slate-600 hover:bg-slate-100'
                       }`}
-                      title="প্রতি ৪৫ সেকেন্ডে স্বয়ংক্রিয় রিফ্রেশ চালু/বন্ধ করুন"
+                      title={
+                        liveAutoRefresh
+                          ? 'অটো-রিফ্রেশ চালু আছে (প্রতি ৪৫ সেকেন্ডে হালনাগাদ হয়) · ক্লিক করে বিরতি দিন'
+                          : 'অটো-রিফ্রেশ বন্ধ আছে · ক্লিক করে চালু করুন'
+                      }
                     >
-                      {liveAutoRefresh ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                      {liveAutoRefresh ? 'লাইভ (৪৫সে)' : 'বিরতি'}
+                      {liveAutoRefresh ? (
+                        <>
+                          <Activity className={`w-3 h-3 text-[#0B5D38] ${silentRefreshing ? 'animate-pulse' : ''}`} />
+                          <span>
+                            {silentRefreshing ? 'হালনাগাদ হচ্ছে...' : `লাইভ · ${toBanglaDigits(liveCountdown)}সে`}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-3 h-3" />
+                          <span>বিরতি (চালু করুন)</span>
+                        </>
+                      )}
                     </button>
                     <button
                       type="button"
@@ -2600,9 +2644,9 @@ export function AdminConsole({
                     </span>
                     {(
                       [
-                        { id: 'hind', label: 'হিন্দ' },
-                        { id: 'anek', label: 'অনেক' },
                         { id: 'noto', label: 'নোটো' },
+                        { id: 'anek', label: 'অনেক' },
+                        { id: 'hind', label: 'হিন্দ' },
                       ] as const
                     ).map((f) => (
                       <button
@@ -2657,24 +2701,34 @@ export function AdminConsole({
               {/* Row 0: Smart Indicators Strip */}
               {overview.smartMetrics && (
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-slate-600">
-                        মাসিক আদায় লক্ষ্যমাত্রা ({formatBanglaMonthYm(overview.smartMetrics.thisMonth)})
+                  <div className="bg-gradient-to-br from-emerald-50/85 via-white to-amber-50/50 border-2 border-[#0B5D38]/30 rounded-xl p-4 space-y-2.5 shadow-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-slate-800">
+                        মাসিক আদায়ের লক্ষ্যমাত্রা ({formatBanglaMonthYm(overview.smartMetrics.thisMonth)})
                       </span>
-                      <span className="font-num tabular-nums font-bold text-[#0B5D38]">
+                      <span className="px-2 py-0.5 rounded-md bg-[#0B5D38] text-white font-num tabular-nums text-xs font-extrabold">
                         {toBanglaDigits(overview.smartMetrics.monthlyTargetPct)}%
                       </span>
                     </div>
-                    <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-600">চলমান মাসে মোট উঠবে (লক্ষ্য):</span>
+                      <strong className="text-xl sm:text-2xl font-extrabold font-num tabular-nums text-[#0B5D38] tracking-tight">
+                        {formatBDT(overview.smartMetrics.monthlyTargetAmount)}
+                      </strong>
+                    </div>
+                    <div className="h-2.5 w-full bg-slate-200/80 rounded-full overflow-hidden">
                       <div
-                        className="h-full bg-[#0B5D38] rounded-full transition-all"
+                        className="h-full bg-gradient-to-r from-[#0B5D38] via-emerald-600 to-[#F58220] rounded-full transition-all"
                         style={{ width: `${Math.min(100, overview.smartMetrics.monthlyTargetPct)}%` }}
                       />
                     </div>
-                    <div className="flex items-center justify-between text-[11px] font-num tabular-nums text-slate-500">
-                      <span>আদায়: {formatBDT(overview.smartMetrics.thisMonthCollected)}</span>
-                      <span>লক্ষ্য: {formatBDT(overview.smartMetrics.monthlyTargetAmount)}</span>
+                    <div className="flex items-center justify-between text-xs font-num tabular-nums pt-0.5">
+                      <span className="text-emerald-900 font-bold">
+                        উঠেছে: {formatBDT(overview.smartMetrics.thisMonthCollected)}
+                      </span>
+                      <span className="text-[#C25E00] font-bold">
+                        আরো বাকি: {formatBDT(Math.max(0, overview.smartMetrics.monthlyTargetAmount - overview.smartMetrics.thisMonthCollected))}
+                      </span>
                     </div>
                   </div>
 
@@ -3060,9 +3114,21 @@ export function AdminConsole({
                       </div>
                     </div>
                   </div>
-                  <div className="pt-2.5 border-t border-slate-100 space-y-1 text-xs">
+                  <div className="pt-2.5 border-t border-slate-100 space-y-1.5 text-xs">
                     <div className="flex justify-between">
-                      <span className="text-slate-600">সম্পন্ন ঋণ হতে অর্জিত মুনাফা</span>
+                      <span className="text-slate-600">মোট প্রজেক্টেড মুনাফা (২০% হার)</span>
+                      <span className="font-mono tabular-nums font-semibold text-slate-800">
+                        {formatBDT(overview.summary.totalProfit || 0)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">সম্পন্ন ঋণের মোট মুনাফা</span>
+                      <span className="font-mono tabular-nums font-semibold text-slate-800">
+                        {formatBDT(overview.summary.closedLoansProfit || 0)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">বণ্টনযোগ্য হিসাবকৃত মুনাফা</span>
                       <span className="font-mono tabular-nums font-semibold text-slate-900">
                         {formatBDT(overview.summary.completedProfitNote || 0)}
                       </span>
@@ -4637,6 +4703,17 @@ export function AdminConsole({
                   </button>
                 </div>
               )}
+
+              {/* Explanatory Note for Investors: Revolving Capital vs Realized Profit */}
+              <div className="bg-gradient-to-r from-emerald-50/80 via-white to-amber-50/50 border border-emerald-200 rounded-xl p-4 text-xs text-slate-700 leading-relaxed space-y-1.5">
+                <div className="font-bold text-[#0B5D38] flex items-center gap-1.5">
+                  <BookOpen className="w-4 h-4 shrink-0" />
+                  হিসাব বোঝার নোট: মোট কিস্তি লাখ লাখ টাকা হলেও মুনাফা কম দেখায় কেন?
+                </div>
+                <p>
+                  প্রকল্পের মোট পুঁজি প্রায় <strong>৳১৩.৬১ লাখ</strong> হলেও কিস্তির টাকা ফেরত আসতেই বারবার নতুন ঋণ দেওয়ায় মোট <strong>৳৬২+ লাখ</strong> বিতরণ হয়েছে (ঘূর্ণায়মান তহবিল)। সদস্যরা যে কিস্তি দেন তার <strong>~৮৩.৩% আপনার মূল আসল টাকা ফেরত</strong> এবং <strong>~১৬.৭%</strong> হলো ২০% সার্ভিস চার্জের মুনাফা। চলমান ঋণের অর্জিত মুনাফা এখনো মাঠে বকেয়ার সাথে থাকে—ঋণ সম্পূর্ণ পরিশোধ (Closed) হলেই তা স্থায়ী বণ্টনযোগ্য মুনাফায় যুক্ত হয় এবং নিচের ক্যালকুলেটর দিয়ে শেয়ার অনুযায়ী ভাগ করা যায়।
+                </p>
+              </div>
 
               {otherLedger?.founderMonthlySavings?.length ? (
                 <FounderMonthlySavingsChart rows={otherLedger.founderMonthlySavings} />
@@ -10347,11 +10424,11 @@ export function AdminConsole({
               {(
                 [
                   {
-                    id: 'hind',
-                    name: 'Hind Siliguri',
-                    bn: 'হিন্দ শিলিগুড়ি',
-                    family: '"Hind Siliguri", sans-serif',
-                    note: 'ফিনটেক ও ড্যাশবোর্ডের জন্য পরিচ্ছন্ন, গোলাকার এবং সহজে পাঠযোগ্য',
+                    id: 'noto',
+                    name: 'Noto Sans Bengali',
+                    bn: 'নোটো স্যান্স বাংলা (প্রস্তাবিত)',
+                    family: '"Noto Sans Bengali", sans-serif',
+                    note: 'সবচেয়ে নির্ভুল যুক্তবর্ণ (ব্যালেন্স, রেফারেন্স) ও স্পষ্ট প্রিন্টের জন্য আদর্শ',
                   },
                   {
                     id: 'anek',
@@ -10361,11 +10438,11 @@ export function AdminConsole({
                     note: 'আধুনিক জ্যামিতিক গড়ন ও স্পষ্ট শিরোনামের জন্য উপযোগী',
                   },
                   {
-                    id: 'noto',
-                    name: 'Noto Sans Bengali',
-                    bn: 'নোটো স্যান্স বাংলা',
-                    family: '"Noto Sans Bengali", sans-serif',
-                    note: 'দীর্ঘ প্রতিবেদন ও অফিশিয়াল প্রিন্টের জন্য ক্লাসিক ভারসাম্য',
+                    id: 'hind',
+                    name: 'Hind Siliguri',
+                    bn: 'হিন্দ শিলিগুড়ি',
+                    family: '"Hind Siliguri", sans-serif',
+                    note: 'গোলাকার ড্যাশবোর্ড স্টাইল (কিছু বোল্ড যুক্তবর্ণে ভিন্নতা থাকতে পারে)',
                   },
                 ] as const
               ).map((item) => {
@@ -10391,7 +10468,7 @@ export function AdminConsole({
                     </div>
                     <div className="text-lg font-bold text-[#0B5D38] tabular-nums">৳২৫,৪৫,৫০০</div>
                     <div className="text-xs text-slate-700 leading-relaxed">
-                      নতুন দিনের স্বপ্ন, আপনার পাশে আমরা · কিস্তি আদায় ১২/১২।
+                      হাতে নগদ ব্যালেন্স · কিস্তি আদায় ১২/১২।
                     </div>
                     <div className="text-[11px] text-slate-500 pt-1 border-t border-slate-100">{item.note}</div>
                   </button>
