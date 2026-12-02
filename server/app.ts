@@ -132,6 +132,37 @@ function addDays(dateStr: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+function todayYmDhaka(): string {
+  return new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 7);
+}
+
+async function getMonthLockStatus(ym: string): Promise<{
+  ym: string;
+  is_locked: number;
+  locked_by: string;
+  locked_at: string;
+  note: string;
+} | null> {
+  if (!/^\d{4}-\d{2}$/.test(ym)) return null;
+  const row = await dbGet<{
+    ym: string;
+    is_locked: number;
+    locked_by: string;
+    locked_at: string;
+    note: string;
+  }>('SELECT ym, is_locked, locked_by, locked_at, note FROM month_locks WHERE ym = ?', [ym]);
+  if (row && Number(row.is_locked) === 1) return row;
+  return null;
+}
+
+function sendMonthLockedError(res: Response, ym: string, note?: string) {
+  res.status(423).json({
+    error: `${ym} মাসটি বর্তমানে ক্লোজ (লক) করা আছে। মানবিক বা জরুরি কারণে এন্ট্রি করতে চাইলে রিপোর্ট ট্যাব থেকে মাসটি আনলক করুন${note ? ` (${note})` : ''}।`,
+    code: 'MONTH_LOCKED',
+    ym,
+  });
+}
+
 async function recomputeLoanAndMemberTotals(loanId: number): Promise<{
   paidAmount: number;
   paidInstallments: number;
@@ -228,6 +259,7 @@ function normalizeLoanRow(l: Record<string, unknown>) {
     total_installments: Number(l.total_installments || 0),
     paid_installments: Number(l.paid_installments || 0),
     paid_amount: Number(l.paid_amount || 0),
+    rebate_amount: Number(l.rebate_amount || 0),
   };
 }
 
@@ -1721,6 +1753,19 @@ export function createApiApp(): express.Express {
          HAVING ABS(l.paid_amount - COALESCE(SUM(i.amount), 0)) > 0`
       );
 
+      const monthLocksRaw = await dbAll<Record<string, unknown>>(
+        'SELECT * FROM month_locks ORDER BY ym DESC'
+      );
+      const monthLocks = monthLocksRaw.map((ml) => ({
+        ym: String(ml.ym || ''),
+        is_locked: Number(ml.is_locked || 0),
+        locked_by: String(ml.locked_by || ''),
+        locked_at: String(ml.locked_at || ''),
+        unlocked_by: String(ml.unlocked_by || ''),
+        unlocked_at: String(ml.unlocked_at || ''),
+        note: String(ml.note || ''),
+      }));
+
       res.json({
         summary: {
           ...summary,
@@ -1782,6 +1827,7 @@ export function createApiApp(): express.Express {
         recentInstallments,
         pendingRequests,
         monthlySeries,
+        monthLocks,
       });
     })
   );
@@ -2248,6 +2294,7 @@ export function createApiApp(): express.Express {
         phone,
         email,
         nid,
+        nidDocUrl,
         address,
         occupation,
         photoUrl,
@@ -2259,6 +2306,7 @@ export function createApiApp(): express.Express {
         phone?: string;
         email?: string;
         nid?: string;
+        nidDocUrl?: string;
         address?: string;
         occupation?: string;
         photoUrl?: string;
@@ -2270,6 +2318,9 @@ export function createApiApp(): express.Express {
           purpose?: string;
           guarantorName?: string;
           guarantorPhone?: string;
+          guarantorNid?: string;
+          guarantorRelation?: string;
+          documentUrl?: string;
           operatorName?: string;
         };
       };
@@ -2288,8 +2339,8 @@ export function createApiApp(): express.Express {
 
       const joinedAt = new Date().toISOString().slice(0, 10);
       const memberId = await dbInsert(
-        `INSERT INTO members (member_no, name, father_or_husband, phone, email, nid, address, occupation, photo_url, status, joined_at, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
+        `INSERT INTO members (member_no, name, father_or_husband, phone, email, nid, nid_doc_url, address, occupation, photo_url, status, joined_at, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
         [
           assignedNo,
           name.trim(),
@@ -2297,6 +2348,7 @@ export function createApiApp(): express.Express {
           phone.trim(),
           email?.trim() || '',
           nid?.trim() || '',
+          nidDocUrl?.trim() || '',
           address?.trim() || '',
           occupation?.trim() || '',
           photoUrl?.trim() || '',
@@ -2316,14 +2368,14 @@ export function createApiApp(): express.Express {
         createdLoanCode = await generateLoanCode();
         const freqDays = freq === 'daily' ? 1 : freq === 'monthly' ? 30 : 7;
         const fallbackOp = req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName;
-        const opName = initialLoan.operatorName?.trim() || initialLoan.guarantorName?.trim() || fallbackOp;
+        const opName = initialLoan.operatorName?.trim() || fallbackOp;
 
         await dbRun(
           `INSERT INTO loans (
              member_id, loan_code, principal_amount, interest_rate, total_payable, installment_amount,
              total_installments, paid_installments, paid_amount, frequency, start_date, next_due_date,
-             status, purpose, guarantor_name, guarantor_phone, operator_name
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, 'active', ?, ?, ?, ?)`,
+             status, purpose, guarantor_name, guarantor_phone, guarantor_nid, guarantor_relation, document_url, operator_name
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)`,
           [
             memberId,
             createdLoanCode,
@@ -2336,8 +2388,11 @@ export function createApiApp(): express.Express {
             joinedAt,
             addDays(joinedAt, freqDays),
             initialLoan.purpose?.trim() || 'ব্যবসায়িক মূলধন',
-            initialLoan.guarantorName?.trim() || opName,
+            initialLoan.guarantorName?.trim() || '',
             initialLoan.guarantorPhone?.trim() || '',
+            initialLoan.guarantorNid?.trim() || '',
+            initialLoan.guarantorRelation?.trim() || '',
+            initialLoan.documentUrl?.trim() || '',
             opName,
           ]
         );
@@ -2363,17 +2418,31 @@ export function createApiApp(): express.Express {
     requireAuth(['superadmin', 'admin', 'staff']),
     wrap(async (req: AuthedRequest, res) => {
       const memberId = Number(req.params.id);
-      const { principalAmount, interestRate, totalInstallments, frequency, purpose, guarantorName, guarantorPhone, operatorName } =
-        req.body as {
-          principalAmount: number;
-          interestRate: number;
-          totalInstallments: number;
-          frequency: string;
-          purpose?: string;
-          guarantorName?: string;
-          guarantorPhone?: string;
-          operatorName?: string;
-        };
+      const {
+        principalAmount,
+        interestRate,
+        totalInstallments,
+        frequency,
+        purpose,
+        guarantorName,
+        guarantorPhone,
+        guarantorNid,
+        guarantorRelation,
+        documentUrl,
+        operatorName,
+      } = req.body as {
+        principalAmount: number;
+        interestRate: number;
+        totalInstallments: number;
+        frequency: string;
+        purpose?: string;
+        guarantorName?: string;
+        guarantorPhone?: string;
+        guarantorNid?: string;
+        guarantorRelation?: string;
+        documentUrl?: string;
+        operatorName?: string;
+      };
 
       const member = await dbGet<{ id: number; member_no: string; name: string }>(
         'SELECT id, member_no, name FROM members WHERE id = ?',
@@ -2398,14 +2467,14 @@ export function createApiApp(): express.Express {
       const startDate = new Date().toISOString().slice(0, 10);
       const freqDays = freq === 'daily' ? 1 : freq === 'monthly' ? 30 : 7;
       const fallbackOp = req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName;
-      const opName = operatorName?.trim() || guarantorName?.trim() || fallbackOp;
+      const opName = operatorName?.trim() || fallbackOp;
 
       await dbRun(
         `INSERT INTO loans (
            member_id, loan_code, principal_amount, interest_rate, total_payable, installment_amount,
            total_installments, paid_installments, paid_amount, frequency, start_date, next_due_date,
-           status, purpose, guarantor_name, guarantor_phone, operator_name
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, 'active', ?, ?, ?, ?)`,
+           status, purpose, guarantor_name, guarantor_phone, guarantor_nid, guarantor_relation, document_url, operator_name
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)`,
         [
           memberId,
           loanCode,
@@ -2418,8 +2487,11 @@ export function createApiApp(): express.Express {
           startDate,
           addDays(startDate, freqDays),
           purpose?.trim() || '',
-          guarantorName?.trim() || opName,
+          guarantorName?.trim() || '',
           guarantorPhone?.trim() || '',
+          guarantorNid?.trim() || '',
+          guarantorRelation?.trim() || '',
+          documentUrl?.trim() || '',
           opName,
         ]
       );
@@ -2446,18 +2518,20 @@ export function createApiApp(): express.Express {
     requireAuth(['superadmin', 'admin', 'staff']),
     wrap(async (req: AuthedRequest, res) => {
       const memberId = Number(req.params.id);
-      const { memberNo, syncLoanCode, name, fatherOrHusband, phone, email, nid, address, occupation, photoUrl } = req.body as {
-        memberNo?: string;
-        syncLoanCode?: boolean;
-        name?: string;
-        fatherOrHusband?: string;
-        phone?: string;
-        email?: string;
-        nid?: string;
-        address?: string;
-        occupation?: string;
-        photoUrl?: string;
-      };
+      const { memberNo, syncLoanCode, name, fatherOrHusband, phone, email, nid, nidDocUrl, address, occupation, photoUrl } =
+        req.body as {
+          memberNo?: string;
+          syncLoanCode?: boolean;
+          name?: string;
+          fatherOrHusband?: string;
+          phone?: string;
+          email?: string;
+          nid?: string;
+          nidDocUrl?: string;
+          address?: string;
+          occupation?: string;
+          photoUrl?: string;
+        };
 
       const existing = await dbGet<{
         id: number;
@@ -2467,6 +2541,7 @@ export function createApiApp(): express.Express {
         phone: string;
         email: string;
         nid: string;
+        nid_doc_url: string;
         address: string;
         occupation: string;
         photo_url: string;
@@ -2498,15 +2573,16 @@ export function createApiApp(): express.Express {
       const nextFather = fatherOrHusband !== undefined ? fatherOrHusband.trim() : existing.father_or_husband;
       const nextEmail = email !== undefined ? email.trim() : existing.email;
       const nextNid = nid !== undefined ? nid.trim() : existing.nid;
+      const nextNidDoc = nidDocUrl !== undefined ? nidDocUrl.trim() : existing.nid_doc_url || '';
       const nextAddr = address !== undefined ? address.trim() : existing.address;
       const nextOcc = occupation !== undefined ? occupation.trim() : existing.occupation;
       const nextPhoto = photoUrl !== undefined ? photoUrl.trim() : existing.photo_url;
 
       await dbRun(
         `UPDATE members
-         SET member_no = ?, name = ?, father_or_husband = ?, phone = ?, email = ?, nid = ?, address = ?, occupation = ?, photo_url = ?
+         SET member_no = ?, name = ?, father_or_husband = ?, phone = ?, email = ?, nid = ?, nid_doc_url = ?, address = ?, occupation = ?, photo_url = ?
          WHERE id = ?`,
-        [nextMemberNo, nextName, nextFather, nextPhone, nextEmail, nextNid, nextAddr, nextOcc, nextPhoto, memberId]
+        [nextMemberNo, nextName, nextFather, nextPhone, nextEmail, nextNid, nextNidDoc, nextAddr, nextOcc, nextPhoto, memberId]
       );
 
       if (nextMemberNo !== existing.member_no) {
@@ -2548,7 +2624,7 @@ export function createApiApp(): express.Express {
         details: `${nextName} (${existing.member_no}${nextMemberNo !== existing.member_no ? ` → ${nextMemberNo}` : ''}) এর প্রোফাইল তথ্য ও ছবি হালনাগাদ করা হয়েছে।`,
       });
 
-      res.json({ ok: true, memberNo: nextMemberNo, photoUrl: nextPhoto });
+      res.json({ ok: true, memberNo: nextMemberNo, photoUrl: nextPhoto, nidDocUrl: nextNidDoc });
     })
   );
 
@@ -2679,19 +2755,39 @@ export function createApiApp(): express.Express {
     requireAuth(['superadmin', 'admin']),
     wrap(async (req: AuthedRequest, res) => {
       const loanId = Number(req.params.id);
-      const { loanCode, principalAmount, interestRate, totalInstallments, frequency, purpose, notes, nextDueDate, status, operatorName } =
-        req.body as {
-          loanCode?: string;
-          principalAmount?: number;
-          interestRate?: number;
-          totalInstallments?: number;
-          frequency?: 'weekly' | 'monthly' | 'daily';
-          purpose?: string;
-          notes?: string;
-          nextDueDate?: string;
-          status?: 'active' | 'closed' | 'overdue';
-          operatorName?: string;
-        };
+      const {
+        loanCode,
+        principalAmount,
+        interestRate,
+        totalInstallments,
+        frequency,
+        purpose,
+        notes,
+        nextDueDate,
+        status,
+        operatorName,
+        guarantorName,
+        guarantorPhone,
+        guarantorNid,
+        guarantorRelation,
+        documentUrl,
+      } = req.body as {
+        loanCode?: string;
+        principalAmount?: number;
+        interestRate?: number;
+        totalInstallments?: number;
+        frequency?: 'weekly' | 'monthly' | 'daily';
+        purpose?: string;
+        notes?: string;
+        nextDueDate?: string;
+        status?: 'active' | 'closed' | 'overdue';
+        operatorName?: string;
+        guarantorName?: string;
+        guarantorPhone?: string;
+        guarantorNid?: string;
+        guarantorRelation?: string;
+        documentUrl?: string;
+      };
 
       const loan = await dbGet<Record<string, unknown>>('SELECT * FROM loans WHERE id = ?', [loanId]);
       if (!loan) {
@@ -2721,19 +2817,27 @@ export function createApiApp(): express.Express {
           ? Number(totalInstallments)
           : Number(loan.total_installments || 12);
       const nextFreq = frequency || String(loan.frequency || 'monthly');
-      const nextTotalPayable = Math.round(nextPrincipal + (nextPrincipal * nextRate) / 100);
+      const existingRebate = Number(loan.rebate_amount || 0);
+      const nextTotalPayable = Math.max(0, Math.round(nextPrincipal + (nextPrincipal * nextRate) / 100) - existingRebate);
       const nextInstAmount = Math.ceil(nextTotalPayable / nextTotalInst);
       const paidAmt = Number(loan.paid_amount || 0);
       const nextStatus = status || (paidAmt >= nextTotalPayable ? 'closed' : 'active');
       const nextPurpose = purpose !== undefined ? purpose.trim() : String(loan.purpose || '');
       const nextNotes = notes !== undefined ? notes.trim() : String(loan.notes || '');
       const nextDue = nextDueDate !== undefined && nextDueDate.trim() ? nextDueDate.trim() : String(loan.next_due_date);
-      const nextOperator = operatorName !== undefined ? operatorName.trim() : String(loan.operator_name || loan.guarantor_name || '');
+      const nextOperator = operatorName !== undefined ? operatorName.trim() : String(loan.operator_name || '');
+      const nextGuarantorName = guarantorName !== undefined ? guarantorName.trim() : String(loan.guarantor_name || '');
+      const nextGuarantorPhone = guarantorPhone !== undefined ? guarantorPhone.trim() : String(loan.guarantor_phone || '');
+      const nextGuarantorNid = guarantorNid !== undefined ? guarantorNid.trim() : String(loan.guarantor_nid || '');
+      const nextGuarantorRelation =
+        guarantorRelation !== undefined ? guarantorRelation.trim() : String(loan.guarantor_relation || '');
+      const nextDocumentUrl = documentUrl !== undefined ? documentUrl.trim() : String(loan.document_url || '');
 
       await dbRun(
         `UPDATE loans
          SET loan_code = ?, principal_amount = ?, interest_rate = ?, total_payable = ?, installment_amount = ?,
-             total_installments = ?, frequency = ?, next_due_date = ?, status = ?, purpose = ?, notes = ?, operator_name = ?
+             total_installments = ?, frequency = ?, next_due_date = ?, status = ?, purpose = ?, notes = ?,
+             operator_name = ?, guarantor_name = ?, guarantor_phone = ?, guarantor_nid = ?, guarantor_relation = ?, document_url = ?
          WHERE id = ?`,
         [
           nextLoanCode,
@@ -2748,6 +2852,11 @@ export function createApiApp(): express.Express {
           nextPurpose,
           nextNotes,
           nextOperator,
+          nextGuarantorName,
+          nextGuarantorPhone,
+          nextGuarantorNid,
+          nextGuarantorRelation,
+          nextDocumentUrl,
           loanId,
         ]
       );
@@ -2781,6 +2890,128 @@ export function createApiApp(): express.Express {
       });
 
       res.json({ ok: true });
+    })
+  );
+
+  // Admin: Early Loan Settlement with Rebate / Discount
+  app.post(
+    '/api/admin/loans/:id/settle',
+    requireAuth(['superadmin', 'admin']),
+    wrap(async (req: AuthedRequest, res) => {
+      const loanId = Number(req.params.id);
+      const { rebateAmount, paymentMethod, trxId, notes } = req.body as {
+        rebateAmount?: number;
+        paymentMethod?: string;
+        trxId?: string;
+        notes?: string;
+      };
+
+      const targetYm = todayYmDhaka();
+      const lockRow = await getMonthLockStatus(targetYm);
+      if (lockRow) {
+        sendMonthLockedError(res, targetYm, lockRow.note);
+        return;
+      }
+
+      const loan = await dbGet<{
+        id: number;
+        member_id: number;
+        loan_code: string;
+        total_payable: number;
+        total_installments: number;
+        paid_installments: number;
+        paid_amount: number;
+        rebate_amount: number;
+        status: string;
+      }>('SELECT * FROM loans WHERE id = ?', [loanId]);
+
+      if (!loan) {
+        res.status(404).json({ error: 'ঋণ অ্যাকাউন্ট পাওয়া যায়নি।' });
+        return;
+      }
+      if (loan.status === 'closed') {
+        res.status(400).json({ error: 'এই ঋণটি ইতিমধ্যেই পরিশোধ ও বন্ধ হয়ে গেছে।' });
+        return;
+      }
+
+      const member = await dbGet<{ id: number; member_no: string; name: string; phone: string }>(
+        'SELECT id, member_no, name, phone FROM members WHERE id = ?',
+        [loan.member_id]
+      );
+      if (!member) {
+        res.status(404).json({ error: 'সদস্য পাওয়া যায়নি।' });
+        return;
+      }
+
+      const remaining = Math.max(0, Number(loan.total_payable) - Number(loan.paid_amount));
+      const rebate = Math.max(0, Math.min(remaining, Math.round(Number(rebateAmount || 0))));
+      const netPaidNow = Math.max(0, remaining - rebate);
+      const finalPayable = Math.max(Number(loan.paid_amount), Number(loan.total_payable) - rebate);
+      const newRebateTotal = Number(loan.rebate_amount || 0) + rebate;
+      const receiptNo = `STL-${Date.now().toString().slice(-6)}-${loan.total_installments}`;
+      const paidAt = new Date().toISOString();
+
+      if (netPaidNow > 0) {
+        await dbRun(
+          `INSERT INTO installments (loan_id, member_id, installment_no, amount, paid_at, payment_method, trx_id, collected_by, receipt_no, notes)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            loan.id,
+            loan.member_id,
+            loan.total_installments,
+            netPaidNow,
+            paidAt,
+            paymentMethod || 'cash',
+            trxId?.trim() || '',
+            req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName,
+            receiptNo,
+            notes?.trim() || (rebate > 0 ? `আগেভাগে নিষ্পত্তি (ছাড় ৳${rebate})` : 'আগেভাগে চূড়ান্ত নিষ্পত্তি'),
+          ]
+        );
+      }
+
+      await dbRun(
+        `UPDATE loans
+         SET total_payable = ?, rebate_amount = ?, paid_amount = ?, paid_installments = ?, status = 'closed'
+         WHERE id = ?`,
+        [finalPayable, newRebateTotal, finalPayable, loan.total_installments, loan.id]
+      );
+
+      const openLoansRow = await dbGet<{ cnt: string | number }>(
+        "SELECT COUNT(*) as cnt FROM loans WHERE member_id = ? AND status != 'closed'",
+        [member.id]
+      );
+      await dbRun('UPDATE members SET status = ? WHERE id = ?', [
+        Number(openLoansRow?.cnt || 0) > 0 ? 'active' : 'completed',
+        member.id,
+      ]);
+
+      await notifyWhatsAppIfConfigured(
+        member.id,
+        member.phone,
+        `সূর্যোদয় ক্ষুদ্রঋণ: অভিনন্দন ${member.name} (${member.member_no})! আপনার ${loan.loan_code} ঋণটি চূড়ান্ত নিষ্পত্তি হয়েছে (জমা: ৳${netPaidNow}${rebate > 0 ? `, ছাড়: ৳${rebate}` : ''})। রসিদ: ${receiptNo}।`
+      );
+
+      await logAudit({
+        actorEmail: req.auth!.email || req.auth!.username,
+        actorName: req.auth!.fullName,
+        actorRole: req.auth!.role,
+        action: 'SETTLE_LOAN_EARLY',
+        entityType: 'loan',
+        entityId: loan.loan_code,
+        details: `${member.name} (${member.member_no}) এর ঋণ ${loan.loan_code} আগেভাগে চূড়ান্ত নিষ্পত্তি হয়েছে (আদায়: ৳${netPaidNow}, ছাড়: ৳${rebate})।`,
+        beforeObj: { total_payable: loan.total_payable, paid_amount: loan.paid_amount, status: loan.status },
+        afterObj: { total_payable: finalPayable, paid_amount: finalPayable, rebate_applied: rebate, status: 'closed' },
+      });
+
+      res.status(201).json({
+        ok: true,
+        receiptNo,
+        netPaidNow,
+        rebateApplied: rebate,
+        totalPayable: finalPayable,
+        status: 'closed',
+      });
     })
   );
 
@@ -2832,13 +3063,23 @@ export function createApiApp(): express.Express {
     '/api/admin/installments',
     requireAuth(['superadmin', 'admin', 'staff']),
     wrap(async (req: AuthedRequest, res) => {
-      const { loanId, amount, paymentMethod, trxId, notes } = req.body as {
+      const { loanId, amount, paymentMethod, trxId, notes, paidAt: reqPaidAt } = req.body as {
         loanId: number;
         amount: number;
         paymentMethod?: string;
         trxId?: string;
         notes?: string;
+        paidAt?: string;
       };
+
+      const targetPaidAt =
+        reqPaidAt && /^\d{4}-\d{2}-\d{2}/.test(reqPaidAt.trim()) ? reqPaidAt.trim() : new Date().toISOString();
+      const targetYm = targetPaidAt.slice(0, 7);
+      const lockRow = await getMonthLockStatus(targetYm);
+      if (lockRow) {
+        sendMonthLockedError(res, targetYm, lockRow.note);
+        return;
+      }
 
       const loan = await dbGet<{
         id: number;
@@ -2877,10 +3118,9 @@ export function createApiApp(): express.Express {
       const newPaidInst = Math.min(Number(loan.total_installments), Number(loan.paid_installments) + kistiSteps);
       const isClosed = newPaidAmount >= Number(loan.total_payable) || newPaidInst >= Number(loan.total_installments);
       const freqDays = loan.frequency === 'daily' ? 1 : loan.frequency === 'monthly' ? 30 : 7;
-      const nextDue = isClosed ? loan.next_due_date : addDays(new Date().toISOString().slice(0, 10), freqDays);
+      const nextDue = isClosed ? loan.next_due_date : addDays(targetPaidAt.slice(0, 10), freqDays);
       const nextStatus = isClosed ? 'closed' : 'active';
       const receiptNo = `RCP-${Date.now().toString().slice(-6)}-${newPaidInst}`;
-      const paidAt = new Date().toISOString();
 
       await dbRun(
         `INSERT INTO installments (loan_id, member_id, installment_no, amount, paid_at, payment_method, trx_id, collected_by, receipt_no, notes)
@@ -2890,7 +3130,7 @@ export function createApiApp(): express.Express {
           loan.member_id,
           newPaidInst,
           Number(amount),
-          paidAt,
+          targetPaidAt,
           paymentMethod || 'cash',
           trxId?.trim() || '',
           req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName,
@@ -2939,6 +3179,185 @@ export function createApiApp(): express.Express {
         paidAmount: newPaidAmount,
         remaining,
         status: nextStatus,
+        paidAt: targetPaidAt,
+        memberPhone: member.phone,
+        memberName: member.name,
+        memberNo: member.member_no,
+        loanCode: loan.loan_code,
+        totalInstallments: Number(loan.total_installments),
+      });
+    })
+  );
+
+  // Admin: Bulk Field Collection (মাঠ কালেকশন শিট থেকে একসাথে একাধিক কিস্তি আদায়)
+  app.post(
+    '/api/admin/installments/bulk',
+    requireAuth(['superadmin', 'admin', 'staff']),
+    wrap(async (req: AuthedRequest, res) => {
+      const { items } = req.body as {
+        items?: Array<{
+          loanId: number;
+          amount: number;
+          paymentMethod?: string;
+          trxId?: string;
+          notes?: string;
+          paidAt?: string;
+        }>;
+      };
+
+      if (!Array.isArray(items) || items.length === 0) {
+        res.status(400).json({ error: 'কমপক্ষে একটি কিস্তি এন্ট্রি নির্বাচন করুন।' });
+        return;
+      }
+      if (items.length > 100) {
+        res.status(400).json({ error: 'একসাথে সর্বোচ্চ ১০০টি কিস্তি জমা নেওয়া যাবে।' });
+        return;
+      }
+
+      const checkedMonths = new Set<string>();
+      for (const item of items) {
+        const dt =
+          item.paidAt && /^\d{4}-\d{2}-\d{2}/.test(item.paidAt.trim()) ? item.paidAt.trim() : new Date().toISOString();
+        const ym = dt.slice(0, 7);
+        if (!checkedMonths.has(ym)) {
+          checkedMonths.add(ym);
+          const lockRow = await getMonthLockStatus(ym);
+          if (lockRow) {
+            sendMonthLockedError(res, ym, lockRow.note);
+            return;
+          }
+        }
+      }
+
+      const collector = req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName;
+      const receipts: Array<{
+        loanId: number;
+        memberId: number;
+        memberName: string;
+        memberNo: string;
+        memberPhone: string;
+        loanCode: string;
+        receiptNo: string;
+        amount: number;
+        installmentNo: number;
+        totalInstallments: number;
+        remaining: number;
+      }> = [];
+      let totalAmount = 0;
+
+      for (let idx = 0; idx < items.length; idx++) {
+        const item = items[idx];
+        const amt = Number(item.amount || 0);
+        if (!item.loanId || amt <= 0) continue;
+
+        const loan = await dbGet<{
+          id: number;
+          member_id: number;
+          loan_code: string;
+          total_payable: number;
+          installment_amount: number;
+          total_installments: number;
+          paid_installments: number;
+          paid_amount: number;
+          frequency: string;
+          next_due_date: string;
+        }>('SELECT * FROM loans WHERE id = ?', [Number(item.loanId)]);
+        if (!loan) continue;
+
+        const member = await dbGet<{ id: number; member_no: string; name: string; phone: string }>(
+          'SELECT id, member_no, name, phone FROM members WHERE id = ?',
+          [loan.member_id]
+        );
+        if (!member) continue;
+
+        const paidAt =
+          item.paidAt && /^\d{4}-\d{2}-\d{2}/.test(item.paidAt.trim()) ? item.paidAt.trim() : new Date().toISOString();
+        const newPaidAmount = Number(loan.paid_amount) + amt;
+        const kistiSteps = Math.max(1, Math.round(amt / Number(loan.installment_amount || 1)));
+        const newPaidInst = Math.min(Number(loan.total_installments), Number(loan.paid_installments) + kistiSteps);
+        const isClosed = newPaidAmount >= Number(loan.total_payable) || newPaidInst >= Number(loan.total_installments);
+        const freqDays = loan.frequency === 'daily' ? 1 : loan.frequency === 'monthly' ? 30 : 7;
+        const nextDue = isClosed ? loan.next_due_date : addDays(paidAt.slice(0, 10), freqDays);
+        const nextStatus = isClosed ? 'closed' : 'active';
+        const receiptNo = `BLK-${Date.now().toString().slice(-6)}-${idx + 1}-${newPaidInst}`;
+
+        await dbRun(
+          `INSERT INTO installments (loan_id, member_id, installment_no, amount, paid_at, payment_method, trx_id, collected_by, receipt_no, notes)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            loan.id,
+            loan.member_id,
+            newPaidInst,
+            amt,
+            paidAt,
+            item.paymentMethod || 'cash',
+            item.trxId?.trim() || '',
+            collector,
+            receiptNo,
+            item.notes?.trim() || `মাঠ কালেকশন শিট (${newPaidInst} নং কিস্তি)`,
+          ]
+        );
+
+        await dbRun('UPDATE loans SET paid_installments = ?, paid_amount = ?, next_due_date = ?, status = ? WHERE id = ?', [
+          newPaidInst,
+          newPaidAmount,
+          nextDue,
+          nextStatus,
+          loan.id,
+        ]);
+
+        const openLoansRow = await dbGet<{ cnt: string | number }>(
+          "SELECT COUNT(*) as cnt FROM loans WHERE member_id = ? AND status != 'closed'",
+          [member.id]
+        );
+        await dbRun('UPDATE members SET status = ? WHERE id = ?', [
+          Number(openLoansRow?.cnt || 0) > 0 ? 'active' : 'completed',
+          member.id,
+        ]);
+
+        const remaining = Math.max(0, Number(loan.total_payable) - newPaidAmount);
+        await notifyWhatsAppIfConfigured(
+          member.id,
+          member.phone,
+          `সূর্যোদয় ক্ষুদ্রঋণ: প্রিয় ${member.name} (${member.member_no}), আপনার ${newPaidInst}/${loan.total_installments} তম কিস্তি ৳${amt} জমা হয়েছে। রসিদ: ${receiptNo}, অবশিষ্ট বকেয়া: ৳${remaining}।`
+        );
+
+        totalAmount += amt;
+        receipts.push({
+          loanId: loan.id,
+          memberId: member.id,
+          memberName: member.name,
+          memberNo: member.member_no,
+          memberPhone: member.phone,
+          loanCode: loan.loan_code,
+          receiptNo,
+          amount: amt,
+          installmentNo: newPaidInst,
+          totalInstallments: Number(loan.total_installments),
+          remaining,
+        });
+      }
+
+      if (receipts.length === 0) {
+        res.status(400).json({ error: 'বৈধ কোনো কিস্তি পাওয়া যায়নি।' });
+        return;
+      }
+
+      await logAudit({
+        actorEmail: req.auth!.email || req.auth!.username,
+        actorName: req.auth!.fullName,
+        actorRole: req.auth!.role,
+        action: 'BULK_COLLECT_INSTALLMENTS',
+        entityType: 'installment',
+        entityId: `${receipts.length}_ITEMS`,
+        details: `মাঠ কালেকশন শিট থেকে একসাথে ${receipts.length}টি কিস্তি বাবদ মোট ৳${totalAmount} আদায় হয়েছে।`,
+      });
+
+      res.status(201).json({
+        ok: true,
+        collectedCount: receipts.length,
+        totalAmount,
+        receipts,
       });
     })
   );
@@ -2973,11 +3392,27 @@ export function createApiApp(): express.Express {
         return;
       }
 
+      const oldYm = String(inst.paid_at || '').slice(0, 7);
+      const oldLock = await getMonthLockStatus(oldYm);
+      if (oldLock) {
+        sendMonthLockedError(res, oldYm, oldLock.note);
+        return;
+      }
+
       const nextAmount = amount !== undefined && Number(amount) > 0 ? Number(amount) : Number(inst.amount);
       const nextMethod = paymentMethod || inst.payment_method;
       const nextTrx = trxId !== undefined ? trxId.trim() : inst.trx_id;
       const nextPaidAt = paidAt !== undefined && paidAt.trim() ? paidAt.trim() : inst.paid_at;
       const nextNotes = notes !== undefined ? notes.trim() : inst.notes;
+
+      const newYm = String(nextPaidAt || '').slice(0, 7);
+      if (newYm !== oldYm) {
+        const newLock = await getMonthLockStatus(newYm);
+        if (newLock) {
+          sendMonthLockedError(res, newYm, newLock.note);
+          return;
+        }
+      }
 
       await dbRun(
         `UPDATE installments
@@ -3014,10 +3449,18 @@ export function createApiApp(): express.Express {
         loan_id: number;
         member_id: number;
         amount: number;
+        paid_at: string;
         receipt_no: string;
-      }>('SELECT id, loan_id, member_id, amount, receipt_no FROM installments WHERE id = ?', [id]);
+      }>('SELECT id, loan_id, member_id, amount, paid_at, receipt_no FROM installments WHERE id = ?', [id]);
       if (!inst) {
         res.status(404).json({ error: 'কিস্তির রসিদ পাওয়া যায়নি।' });
+        return;
+      }
+
+      const instYm = String(inst.paid_at || '').slice(0, 7);
+      const lockRow = await getMonthLockStatus(instYm);
+      if (lockRow) {
+        sendMonthLockedError(res, instYm, lockRow.note);
         return;
       }
 
@@ -3065,6 +3508,15 @@ export function createApiApp(): express.Express {
       if (!pr || pr.status !== 'pending') {
         res.status(404).json({ error: 'অপেক্ষমাণ পেমেন্ট অনুরোধ পাওয়া যায়নি।' });
         return;
+      }
+
+      if (decision === 'approved') {
+        const targetYm = todayYmDhaka();
+        const lockRow = await getMonthLockStatus(targetYm);
+        if (lockRow) {
+          sendMonthLockedError(res, targetYm, lockRow.note);
+          return;
+        }
       }
 
       const reviewedAt = new Date().toISOString();
@@ -3154,6 +3606,230 @@ export function createApiApp(): express.Express {
       });
 
       res.json({ ok: true, decision });
+    })
+  );
+
+  // Admin: Flexible Month Closing Lock (গ্রামাঞ্চলের মানবিক কারণে যেকোনো সময় লক/আনলক করা যায়)
+  app.get(
+    '/api/admin/month-locks',
+    requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
+    wrap(async (_req, res) => {
+      const rows = await dbAll<Record<string, unknown>>('SELECT * FROM month_locks ORDER BY ym DESC');
+      res.json(
+        rows.map((r) => ({
+          ym: String(r.ym || ''),
+          is_locked: Number(r.is_locked || 0),
+          locked_by: String(r.locked_by || ''),
+          locked_at: String(r.locked_at || ''),
+          unlocked_by: String(r.unlocked_by || ''),
+          unlocked_at: String(r.unlocked_at || ''),
+          note: String(r.note || ''),
+        }))
+      );
+    })
+  );
+
+  app.post(
+    '/api/admin/month-locks/toggle',
+    requireAuth(['superadmin', 'admin']),
+    wrap(async (req: AuthedRequest, res) => {
+      const { ym, lock, note } = req.body as {
+        ym?: string;
+        lock?: boolean;
+        note?: string;
+      };
+
+      const cleanYm = String(ym || '').trim();
+      if (!/^\d{4}-\d{2}$/.test(cleanYm)) {
+        res.status(400).json({ error: 'সঠিক মাস ফরম্যাট (যেমন 2026-11) নির্বাচন করুন।' });
+        return;
+      }
+
+      const actor = req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName;
+      const nowIso = new Date().toISOString();
+      const isLockedInt = lock ? 1 : 0;
+      const cleanNote = String(note || '').trim();
+
+      const existing = await dbGet<{ ym: string }>('SELECT ym FROM month_locks WHERE ym = ?', [cleanYm]);
+      if (existing) {
+        if (lock) {
+          await dbRun(
+            `UPDATE month_locks SET is_locked = 1, locked_by = ?, locked_at = ?, note = ? WHERE ym = ?`,
+            [actor, nowIso, cleanNote, cleanYm]
+          );
+        } else {
+          await dbRun(
+            `UPDATE month_locks SET is_locked = 0, unlocked_by = ?, unlocked_at = ?, note = ? WHERE ym = ?`,
+            [actor, nowIso, cleanNote, cleanYm]
+          );
+        }
+      } else {
+        await dbRun(
+          `INSERT INTO month_locks (ym, is_locked, locked_by, locked_at, unlocked_by, unlocked_at, note)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [
+            cleanYm,
+            isLockedInt,
+            lock ? actor : '',
+            lock ? nowIso : '',
+            lock ? '' : actor,
+            lock ? '' : nowIso,
+            cleanNote,
+          ]
+        );
+      }
+
+      await logAudit({
+        actorEmail: req.auth!.email || req.auth!.username,
+        actorName: req.auth!.fullName,
+        actorRole: req.auth!.role,
+        action: lock ? 'LOCK_MONTH' : 'UNLOCK_MONTH',
+        entityType: 'month_lock',
+        entityId: cleanYm,
+        details: `${cleanYm} মাসটি ${lock ? 'ক্লোজ (লক)' : 'পুনরায় খোলা (আনলক)'} করা হয়েছে${cleanNote ? ` — কারণ: ${cleanNote}` : ''}।`,
+      });
+
+      res.json({ ok: true, ym: cleanYm, is_locked: isLockedInt });
+    })
+  );
+
+  // Admin: Profit Distribution Calculator & History
+  app.get(
+    '/api/admin/profit-distributions',
+    requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
+    wrap(async (_req, res) => {
+      const rows = await dbAll<Record<string, unknown>>('SELECT * FROM profit_distributions ORDER BY id DESC');
+      res.json(
+        rows.map((r) => ({
+          id: Number(r.id),
+          period_label: String(r.period_label || ''),
+          total_pool: Number(r.total_pool || 0),
+          breakdown_json: String(r.breakdown_json || '[]'),
+          note: String(r.note || ''),
+          distributed_by: String(r.distributed_by || ''),
+          created_at: String(r.created_at || ''),
+        }))
+      );
+    })
+  );
+
+  app.post(
+    '/api/admin/profit-distributions',
+    requireAuth(['superadmin', 'admin']),
+    wrap(async (req: AuthedRequest, res) => {
+      const { periodLabel, totalPool, note, recordToInvestors } = req.body as {
+        periodLabel?: string;
+        totalPool?: number;
+        note?: string;
+        recordToInvestors?: boolean;
+      };
+
+      const poolAmt = Math.round(Number(totalPool || 0));
+      if (!periodLabel?.trim() || poolAmt <= 0) {
+        res.status(400).json({ error: 'মেয়াদ/মাসের নাম এবং সঠিক লভ্যাংশের পরিমাণ দিন।' });
+        return;
+      }
+
+      const investors = await dbAll<Record<string, unknown>>(
+        "SELECT * FROM investors WHERE status = 'active' ORDER BY id ASC"
+      );
+      if (investors.length === 0) {
+        res.status(400).json({ error: 'সক্রিয় কোনো বিনিয়োগকারী বা উদ্যোক্তা পাওয়া যায়নি।' });
+        return;
+      }
+
+      const totalSharePct = investors.reduce((s, inv) => s + Number(inv.share_percent || 0), 0);
+      const totalCapital = investors.reduce((s, inv) => s + Number(inv.invested_amount || 0), 0);
+
+      const breakdown = investors.map((inv) => {
+        const pct =
+          totalSharePct > 0
+            ? Number(inv.share_percent || 0) / totalSharePct
+            : totalCapital > 0
+            ? Number(inv.invested_amount || 0) / totalCapital
+            : 1 / investors.length;
+        const shareAmount = Math.round(poolAmt * pct);
+        return {
+          investorId: Number(inv.id),
+          investorCode: String(inv.investor_code || ''),
+          fullName: String(inv.full_name || ''),
+          sharePercent: Number(inv.share_percent || 0),
+          amount: shareAmount,
+        };
+      });
+
+      // Reconcile 1-2 taka rounding difference cleanly onto largest shareholder
+      const sumDistributed = breakdown.reduce((s, b) => s + b.amount, 0);
+      if (breakdown.length > 0 && sumDistributed !== poolAmt) {
+        breakdown[0].amount += poolAmt - sumDistributed;
+      }
+
+      const distributor = req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName;
+      const createdAt = new Date().toISOString();
+      const insertedId = await dbInsert(
+        `INSERT INTO profit_distributions (period_label, total_pool, breakdown_json, note, distributed_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [periodLabel.trim(), poolAmt, JSON.stringify(breakdown), note?.trim() || '', distributor, createdAt]
+      );
+
+      if (recordToInvestors) {
+        const txDate = createdAt.slice(0, 10);
+        for (const item of breakdown) {
+          if (item.amount <= 0) continue;
+          await dbRun(
+            `INSERT INTO investor_transactions (investor_id, tx_type, amount, note, tx_date, recorded_by)
+             VALUES (?, 'profit', ?, ?, ?, ?)`,
+            [item.investorId, item.amount, `লভ্যাংশ বণ্টন: ${periodLabel.trim()}`, txDate, distributor]
+          );
+          await dbRun('UPDATE investors SET total_profit_earned = total_profit_earned + ? WHERE id = ?', [
+            item.amount,
+            item.investorId,
+          ]);
+        }
+      }
+
+      await logAudit({
+        actorEmail: req.auth!.email || req.auth!.username,
+        actorName: req.auth!.fullName,
+        actorRole: req.auth!.role,
+        action: 'DISTRIBUTE_PROFIT',
+        entityType: 'profit_distribution',
+        entityId: String(insertedId),
+        details: `${periodLabel.trim()} মেয়াদে মোট ৳${poolAmt} লভ্যাংশ ${breakdown.length} জন উদ্যোক্তার মধ্যে বণ্টন হিসাব সংরক্ষণ করা হয়েছে${recordToInvestors ? ' (বিনিয়োগকারী হিসাবে জমা সহ)' : ''}।`,
+      });
+
+      res.status(201).json({
+        ok: true,
+        id: insertedId,
+        breakdown,
+      });
+    })
+  );
+
+  app.delete(
+    '/api/admin/profit-distributions/:id',
+    requireAuth(['superadmin', 'admin']),
+    wrap(async (req: AuthedRequest, res) => {
+      const id = Number(req.params.id);
+      const row = await dbGet<{ id: number; period_label: string; total_pool: number }>(
+        'SELECT id, period_label, total_pool FROM profit_distributions WHERE id = ?',
+        [id]
+      );
+      if (!row) {
+        res.status(404).json({ error: 'লভ্যাংশ বণ্টনের রেকর্ড পাওয়া যায়নি।' });
+        return;
+      }
+      await dbRun('DELETE FROM profit_distributions WHERE id = ?', [id]);
+      await logAudit({
+        actorEmail: req.auth!.email || req.auth!.username,
+        actorName: req.auth!.fullName,
+        actorRole: req.auth!.role,
+        action: 'DELETE_PROFIT_DISTRIBUTION',
+        entityType: 'profit_distribution',
+        entityId: String(id),
+        details: `${row.period_label} (৳${row.total_pool}) এর লভ্যাংশ বণ্টন বিবরণী রেকর্ড মুছে ফেলা হয়েছে।`,
+      });
+      res.json({ ok: true });
     })
   );
 
@@ -4149,6 +4825,7 @@ CREATE TABLE IF NOT EXISTS members (
   phone TEXT NOT NULL,
   email TEXT DEFAULT '',
   nid TEXT DEFAULT '',
+  nid_doc_url TEXT DEFAULT '',
   address TEXT DEFAULT '',
   occupation TEXT DEFAULT '',
   photo_url TEXT DEFAULT '',
@@ -4168,6 +4845,7 @@ CREATE TABLE IF NOT EXISTS loans (
   total_installments INTEGER NOT NULL,
   paid_installments INTEGER NOT NULL DEFAULT 0,
   paid_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
+  rebate_amount DOUBLE PRECISION NOT NULL DEFAULT 0,
   frequency TEXT NOT NULL DEFAULT 'monthly',
   start_date TEXT NOT NULL,
   next_due_date TEXT NOT NULL,
@@ -4175,6 +4853,9 @@ CREATE TABLE IF NOT EXISTS loans (
   purpose TEXT DEFAULT '',
   guarantor_name TEXT DEFAULT '',
   guarantor_phone TEXT DEFAULT '',
+  guarantor_nid TEXT DEFAULT '',
+  guarantor_relation TEXT DEFAULT '',
+  document_url TEXT DEFAULT '',
   operator_name TEXT DEFAULT '',
   notes TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -4291,6 +4972,26 @@ CREATE TABLE IF NOT EXISTS site_settings (
   value_json TEXT NOT NULL,
   updated_by TEXT DEFAULT 'system',
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS month_locks (
+  ym TEXT PRIMARY KEY,
+  is_locked INTEGER NOT NULL DEFAULT 1,
+  locked_by TEXT DEFAULT '',
+  locked_at TEXT DEFAULT '',
+  unlocked_by TEXT DEFAULT '',
+  unlocked_at TEXT DEFAULT '',
+  note TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS profit_distributions (
+  id BIGSERIAL PRIMARY KEY,
+  period_label TEXT NOT NULL,
+  total_pool DOUBLE PRECISION NOT NULL,
+  breakdown_json TEXT NOT NULL,
+  note TEXT DEFAULT '',
+  distributed_by TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );`;
 
       res.json({
@@ -4324,6 +5025,8 @@ CREATE TABLE IF NOT EXISTS site_settings (
         paymentRequests,
         auditLogs,
         siteSettings,
+        monthLocks,
+        profitDistributions,
       ] = await Promise.all([
         dbAll('SELECT * FROM members'),
         dbAll('SELECT * FROM loans'),
@@ -4335,6 +5038,8 @@ CREATE TABLE IF NOT EXISTS site_settings (
         dbAll('SELECT * FROM payment_requests'),
         dbAll('SELECT * FROM audit_logs'),
         dbAll('SELECT * FROM site_settings'),
+        dbAll('SELECT * FROM month_locks ORDER BY ym DESC'),
+        dbAll('SELECT * FROM profit_distributions ORDER BY id DESC'),
       ]);
 
       res.json({
@@ -4350,6 +5055,8 @@ CREATE TABLE IF NOT EXISTS site_settings (
         paymentRequests,
         auditLogs,
         siteSettings,
+        monthLocks,
+        profitDistributions,
       });
     })
   );

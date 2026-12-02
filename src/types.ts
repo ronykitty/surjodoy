@@ -29,6 +29,10 @@ export interface LoanRecord {
   purpose: string;
   guarantor_name?: string;
   guarantor_phone?: string;
+  guarantor_nid?: string;
+  guarantor_relation?: string;
+  document_url?: string;
+  rebate_amount?: number;
   operator_name?: string;
   notes?: string;
 }
@@ -60,6 +64,7 @@ export interface MemberRecord {
   phone: string;
   email: string;
   nid: string;
+  nid_doc_url?: string;
   address: string;
   occupation: string;
   photo_url: string;
@@ -67,6 +72,26 @@ export interface MemberRecord {
   joined_at: string;
   loans?: LoanRecord[];
   recentInstallments?: InstallmentRecord[];
+}
+
+export interface MonthLockRecord {
+  ym: string;
+  is_locked: number;
+  locked_by: string;
+  locked_at: string;
+  unlocked_by: string;
+  unlocked_at: string;
+  note: string;
+}
+
+export interface ProfitDistributionRecord {
+  id: number;
+  period_label: string;
+  total_pool: number;
+  breakdown_json: string;
+  note: string;
+  distributed_by: string;
+  created_at: string;
 }
 
 export interface PaymentRequestRecord {

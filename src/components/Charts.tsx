@@ -122,27 +122,58 @@ function downloadCsvRows(filename: string, rows: Array<Array<string | number>>) 
   URL.revokeObjectURL(url);
 }
 
+function inlineSvgStyles(src: Element, dst: Element) {
+  const computed = window.getComputedStyle(src);
+  const tag = src.tagName.toLowerCase();
+  if (tag === 'text' || tag === 'tspan') {
+    const fill = computed.fill;
+    if (fill && fill !== 'none') dst.setAttribute('fill', fill);
+    if (computed.fontFamily) dst.setAttribute('font-family', computed.fontFamily);
+    if (computed.fontSize) dst.setAttribute('font-size', computed.fontSize);
+    if (computed.fontWeight) dst.setAttribute('font-weight', computed.fontWeight);
+    if (computed.textAnchor) dst.setAttribute('text-anchor', computed.textAnchor);
+  } else if (tag === 'path' || tag === 'circle' || tag === 'rect' || tag === 'line' || tag === 'g') {
+    if (!dst.getAttribute('fill') && computed.fill) dst.setAttribute('fill', computed.fill);
+    if (!dst.getAttribute('stroke') && computed.stroke && computed.stroke !== 'none') {
+      dst.setAttribute('stroke', computed.stroke);
+    }
+    if (!dst.getAttribute('opacity') && computed.opacity && computed.opacity !== '1') {
+      dst.setAttribute('opacity', computed.opacity);
+    }
+  }
+  const srcChildren = src.children;
+  const dstChildren = dst.children;
+  const count = Math.min(srcChildren.length, dstChildren.length);
+  for (let i = 0; i < count; i++) {
+    inlineSvgStyles(srcChildren[i], dstChildren[i]);
+  }
+}
+
 function exportChartImage(
-  container: HTMLElement | null,
+  chartBody: HTMLElement | null,
   title: string,
   subtitle: string | undefined,
   csvRows: Array<Array<string | number>> | undefined,
   filename: string,
   format: 'png' | 'jpg'
 ) {
-  if (!container) return;
-  const svgEl = container.querySelector('svg');
+  if (!chartBody) return;
+  const svgEl = chartBody.querySelector('svg');
   const scale = 2;
   const mime = format === 'jpg' ? 'image/jpeg' : 'image/png';
 
   if (svgEl) {
     const cloned = svgEl.cloneNode(true) as SVGSVGElement;
+    inlineSvgStyles(svgEl, cloned);
     const bbox = svgEl.getBoundingClientRect();
-    const svgW = Math.max(480, Math.round(bbox.width || Number(svgEl.getAttribute('width')) || 640));
-    const svgH = Math.max(220, Math.round(bbox.height || Number(svgEl.getAttribute('height')) || 280));
+    const svgW = Math.max(320, Math.round(bbox.width || Number(svgEl.getAttribute('width')) || 640));
+    const svgH = Math.max(180, Math.round(bbox.height || Number(svgEl.getAttribute('height')) || 280));
     cloned.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
     cloned.setAttribute('width', String(svgW));
     cloned.setAttribute('height', String(svgH));
+    if (!cloned.getAttribute('viewBox')) {
+      cloned.setAttribute('viewBox', `0 0 ${svgW} ${svgH}`);
+    }
     const xml = new XMLSerializer().serializeToString(cloned);
     const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
     const svgUrl = URL.createObjectURL(svgBlob);
@@ -151,14 +182,19 @@ function exportChartImage(
       const pad = 28;
       const headerH = 54;
       const footerH = 26;
+      const canvasW = Math.max(540, svgW + pad * 2);
+      const canvasH = svgH + pad * 2 + headerH + footerH;
       const canvas = document.createElement('canvas');
-      canvas.width = (svgW + pad * 2) * scale;
-      canvas.height = (svgH + pad * 2 + headerH + footerH) * scale;
+      canvas.width = canvasW * scale;
+      canvas.height = canvasH * scale;
       const ctx = canvas.getContext('2d');
       if (ctx) {
         ctx.scale(scale, scale);
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillRect(0, 0, canvasW, canvasH);
+
+        ctx.fillStyle = '#0B5D38';
+        ctx.fillRect(0, 0, canvasW, 4);
 
         ctx.fillStyle = '#0f172a';
         ctx.font = '700 16px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
@@ -169,7 +205,8 @@ function exportChartImage(
           ctx.fillText(subtitle, pad, pad + 36);
         }
 
-        ctx.drawImage(img, pad, pad + headerH, svgW, svgH);
+        const drawX = Math.round((canvasW - svgW) / 2);
+        ctx.drawImage(img, drawX, pad + headerH, svgW, svgH);
 
         ctx.fillStyle = '#94a3b8';
         ctx.font = '400 11px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
@@ -183,15 +220,18 @@ function exportChartImage(
       }
       URL.revokeObjectURL(svgUrl);
     };
+    img.onerror = () => {
+      URL.revokeObjectURL(svgUrl);
+    };
     img.src = svgUrl;
     return;
   }
 
   // Fallback for HTML-based bar/progress charts: draw a crisp vector summary card on canvas
   const rows = csvRows && csvRows.length > 0 ? csvRows : [[title]];
-  const cardW = 760;
-  const rowH = 30;
-  const headerH = 74;
+  const cardW = 820;
+  const rowH = 32;
+  const headerH = 76;
   const footerH = 36;
   const cardH = headerH + rows.length * rowH + footerH;
   const canvas = document.createElement('canvas');
@@ -214,11 +254,12 @@ function exportChartImage(
     ctx.fillText(subtitle, 28, 56);
   }
 
+  const usableW = cardW - 56;
   rows.forEach((r, idx) => {
     const y = headerH + idx * rowH;
     if (idx === 0) {
       ctx.fillStyle = '#f1f5f9';
-      ctx.fillRect(28, y, cardW - 56, rowH - 2);
+      ctx.fillRect(28, y, usableW, rowH - 2);
       ctx.fillStyle = '#334155';
       ctx.font = '700 12px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
     } else {
@@ -230,11 +271,13 @@ function exportChartImage(
       ctx.fillStyle = '#0f172a';
       ctx.font = '500 12px "Hind Siliguri", "Noto Sans Bengali", sans-serif';
     }
-    const cols = r.length;
-    const usableW = cardW - 56;
+    const cols = Math.max(1, r.length);
+    const firstColW = cols > 2 ? usableW * 0.36 : usableW / cols;
+    const otherColW = cols > 1 ? (usableW - firstColW) / (cols - 1) : usableW;
     r.forEach((cell, cIdx) => {
-      const colX = 36 + (usableW / Math.max(1, cols)) * cIdx;
-      ctx.fillText(String(cell ?? '').slice(0, 32), colX, y + 19);
+      const colX = 36 + (cIdx === 0 ? 0 : firstColW + otherColW * (cIdx - 1));
+      const maxChars = cIdx === 0 ? 34 : 22;
+      ctx.fillText(String(cell ?? '').slice(0, maxChars), colX, y + 20);
     });
   });
 
@@ -264,10 +307,10 @@ export function ChartFrame({
   rightExtra?: ReactNode;
   children: ReactNode;
 }) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
 
   return (
-    <div ref={containerRef} className="w-full space-y-3">
+    <div className="w-full space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2.5">
         <div className="min-w-0">
           <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug">{title}</h3>
@@ -278,7 +321,7 @@ export function ChartFrame({
           <div className="inline-flex items-center border border-slate-200 bg-slate-50 rounded-lg p-0.5 text-[11px] font-medium text-slate-600">
             <button
               type="button"
-              onClick={() => exportChartImage(containerRef.current, title, subtitle, csvRows, filename, 'png')}
+              onClick={() => exportChartImage(bodyRef.current, title, subtitle, csvRows, filename, 'png')}
               className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:bg-white hover:text-slate-900 transition-colors"
               title="PNG ছবি ডাউনলোড"
             >
@@ -287,7 +330,7 @@ export function ChartFrame({
             </button>
             <button
               type="button"
-              onClick={() => exportChartImage(containerRef.current, title, subtitle, csvRows, filename, 'jpg')}
+              onClick={() => exportChartImage(bodyRef.current, title, subtitle, csvRows, filename, 'jpg')}
               className="px-2 py-1 rounded-md hover:bg-white hover:text-slate-900 transition-colors"
               title="JPG ছবি ডাউনলোড"
             >
@@ -306,7 +349,7 @@ export function ChartFrame({
           </div>
         </div>
       </div>
-      <div>{children}</div>
+      <div ref={bodyRef}>{children}</div>
     </div>
   );
 }

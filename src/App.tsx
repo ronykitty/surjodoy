@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AdminConsole } from './components/AdminConsole';
 import { InvestorPortal } from './components/InvestorPortal';
 import { MemberPortal } from './components/MemberPortal';
+import { OfflineIndicator } from './components/PWAInstallPrompt';
 import { PublicPortal } from './components/PublicPortal';
 import { AuthUser } from './types';
 
@@ -140,51 +141,63 @@ export default function App() {
 
   if (view === 'admin') {
     return (
-      <AdminConsole
-        authUser={authUser}
-        authToken={authToken}
-        onAuthSuccess={handleAuthSuccess}
-        onUserUpdated={handleUserUpdated}
-        onLogout={handleLogout}
-        onBackHome={() => navigateTo('public', '/')}
-        onOpenInvestorPortal={() => navigateTo('investor', '/investor')}
-      />
+      <>
+        <AdminConsole
+          authUser={authUser}
+          authToken={authToken}
+          onAuthSuccess={handleAuthSuccess}
+          onUserUpdated={handleUserUpdated}
+          onLogout={handleLogout}
+          onBackHome={() => navigateTo('public', '/')}
+          onOpenInvestorPortal={() => navigateTo('investor', '/investor')}
+        />
+        <OfflineIndicator />
+      </>
     );
   }
 
   if (view === 'investor' && authToken && authUser) {
     return (
-      <InvestorPortal
-        authToken={authToken}
-        authUser={authUser}
-        onLogout={handleLogout}
-        onBackHome={() => navigateTo('public', '/')}
-      />
+      <>
+        <InvestorPortal
+          authToken={authToken}
+          authUser={authUser}
+          onLogout={handleLogout}
+          onBackHome={() => navigateTo('public', '/')}
+        />
+        <OfflineIndicator />
+      </>
     );
   }
 
   if (view === 'member' && authToken && authUser) {
     return (
-      <MemberPortal
-        authToken={authToken}
-        authUser={authUser}
-        onLogout={handleLogout}
-        onBackHome={() => navigateTo('public', '/')}
-        onUserUpdated={handleUserUpdated}
-      />
+      <>
+        <MemberPortal
+          authToken={authToken}
+          authUser={authUser}
+          onLogout={handleLogout}
+          onBackHome={() => navigateTo('public', '/')}
+          onUserUpdated={handleUserUpdated}
+        />
+        <OfflineIndicator />
+      </>
     );
   }
 
   return (
-    <PublicPortal
-      authUser={authUser}
-      authToken={authToken}
-      initialTrackQuery={trackQuery}
-      onAuthSuccess={handleAuthSuccess}
-      onLogout={handleLogout}
-      onNavigateAdmin={() => navigateTo('admin', '/admin')}
-      onNavigateInvestor={() => navigateTo('investor', '/investor')}
-      onNavigateMember={() => navigateTo('member', '/member')}
-    />
+    <>
+      <PublicPortal
+        authUser={authUser}
+        authToken={authToken}
+        initialTrackQuery={trackQuery}
+        onAuthSuccess={handleAuthSuccess}
+        onLogout={handleLogout}
+        onNavigateAdmin={() => navigateTo('admin', '/admin')}
+        onNavigateInvestor={() => navigateTo('investor', '/investor')}
+        onNavigateMember={() => navigateTo('member', '/member')}
+      />
+      <OfflineIndicator />
+    </>
   );
 }

@@ -38,6 +38,7 @@ import { AvatarImg } from './AvatarImg';
 import { BanglaQrCard } from './BanglaQrCard';
 import { PaidDueSeal } from './OfficialSeal';
 import { PrintModal, PrintableReceiptData } from './PrintModal';
+import { PWAInstallButton } from './PWAInstallPrompt';
 
 interface TrackResult {
   member: MemberRecord;
@@ -457,6 +458,7 @@ export function PublicPortal({
           </nav>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <PWAInstallButton compact />
             <a
               href="#lookup"
               className="md:hidden inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-[#0B5D38] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap shrink-0"

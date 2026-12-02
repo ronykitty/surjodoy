@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Printer, Share2, X } from 'lucide-react';
-import { formatBDT, formatBanglaDate, toBanglaDigits } from '../lib/bijoy';
+import { formatBDT, formatBanglaDate, formatBanglaDateTime, toBanglaDigits } from '../lib/bijoy';
 import { InstallmentRecord, LoanRecord, MemberRecord } from '../types';
 import { AvatarImg } from './AvatarImg';
 import { PaidDueSeal, SurjodoyAutoSeal } from './OfficialSeal';
@@ -12,7 +12,12 @@ export interface PrintableReceiptData {
     LoanRecord,
     'loan_code' | 'principal_amount' | 'total_payable' | 'paid_amount' | 'paid_installments' | 'total_installments' | 'next_due_date'
   > &
-    Partial<Pick<LoanRecord, 'status' | 'start_date' | 'purpose'>>;
+    Partial<
+      Pick<
+        LoanRecord,
+        'status' | 'start_date' | 'purpose' | 'guarantor_name' | 'guarantor_phone' | 'guarantor_relation' | 'rebate_amount'
+      >
+    >;
   allLoans?: LoanRecord[];
   installment?: Pick<
     InstallmentRecord,
@@ -53,28 +58,24 @@ export function PrintModal({
   const totalPassbookPaid = loansForPassbook.reduce((s, l) => s + Number(l.paid_amount || 0), 0);
   const totalPassbookDue = Math.max(0, totalPassbookPayable - totalPassbookPaid);
 
-  const handleWhatsAppShare = () => {
-    const cleanPhone = (data.member.phone || '').replace(/\D/g, '');
-    const bdPhone = cleanPhone.startsWith('88') ? cleanPhone : `88${cleanPhone}`;
-    const lines = [
-      `*সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প*`,
-      `"নতুন দিনের স্বপ্ন, আপনার পাশে আমরা"`,
-      `--------------------`,
-      `সদস্য: ${data.member.name} (${data.member.member_no})`,
-      data.installment
-        ? `রসিদ নং: ${data.installment.receipt_no}\nকিস্তি নং: ${toBanglaDigits(data.installment.installment_no)}\nজমাকৃত টাকা: ${formatBDT(data.installment.amount)}`
-        : '',
-      data.loan
-        ? `ঋণ কোড: ${data.loan.loan_code}\nমোট পরিশোধ: ${formatBDT(data.loan.paid_amount)} (${toBanglaDigits(data.loan.paid_installments)}/${toBanglaDigits(data.loan.total_installments)} কিস্তি)\nঅবশিষ্ট বকেয়া: ${formatBDT(remaining)}`
-        : '',
-      `অনলাইন ট্র্যাকিং লিংক: ${trackUrl}`,
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    const waUrl = `https://wa.me/${bdPhone}?text=${encodeURIComponent(lines)}`;
-    window.open(waUrl, '_blank', 'noopener,noreferrer');
-  };
+  const cleanPhone = (data.member.phone || '').replace(/\D/g, '');
+  const bdPhone = cleanPhone.startsWith('88') ? cleanPhone : `88${cleanPhone}`;
+  const whatsappLines = [
+    `*সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প*`,
+    `"নতুন দিনের স্বপ্ন, আপনার পাশে আমরা"`,
+    `--------------------`,
+    `সদস্য: ${data.member.name} (${data.member.member_no})`,
+    data.installment
+      ? `রসিদ নং: ${data.installment.receipt_no}\nকিস্তি নং: ${toBanglaDigits(data.installment.installment_no)}\nজমাকৃত টাকা: ${formatBDT(data.installment.amount)}`
+      : '',
+    data.loan
+      ? `ঋণ কোড: ${data.loan.loan_code}\nমোট পরিশোধ: ${formatBDT(data.loan.paid_amount)} (${toBanglaDigits(data.loan.paid_installments)}/${toBanglaDigits(data.loan.total_installments)} কিস্তি)\nঅবশিষ্ট বকেয়া: ${formatBDT(remaining)}`
+      : '',
+    `অনলাইন ট্র্যাকিং লিংক: ${trackUrl}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+  const whatsappShareUrl = `https://wa.me/${bdPhone}?text=${encodeURIComponent(whatsappLines)}`;
 
   return (
     <div className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
@@ -137,14 +138,15 @@ export function PrintModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleWhatsAppShare}
+            <a
+              href={whatsappShareUrl}
+              target="_blank"
+              rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-emerald-900 bg-emerald-100 hover:bg-emerald-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               <Share2 className="w-3.5 h-3.5" />
               হোয়াটসঅ্যাপ শেয়ার
-            </button>
+            </a>
             <button
               type="button"
               onClick={() => window.print()}
@@ -218,8 +220,8 @@ export function PrintModal({
                     <span className="font-bold">{data.installment.receipt_no}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>তারিখ:</span>
-                    <span className="font-sans">{formatBanglaDate(data.installment.paid_at)}</span>
+                    <span>তারিখ ও সময়:</span>
+                    <span className="font-sans">{formatBanglaDateTime(data.installment.paid_at)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span>কিস্তি নং:</span>
@@ -419,7 +421,7 @@ export function PrintModal({
                     ).map((ins, i) => (
                       <tr key={i} className="border-b border-slate-200">
                         <td className="border border-slate-200 px-3 py-2 font-mono">{ins.receipt_no}</td>
-                        <td className="border border-slate-200 px-3 py-2 font-sans">{formatBanglaDate(ins.paid_at)}</td>
+                        <td className="border border-slate-200 px-3 py-2 font-sans">{formatBanglaDateTime(ins.paid_at)}</td>
                         <td className="border border-slate-200 px-3 py-2">{toBanglaDigits(ins.installment_no)} তম</td>
                         <td className="border border-slate-200 px-3 py-2 uppercase">{ins.payment_method}</td>
                         <td className="border border-slate-200 px-3 py-2 text-right font-mono tabular-nums font-semibold">
@@ -508,6 +510,18 @@ export function PrintModal({
                       {data.member.joined_at ? ` · ${formatBanglaDate(data.member.joined_at)}` : ''}
                     </div>
                   </div>
+                  {(data.loan?.guarantor_name || loansForPassbook[0]?.guarantor_name) && (
+                    <div className="col-span-2 sm:col-span-3 pt-2 border-t border-slate-200/80 text-[11px] text-slate-700">
+                      <span className="text-slate-500">জামিনদার / অপারেটর:</span>{' '}
+                      <span className="font-semibold">
+                        {data.loan?.guarantor_name || loansForPassbook[0]?.guarantor_name}
+                      </span>
+                      {(data.loan?.guarantor_relation || loansForPassbook[0]?.guarantor_relation) &&
+                        ` (${data.loan?.guarantor_relation || loansForPassbook[0]?.guarantor_relation})`}
+                      {(data.loan?.guarantor_phone || loansForPassbook[0]?.guarantor_phone) &&
+                        ` · মোবাইল: ${toBanglaDigits(data.loan?.guarantor_phone || loansForPassbook[0]?.guarantor_phone || '')}`}
+                    </div>
+                  )}
                 </div>
               </div>
 

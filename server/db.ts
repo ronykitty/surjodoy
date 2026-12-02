@@ -472,7 +472,7 @@ export function loadPdfSeed(): PdfSeedPayload | null {
   return null;
 }
 
-const BOOTSTRAP_VERSION = 'v2026_12_26_smp_r3';
+const BOOTSTRAP_VERSION = 'v2026_12_27_smp_r4';
 
 async function pgBatchInsert<T = Record<string, unknown>>(
   client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: T[] }> },
@@ -696,10 +696,35 @@ async function initPostgresSchemaAndSeed(): Promise<boolean> {
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS month_locks (
+      ym TEXT PRIMARY KEY,
+      is_locked INTEGER NOT NULL DEFAULT 1,
+      locked_by TEXT DEFAULT '',
+      locked_at TEXT DEFAULT '',
+      unlocked_by TEXT DEFAULT '',
+      unlocked_at TEXT DEFAULT '',
+      note TEXT DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS profit_distributions (
+      id BIGSERIAL PRIMARY KEY,
+      period_label TEXT NOT NULL,
+      total_pool DOUBLE PRECISION NOT NULL,
+      breakdown_json TEXT NOT NULL,
+      note TEXT DEFAULT '',
+      distributed_by TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
     ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT UNIQUE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_url TEXT DEFAULT '';
+    ALTER TABLE members ADD COLUMN IF NOT EXISTS nid_doc_url TEXT DEFAULT '';
     ALTER TABLE loans ADD COLUMN IF NOT EXISTS operator_name TEXT DEFAULT '';
+    ALTER TABLE loans ADD COLUMN IF NOT EXISTS guarantor_nid TEXT DEFAULT '';
+    ALTER TABLE loans ADD COLUMN IF NOT EXISTS guarantor_relation TEXT DEFAULT '';
+    ALTER TABLE loans ADD COLUMN IF NOT EXISTS document_url TEXT DEFAULT '';
+    ALTER TABLE loans ADD COLUMN IF NOT EXISTS rebate_amount DOUBLE PRECISION NOT NULL DEFAULT 0;
     ALTER TABLE investors ADD COLUMN IF NOT EXISTS father_name TEXT DEFAULT '';
     ALTER TABLE investors ADD COLUMN IF NOT EXISTS nid TEXT DEFAULT '';
     ALTER TABLE investors ADD COLUMN IF NOT EXISTS initial_capital DOUBLE PRECISION NOT NULL DEFAULT 0;
@@ -1351,6 +1376,26 @@ function initSqliteSchemaAndSeed(): void {
       updated_by TEXT DEFAULT 'system',
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS month_locks (
+      ym TEXT PRIMARY KEY,
+      is_locked INTEGER NOT NULL DEFAULT 1,
+      locked_by TEXT DEFAULT '',
+      locked_at TEXT DEFAULT '',
+      unlocked_by TEXT DEFAULT '',
+      unlocked_at TEXT DEFAULT '',
+      note TEXT DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS profit_distributions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      period_label TEXT NOT NULL,
+      total_pool REAL NOT NULL,
+      breakdown_json TEXT NOT NULL,
+      note TEXT DEFAULT '',
+      distributed_by TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   const existingSqliteSite = db
@@ -1366,8 +1411,13 @@ function initSqliteSchemaAndSeed(): void {
     ).run(JSON.stringify(DEFAULT_SITE_CONTENT));
   }
 
+  ensureSqliteColumn(db, 'members', 'nid_doc_url', "TEXT DEFAULT ''");
   ensureSqliteColumn(db, 'loans', 'notes', "TEXT DEFAULT ''");
   ensureSqliteColumn(db, 'loans', 'operator_name', "TEXT DEFAULT ''");
+  ensureSqliteColumn(db, 'loans', 'guarantor_nid', "TEXT DEFAULT ''");
+  ensureSqliteColumn(db, 'loans', 'guarantor_relation', "TEXT DEFAULT ''");
+  ensureSqliteColumn(db, 'loans', 'document_url', "TEXT DEFAULT ''");
+  ensureSqliteColumn(db, 'loans', 'rebate_amount', 'REAL NOT NULL DEFAULT 0');
   ensureSqliteColumn(db, 'investors', 'father_name', "TEXT DEFAULT ''");
   ensureSqliteColumn(db, 'investors', 'nid', "TEXT DEFAULT ''");
   ensureSqliteColumn(db, 'investors', 'initial_capital', 'REAL NOT NULL DEFAULT 0');

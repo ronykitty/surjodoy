@@ -4,9 +4,12 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowUpDown,
+  BadgePercent,
   BookOpen,
+  Calculator,
   Camera,
   Check,
+  ClipboardList,
   Clock,
   Copy,
   CreditCard,
@@ -21,9 +24,11 @@ import {
   Image as ImageIcon,
   KeyRound,
   LayoutDashboard,
+  Lock,
   LogOut,
   Menu,
   MessageCircle,
+  Paperclip,
   Pause,
   Phone,
   Play,
@@ -39,6 +44,7 @@ import {
   TrendingDown,
   TrendingUp,
   Type,
+  Unlock,
   Upload,
   UserCheck,
   Users,
@@ -66,8 +72,10 @@ import {
   InvestorRecord,
   LoanRecord,
   MemberRecord,
+  MonthLockRecord,
   OtherLedgerEntry,
   PaymentRequestRecord,
+  ProfitDistributionRecord,
   SiteContent,
   TeamUserRecord,
 } from '../types';
@@ -88,10 +96,18 @@ import {
 } from './Charts';
 import { PaidDueSeal, SurjodoyAutoSeal } from './OfficialSeal';
 import { PrintModal, PrintableReceiptData } from './PrintModal';
+import { PWAInstallButton } from './PWAInstallPrompt';
+
+function buildWhatsAppReceiptUrl(phone: string | undefined, text: string): string {
+  const digits = String(phone || '').replace(/\D/g, '');
+  const bdPhone = digits.startsWith('88') ? digits : digits ? `88${digits}` : '';
+  return `https://wa.me/${bdPhone}?text=${encodeURIComponent(text)}`;
+}
 
 type AdminTab =
   | 'overview'
   | 'members'
+  | 'collection'
   | 'payments'
   | 'investors'
   | 'ledger'
@@ -212,6 +228,7 @@ export function AdminConsole({
     recentInstallments: InstallmentRecord[];
     pendingRequests: PaymentRequestRecord[];
     monthlySeries: Array<{ ym?: string; month: string; collected: number; disbursed: number; partial?: boolean }>;
+    monthLocks?: MonthLockRecord[];
   } | null>(null);
   const [members, setMembers] = useState<MemberRecord[]>([]);
   const [investors, setInvestors] = useState<InvestorRecord[]>([]);
@@ -264,6 +281,7 @@ export function AdminConsole({
     phone: '',
     email: '',
     nid: '',
+    nidDocUrl: '',
     address: '',
     occupation: '',
     photoUrl: '',
@@ -312,6 +330,11 @@ export function AdminConsole({
     frequency: 'weekly' | 'monthly' | 'daily';
     purpose: string;
     operatorName: string;
+    guarantorName: string;
+    guarantorPhone: string;
+    guarantorNid: string;
+    guarantorRelation: string;
+    documentUrl: string;
     notes: string;
     nextDueDate: string;
     status: 'active' | 'closed' | 'overdue';
@@ -325,6 +348,62 @@ export function AdminConsole({
     notes: string;
   } | null>(null);
   const [confirmDeleteInstallmentId, setConfirmDeleteInstallmentId] = useState<number | null>(null);
+
+  // Early Loan Settlement / Rebate + Document Lightbox
+  const [settleTargetLoan, setSettleTargetLoan] = useState<{ member: MemberRecord; loan: LoanRecord } | null>(null);
+  const [settleRebate, setSettleRebate] = useState('0');
+  const [settleMethod, setSettleMethod] = useState<'cash' | 'bkash' | 'nagad' | 'rocket' | 'bank' | 'bangla_qr'>('cash');
+  const [settleTrxId, setSettleTrxId] = useState('');
+  const [settleNotes, setSettleNotes] = useState('');
+  const [docPreview, setDocPreview] = useState<{ title: string; url: string } | null>(null);
+
+  // Field Collection Sheet & Bulk Collect State
+  const [collectionFilter, setCollectionFilter] = useState<'unpaid_month' | 'overdue' | 'all_active'>('unpaid_month');
+  const [collectionSearch, setCollectionSearch] = useState('');
+  const [collectionOperator, setCollectionOperator] = useState('all');
+  const [collectionRows, setCollectionRows] = useState<
+    Record<number, { selected: boolean; amount: string; method: string; note: string }>
+  >({});
+  const [bulkCollecting, setBulkCollecting] = useState(false);
+  const [collectionError, setCollectionError] = useState('');
+  const [bulkCollectResult, setBulkCollectResult] = useState<{
+    collectedCount: number;
+    totalAmount: number;
+    receipts: Array<{
+      loanId: number;
+      memberId: number;
+      memberName: string;
+      memberNo: string;
+      memberPhone: string;
+      loanCode: string;
+      receiptNo: string;
+      amount: number;
+      installmentNo: number;
+      totalInstallments: number;
+      remaining: number;
+    }>;
+  } | null>(null);
+
+  // Flexible Month Closing Lock State
+  const [monthLocks, setMonthLocks] = useState<MonthLockRecord[]>([]);
+  const [lockMonthInput, setLockMonthInput] = useState(() => {
+    const cur = currentYmDhaka();
+    const [y, m] = cur.split('-').map(Number);
+    const prev = new Date(Date.UTC(y, (m || 1) - 2, 1));
+    return prev.toISOString().slice(0, 7);
+  });
+  const [lockNoteInput, setLockNoteInput] = useState('');
+  const [togglingLockYm, setTogglingLockYm] = useState<string | null>(null);
+  const [lockActionMsg, setLockActionMsg] = useState('');
+
+  // Profit Distribution Calculator & History State
+  const [profitDistributions, setProfitDistributions] = useState<ProfitDistributionRecord[]>([]);
+  const [distPeriodLabel, setDistPeriodLabel] = useState(() => formatBanglaMonthYm(currentYmDhaka()));
+  const [distTotalPool, setDistTotalPool] = useState('');
+  const [distNote, setDistNote] = useState('');
+  const [distRecordToInvestors, setDistRecordToInvestors] = useState(false);
+  const [distSubmitting, setDistSubmitting] = useState(false);
+  const [distActionMsg, setDistActionMsg] = useState('');
 
   const operatorOptions = [
     'মোঃ ফয়সাল',
@@ -344,6 +423,7 @@ export function AdminConsole({
     fatherOrHusband: '',
     phone: '',
     nid: '',
+    nidDocUrl: '',
     address: '',
     occupation: '',
     photoUrl: '',
@@ -355,6 +435,9 @@ export function AdminConsole({
     operatorName: '',
     guarantorName: '',
     guarantorPhone: '',
+    guarantorNid: '',
+    guarantorRelation: '',
+    documentUrl: '',
   });
 
   const [collectTarget, setCollectTarget] = useState<{ member: MemberRecord; loan: LoanRecord } | null>(null);
@@ -373,6 +456,9 @@ export function AdminConsole({
     operatorName: '',
     guarantorName: '',
     guarantorPhone: '',
+    guarantorNid: '',
+    guarantorRelation: '',
+    documentUrl: '',
   });
 
   // Investor Modals & Profile Detail
@@ -566,6 +652,7 @@ export function AdminConsole({
       phone: m.phone || '',
       email: m.email || '',
       nid: m.nid || '',
+      nidDocUrl: m.nid_doc_url || '',
       address: m.address || '',
       occupation: m.occupation || '',
       photoUrl: m.photo_url || '',
@@ -726,16 +813,20 @@ export function AdminConsole({
     }
     try {
       const fetchOpts: RequestInit = { headers: authHeaders, cache: 'no-store' };
-      const [ovRes, memRes, invRes, audRes, ledRes, cmsRes] = await Promise.all([
+      const [ovRes, memRes, invRes, audRes, ledRes, cmsRes, locksRes, distRes] = await Promise.all([
         fetch('/api/admin/overview', fetchOpts),
         fetch('/api/admin/members', fetchOpts),
         fetch('/api/admin/investors', fetchOpts),
         fetch('/api/admin/audit-logs', fetchOpts),
         fetch('/api/admin/other-ledger', fetchOpts),
         fetch('/api/public/site-content', { cache: 'no-store' }),
+        fetch('/api/admin/month-locks', fetchOpts),
+        fetch('/api/admin/profit-distributions', fetchOpts),
       ]);
       if (ovRes.ok) {
-        setOverview(await ovRes.json());
+        const ovData = await ovRes.json();
+        setOverview(ovData);
+        if (Array.isArray(ovData.monthLocks)) setMonthLocks(ovData.monthLocks);
       } else if (!silent) {
         const errBody = await ovRes.json().catch(() => ({}));
         setDataLoadError(
@@ -755,6 +846,8 @@ export function AdminConsole({
       if (audRes.ok) setAuditLogs(await audRes.json());
       if (ledRes.ok) setOtherLedger(await ledRes.json());
       if (cmsRes.ok) setCmsContent(await cmsRes.json());
+      if (locksRes.ok) setMonthLocks(await locksRes.json());
+      if (distRes.ok) setProfitDistributions(await distRes.json());
 
       if (isAdminAccess) {
         const uRes = await fetch('/api/admin/users', fetchOpts);
@@ -985,6 +1078,7 @@ export function AdminConsole({
           fatherOrHusband: newMember.fatherOrHusband,
           phone: newMember.phone,
           nid: newMember.nid,
+          nidDocUrl: newMember.nidDocUrl,
           address: newMember.address,
           occupation: newMember.occupation,
           photoUrl: newMember.photoUrl,
@@ -997,8 +1091,11 @@ export function AdminConsole({
                   frequency: newMember.frequency,
                   purpose: newMember.purpose,
                   operatorName: newMember.operatorName,
-                  guarantorName: newMember.operatorName || newMember.guarantorName,
+                  guarantorName: newMember.guarantorName,
                   guarantorPhone: newMember.guarantorPhone,
+                  guarantorNid: newMember.guarantorNid,
+                  guarantorRelation: newMember.guarantorRelation,
+                  documentUrl: newMember.documentUrl,
                 }
               : undefined,
         }),
@@ -1014,6 +1111,7 @@ export function AdminConsole({
           fatherOrHusband: '',
           phone: '',
           nid: '',
+          nidDocUrl: '',
           address: '',
           occupation: '',
           photoUrl: '',
@@ -1025,6 +1123,9 @@ export function AdminConsole({
           operatorName: '',
           guarantorName: '',
           guarantorPhone: '',
+          guarantorNid: '',
+          guarantorRelation: '',
+          documentUrl: '',
         });
         await refreshAll();
         setGlobalActionMsg(
@@ -1113,8 +1214,11 @@ export function AdminConsole({
           frequency: newLoanForm.frequency,
           purpose: newLoanForm.purpose,
           operatorName: newLoanForm.operatorName,
-          guarantorName: newLoanForm.operatorName || newLoanForm.guarantorName,
+          guarantorName: newLoanForm.guarantorName,
           guarantorPhone: newLoanForm.guarantorPhone,
+          guarantorNid: newLoanForm.guarantorNid,
+          guarantorRelation: newLoanForm.guarantorRelation,
+          documentUrl: newLoanForm.documentUrl,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -1131,6 +1235,9 @@ export function AdminConsole({
           operatorName: '',
           guarantorName: '',
           guarantorPhone: '',
+          guarantorNid: '',
+          guarantorRelation: '',
+          documentUrl: '',
         });
         await refreshAll();
         setProfileActionMsg(`নতুন ঋণ ${data.loanCode || ''} (${formatBDT(pAmt)}) সফলভাবে ইস্যু হয়েছে।`);
@@ -1499,6 +1606,11 @@ export function AdminConsole({
           frequency: editingLoan.frequency,
           purpose: editingLoan.purpose,
           operatorName: editingLoan.operatorName,
+          guarantorName: editingLoan.guarantorName,
+          guarantorPhone: editingLoan.guarantorPhone,
+          guarantorNid: editingLoan.guarantorNid,
+          guarantorRelation: editingLoan.guarantorRelation,
+          documentUrl: editingLoan.documentUrl,
           notes: editingLoan.notes,
           nextDueDate: editingLoan.nextDueDate,
           status: editingLoan.status,
@@ -1514,6 +1626,245 @@ export function AdminConsole({
       }
     } finally {
       setSubmittingAction(false);
+    }
+  };
+
+  const handleSettleLoanEarly = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!settleTargetLoan) return;
+    setModalError('');
+    setSubmittingAction(true);
+    try {
+      const target = settleTargetLoan;
+      const rebateNum = Math.max(0, Number(settleRebate || 0));
+      const res = await fetch(`/api/admin/loans/${target.loan.id}/settle`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          rebateAmount: rebateNum,
+          paymentMethod: settleMethod,
+          trxId: settleTrxId,
+          notes: settleNotes,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setSettleTargetLoan(null);
+        await refreshAll();
+        setProfileActionMsg(
+          `ঋণ ${target.loan.loan_code} আগেভাগে চূড়ান্ত নিষ্পত্তি হয়েছে (জমা: ${formatBDT(data.netPaidNow || 0)}${
+            data.rebateApplied ? `, ছাড়: ${formatBDT(data.rebateApplied)}` : ''
+          })।`
+        );
+        setGlobalActionMsg(`${target.member.name} এর ঋণ ${target.loan.loan_code} সম্পূর্ণ পরিশোধ ও নিষ্পত্তি হয়েছে।`);
+        setPrintData({
+          member: target.member,
+          loan: {
+            ...target.loan,
+            total_payable: data.totalPayable,
+            paid_amount: data.totalPayable,
+            paid_installments: target.loan.total_installments,
+            rebate_amount: (target.loan.rebate_amount || 0) + (data.rebateApplied || 0),
+            status: 'closed',
+          },
+          installment: {
+            receipt_no: data.receiptNo,
+            installment_no: target.loan.total_installments,
+            amount: Number(data.netPaidNow || 0),
+            paid_at: new Date().toISOString(),
+            payment_method: settleMethod,
+            trx_id: settleTrxId,
+            collected_by: authUser.fullName,
+          },
+        });
+      } else {
+        setModalError(data.error || 'ঋণ নিষ্পত্তি করা যায়নি।');
+      }
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  const handleToggleMonthLock = async (ym: string, shouldLock: boolean, customNote?: string) => {
+    setLockActionMsg('');
+    setTogglingLockYm(ym);
+    try {
+      const res = await fetch('/api/admin/month-locks/toggle', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          ym,
+          lock: shouldLock,
+          note: customNote !== undefined ? customNote : lockNoteInput,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setLockNoteInput('');
+        await refreshAll();
+        setLockActionMsg(
+          `${formatBanglaMonthYm(ym)} মাসটি ${shouldLock ? 'ক্লোজ (লক) করা হয়েছে' : 'পুনরায় খোলা (আনলক) করা হয়েছে'}।`
+        );
+      } else {
+        setLockActionMsg(data.error || 'মাসের লক অবস্থা পরিবর্তন করা যায়নি।');
+      }
+    } finally {
+      setTogglingLockYm(null);
+    }
+  };
+
+  const handleSingleFieldCollect = async (
+    loanId: number,
+    member: MemberRecord,
+    loan: LoanRecord
+  ) => {
+    const rowState = collectionRows[loanId];
+    const amt = Number(rowState?.amount || loan.installment_amount || 0);
+    const method = rowState?.method || 'cash';
+    const note = rowState?.note || '';
+    if (!amt || amt <= 0) {
+      setCollectionError('সঠিক টাকার পরিমাণ লিখুন।');
+      return;
+    }
+    setCollectionError('');
+    setBulkCollecting(true);
+    try {
+      const res = await fetch('/api/admin/installments', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          loanId,
+          amount: amt,
+          paymentMethod: method,
+          notes: note || 'মাঠ কালেকশন থেকে আদায়',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setCollectionRows((prev) => {
+          const next = { ...prev };
+          delete next[loanId];
+          return next;
+        });
+        await refreshAll();
+        setBulkCollectResult({
+          collectedCount: 1,
+          totalAmount: amt,
+          receipts: [
+            {
+              loanId,
+              memberId: member.id,
+              memberName: member.name,
+              memberNo: member.member_no,
+              memberPhone: member.phone,
+              loanCode: loan.loan_code,
+              receiptNo: data.receiptNo,
+              amount: amt,
+              installmentNo: data.installmentNo,
+              totalInstallments: Number(loan.total_installments || 12),
+              remaining: Number(data.remaining || 0),
+            },
+          ],
+        });
+        setGlobalActionMsg(`${member.name} (${loan.loan_code}) এর ${formatBDT(amt)} আদায় সম্পন্ন হয়েছে।`);
+      } else {
+        setCollectionError(data.error || 'কিস্তি জমা করা যায়নি।');
+      }
+    } finally {
+      setBulkCollecting(false);
+    }
+  };
+
+  const handleBulkFieldCollect = async () => {
+    const items = Object.entries(collectionRows)
+      .filter(([, st]) => st.selected && Number(st.amount) > 0)
+      .map(([loanIdStr, st]) => ({
+        loanId: Number(loanIdStr),
+        amount: Number(st.amount),
+        paymentMethod: st.method || 'cash',
+        notes: st.note || '',
+      }));
+    if (items.length === 0) {
+      setCollectionError('কমপক্ষে একটি সারির চেকবক্স নির্বাচন করুন ও টাকার অঙ্ক দিন।');
+      return;
+    }
+    setCollectionError('');
+    setBulkCollecting(true);
+    try {
+      const res = await fetch('/api/admin/installments/bulk', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ items }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setCollectionRows({});
+        await refreshAll();
+        setBulkCollectResult({
+          collectedCount: Number(data.collectedCount || items.length),
+          totalAmount: Number(data.totalAmount || 0),
+          receipts: data.receipts || [],
+        });
+        setGlobalActionMsg(
+          `মাঠ কালেকশন থেকে একসাথে ${toBanglaDigits(data.collectedCount || items.length)}টি কিস্তি (${formatBDT(
+            data.totalAmount || 0
+          )}) জমা হয়েছে।`
+        );
+      } else {
+        setCollectionError(data.error || 'একসাথে কিস্তি জমা করা যায়নি।');
+      }
+    } finally {
+      setBulkCollecting(false);
+    }
+  };
+
+  const handleCreateProfitDistribution = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDistActionMsg('');
+    const pool = Math.round(Number(distTotalPool || 0));
+    if (!distPeriodLabel.trim() || pool <= 0) {
+      setDistActionMsg('মেয়াদের নাম এবং সঠিক লভ্যাংশের পরিমাণ দিন।');
+      return;
+    }
+    setDistSubmitting(true);
+    try {
+      const res = await fetch('/api/admin/profit-distributions', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          periodLabel: distPeriodLabel.trim(),
+          totalPool: pool,
+          note: distNote.trim(),
+          recordToInvestors: distRecordToInvestors,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setDistTotalPool('');
+        setDistNote('');
+        await refreshAll();
+        setDistActionMsg(
+          `${distPeriodLabel.trim()} মেয়াদের ${formatBDT(pool)} লভ্যাংশ বণ্টন হিসাব সংরক্ষিত হয়েছে${
+            distRecordToInvestors ? ' ও বিনিয়োগকারী হিসাবে যোগ হয়েছে' : ''
+          }।`
+        );
+      } else {
+        setDistActionMsg(data.error || 'লভ্যাংশ বণ্টন সংরক্ষণ করা যায়নি।');
+      }
+    } finally {
+      setDistSubmitting(false);
+    }
+  };
+
+  const handleDeleteProfitDistribution = async (id: number) => {
+    setDistActionMsg('');
+    const res = await fetch(`/api/admin/profit-distributions/${id}`, {
+      method: 'DELETE',
+      headers: authHeaders,
+    });
+    if (res.ok) {
+      await refreshAll();
+      setDistActionMsg('লভ্যাংশ বণ্টন রেকর্ড মুছে ফেলা হয়েছে।');
     }
   };
 
@@ -1943,6 +2294,7 @@ export function AdminConsole({
   }> = [
     { id: 'overview', label: 'ড্যাশবোর্ড', icon: LayoutDashboard },
     { id: 'members', label: 'গ্রাহক ও কিস্তি', icon: Users },
+    { id: 'collection', label: 'মাঠ কালেকশন', icon: ClipboardList },
     { id: 'payments', label: `অনলাইন পেমেন্ট (${toBanglaDigits(pendingPayments.length)})`, icon: CreditCard },
     { id: 'investors', label: 'উদ্যোক্তা ও পুঁজি', icon: Wallet },
     { id: 'ledger', label: 'আয়-ব্যয় ও সঞ্চয়', icon: Database },
@@ -2125,6 +2477,7 @@ export function AdminConsole({
               <FileText className="w-3.5 h-3.5" />
               রিপোর্ট
             </button>
+            <PWAInstallButton compact />
             {canMutate && (
               <button
                 type="button"
@@ -3055,12 +3408,24 @@ export function AdminConsole({
                           <th className="px-4 py-2.5">সদস্য</th>
                           <th className="px-4 py-2.5">রসিদ</th>
                           <th className="px-4 py-2.5">তারিখ ও সময়</th>
-                          <th className="px-4 py-2.5 text-right">পরিমাণ</th>
+                          <th className="px-4 py-2.5 text-right">পরিমাণ ও রসিদ</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
                         {overview.recentInstallments.map((ins) => {
                           const matchedMember = members.find((m) => m.id === ins.member_id);
+                          const matchedLoan = matchedMember?.loans?.find((l) => l.id === ins.loan_id);
+                          const remAmt = matchedLoan
+                            ? Math.max(0, Number(matchedLoan.total_payable || 0) - Number(matchedLoan.paid_amount || 0))
+                            : 0;
+                          const waUrl = buildWhatsAppReceiptUrl(
+                            ins.member_phone || matchedMember?.phone,
+                            `সূর্যোদয় ক্ষুদ্রঋণ: প্রিয় ${ins.member_name} (${ins.member_no}), আপনার ${toBanglaDigits(
+                              ins.installment_no
+                            )} নং কিস্তি ${formatBDT(ins.amount)} জমা হয়েছে। রসিদ: ${ins.receipt_no}${
+                              matchedLoan ? `, অবশিষ্ট বকেয়া: ${formatBDT(remAmt)}` : ''
+                            }।`
+                          );
                           return (
                             <tr key={ins.id} className="hover:bg-slate-50">
                               <td className="px-4 py-2.5">
@@ -3080,7 +3445,20 @@ export function AdminConsole({
                                 {formatBanglaDateTime(ins.paid_at)}
                               </td>
                               <td className="px-4 py-2.5 text-right font-num tabular-nums font-semibold text-[#0B5D38]">
-                                {formatBDT(ins.amount)}
+                                <div className="inline-flex items-center justify-end gap-2">
+                                  <span>{formatBDT(ins.amount)}</span>
+                                  {(ins.member_phone || matchedMember?.phone) && (
+                                    <a
+                                      href={waUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="p-1 rounded text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200"
+                                      title="WhatsApp-এ রসিদ পাঠান"
+                                    >
+                                      <MessageCircle className="w-3.5 h-3.5" />
+                                    </a>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );
@@ -3142,6 +3520,387 @@ export function AdminConsole({
               </div>
             </div>
           )}
+
+          {/* TAB 2B: FIELD COLLECTION SHEET & BULK COLLECT */}
+          {activeTab === 'collection' && (() => {
+            const rawTrim = collectionSearch.trim();
+            const q = normalizeBanglaSearchText(rawTrim);
+            const activeLoanRows: Array<{ member: MemberRecord; loan: LoanRecord; due: number; isPaidThisMonth: boolean }> = [];
+            for (const m of members) {
+              const insts = m.recentInstallments || [];
+              for (const l of m.loans || []) {
+                if (l.status === 'closed') continue;
+                const due = Math.max(0, Number(l.total_payable || 0) - Number(l.paid_amount || 0));
+                if (due <= 0) continue;
+                const isPaidThisMonth = insts.some(
+                  (ins) => Number(ins.loan_id) === Number(l.id) && String(ins.paid_at || '').slice(0, 7) === runningMonth
+                );
+                if (collectionFilter === 'unpaid_month' && isPaidThisMonth) continue;
+                if (collectionFilter === 'overdue' && l.status !== 'overdue') continue;
+                if (collectionOperator !== 'all') {
+                  const op = (l.operator_name || l.guarantor_name || 'প্রকল্প সরাসরি').trim();
+                  if (op !== collectionOperator) continue;
+                }
+                if (q) {
+                  const hit =
+                    normalizeBanglaSearchText(m.name).includes(q) ||
+                    normalizeBanglaSearchText(m.member_no).includes(q) ||
+                    m.phone.includes(rawTrim) ||
+                    normalizeBanglaSearchText(l.loan_code).includes(q) ||
+                    normalizeBanglaSearchText(m.address || '').includes(q);
+                  if (!hit) continue;
+                }
+                activeLoanRows.push({ member: m, loan: l, due, isPaidThisMonth });
+              }
+            }
+
+            const selectedItems = activeLoanRows.filter((r) => collectionRows[r.loan.id]?.selected);
+            const selectedTotalAmt = selectedItems.reduce(
+              (s, r) => s + Math.max(0, Number(collectionRows[r.loan.id]?.amount || r.loan.installment_amount || 0)),
+              0
+            );
+            const expectedSheetTotal = activeLoanRows.reduce(
+              (s, r) => s + Math.min(r.due, Number(r.loan.installment_amount || 0)),
+              0
+            );
+
+            return (
+              <div className="space-y-4">
+                <div className="no-print flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900">মাঠ কালেকশন শিট ও দ্রুত কিস্তি আদায়</h2>
+                    <p className="text-xs text-slate-500">
+                      রানিং মাসে ({formatBanglaMonthYm(runningMonth)}) কিস্তি আদায় ও মাঠের প্রিন্টেবল কালেকশন তালিকা
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg whitespace-nowrap shrink-0"
+                    >
+                      <Printer className="w-4 h-4" />
+                      কালেকশন শিট প্রিন্ট
+                    </button>
+                    {canMutate && (
+                      <button
+                        type="button"
+                        disabled={bulkCollecting || selectedItems.length === 0}
+                        onClick={handleBulkFieldCollect}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg whitespace-nowrap shrink-0 disabled:opacity-50"
+                      >
+                        <Check className="w-4 h-4" />
+                        {bulkCollecting
+                          ? 'জমা হচ্ছে...'
+                          : `নির্বাচিত ${toBanglaDigits(selectedItems.length)}টি জমা করুন (${formatBDT(selectedTotalAmt)})`}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {collectionError && (
+                  <div className="no-print p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 flex items-center justify-between gap-2">
+                    <span>{collectionError}</span>
+                    <button type="button" onClick={() => setCollectionError('')} className="text-red-700">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
+                {bulkCollectResult && (
+                  <div className="no-print bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-bold text-[#0B5D38]">
+                        সফলভাবে {toBanglaDigits(bulkCollectResult.collectedCount)}টি কিস্তি ({formatBDT(bulkCollectResult.totalAmount)}) জমা হয়েছে! এক ক্লিকে WhatsApp রসিদ পাঠান:
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setBulkCollectResult(null)}
+                        className="p-1 text-emerald-700 hover:text-emerald-950"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {bulkCollectResult.receipts.map((rc) => {
+                        const waUrl = buildWhatsAppReceiptUrl(
+                          rc.memberPhone,
+                          `সূর্যোদয় ক্ষুদ্রঋণ: প্রিয় ${rc.memberName} (${rc.memberNo}), আপনার ${toBanglaDigits(
+                            rc.installmentNo
+                          )}/${toBanglaDigits(rc.totalInstallments)} নং কিস্তি ${formatBDT(
+                            rc.amount
+                          )} জমা হয়েছে। রসিদ: ${rc.receiptNo}, অবশিষ্ট বকেয়া: ${formatBDT(rc.remaining)}।`
+                        );
+                        return (
+                          <a
+                            key={rc.receiptNo}
+                            href={waUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-emerald-300 rounded-lg text-[11px] font-semibold text-[#0B5D38] hover:bg-emerald-100"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            {rc.memberName} ({formatBDT(rc.amount)}) — WhatsApp
+                          </a>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Filters */}
+                <div className="no-print bg-white border border-slate-200 rounded-xl p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { id: 'unpaid_month', label: 'রানিং মাসে জমা হয়নি' },
+                          { id: 'overdue', label: 'মেয়াদোত্তীর্ণ বকেয়া' },
+                          { id: 'all_active', label: 'সব চলমান ঋণ' },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setCollectionFilter(tab.id)}
+                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
+                            collectionFilter === tab.id
+                              ? 'bg-[#0B5D38] text-white'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="text-slate-500">রানিং মাস:</span>
+                      <input
+                        type="month"
+                        value={runningMonth}
+                        onChange={(e) => e.target.value && setRunningMonth(e.target.value)}
+                        className="px-2 py-1 bg-slate-50 border border-slate-300 rounded-md font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2.5 text-xs">
+                    <div className="relative flex-1">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={collectionSearch}
+                        onChange={(e) => setCollectionSearch(e.target.value)}
+                        placeholder="গ্রাহকের নাম, SMP আইডি, মোবাইল বা এলাকা খুঁজুন..."
+                        className="w-full pl-8 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <select
+                      value={collectionOperator}
+                      onChange={(e) => setCollectionOperator(e.target.value)}
+                      className="px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-medium"
+                    >
+                      <option value="all">সকল মাঠ অপারেটর</option>
+                      {availableOperators.map((op) => (
+                        <option key={op} value={op}>
+                          {op}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Printable Collection Table */}
+                <div
+                  id={!printData && !detailInvestor && activeTab === 'collection' ? 'print-surface' : undefined}
+                  className="print-a4 bg-white border border-slate-200 rounded-xl overflow-hidden"
+                >
+                  <div className="hidden print:flex items-center justify-between p-4 border-b-2 border-[#0B5D38]">
+                    <div>
+                      <div className="text-base font-bold text-[#0B5D38]">সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — মাঠ কালেকশন শিট</div>
+                      <div className="text-xs text-slate-600">
+                        মাস: {formatBanglaMonthYm(runningMonth)} · ফিল্টার:{' '}
+                        {collectionFilter === 'unpaid_month'
+                          ? 'রানিং মাসে বাকি'
+                          : collectionFilter === 'overdue'
+                          ? 'মেয়াদোত্তীর্ণ বকেয়া'
+                          : 'সব চলমান'}
+                        {collectionOperator !== 'all' ? ` · অপারেটর: ${collectionOperator}` : ''}
+                      </div>
+                    </div>
+                    <div className="text-right text-xs font-num">
+                      <div>তারিখ: {formatBanglaDate(new Date().toISOString())}</div>
+                      <div className="font-bold">মোট {toBanglaDigits(activeLoanRows.length)} জন · সম্ভাব্য {formatBDT(expectedSheetTotal)}</div>
+                    </div>
+                  </div>
+
+                  <div className="no-print px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                    <div>
+                      তালিকাভুক্ত: <strong className="font-num text-slate-900">{toBanglaDigits(activeLoanRows.length)}টি</strong> চলমান ঋণ · সম্ভাব্য কিস্তি:{' '}
+                      <strong className="font-num text-[#0B5D38]">{formatBDT(expectedSheetTotal)}</strong>
+                    </div>
+                    {canMutate && activeLoanRows.length > 0 && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next: typeof collectionRows = {};
+                            for (const r of activeLoanRows) {
+                              next[r.loan.id] = {
+                                selected: true,
+                                amount: String(Math.min(r.due, Number(r.loan.installment_amount || 0))),
+                                method: collectionRows[r.loan.id]?.method || 'cash',
+                                note: collectionRows[r.loan.id]?.note || '',
+                              };
+                            }
+                            setCollectionRows(next);
+                          }}
+                          className="text-[#0B5D38] font-semibold hover:underline"
+                        >
+                          সব নির্বাচন করুন
+                        </button>
+                        {selectedItems.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setCollectionRows({})}
+                            className="text-slate-500 hover:text-slate-800"
+                          >
+                            বাতিল
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                        <tr>
+                          {canMutate && <th className="no-print px-3 py-2.5 w-8" />}
+                          <th className="px-3 py-2.5">সদস্য ও ঋণ কোড</th>
+                          <th className="px-3 py-2.5">মোবাইল ও এলাকা</th>
+                          <th className="px-3 py-2.5 text-right">কিস্তি অগ্রগতি</th>
+                          <th className="px-3 py-2.5 text-right">অবশিষ্ট বকেয়া</th>
+                          <th className="px-3 py-2.5 text-right">আদায়ের অঙ্ক (৳)</th>
+                          <th className="no-print px-3 py-2.5">মাধ্যম</th>
+                          {canMutate && <th className="no-print px-3 py-2.5 text-right">তাৎক্ষণিক জমা</th>}
+                          <th className="hidden print:table-cell px-3 py-2.5 text-center">নগদ ও স্বাক্ষর</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {activeLoanRows.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
+                              এই ফিল্টারে আদায়যোগ্য কোনো চলমান ঋণ পাওয়া যায়নি।
+                            </td>
+                          </tr>
+                        ) : (
+                          activeLoanRows.map(({ member, loan, due }) => {
+                            const defaultAmt = String(Math.min(due, Number(loan.installment_amount || 0)));
+                            const rowState = collectionRows[loan.id] || {
+                              selected: false,
+                              amount: defaultAmt,
+                              method: 'cash',
+                              note: '',
+                            };
+                            return (
+                              <tr key={loan.id} className={rowState.selected ? 'bg-emerald-50/50' : 'hover:bg-slate-50'}>
+                                {canMutate && (
+                                  <td className="no-print px-3 py-2">
+                                    <input
+                                      type="checkbox"
+                                      checked={rowState.selected}
+                                      onChange={(e) =>
+                                        setCollectionRows((prev) => ({
+                                          ...prev,
+                                          [loan.id]: { ...rowState, selected: e.target.checked },
+                                        }))
+                                      }
+                                      className="rounded border-slate-300 text-[#0B5D38]"
+                                    />
+                                  </td>
+                                )}
+                                <td className="px-3 py-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => openMemberProfile(member)}
+                                    className="font-semibold text-slate-900 hover:text-[#0B5D38] hover:underline text-left"
+                                  >
+                                    {member.name}
+                                  </button>
+                                  <div className="text-[11px] font-mono text-slate-500">
+                                    {member.member_no} · {loan.loan_code}
+                                    {loan.operator_name ? ` · ${loan.operator_name}` : ''}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2">
+                                  <div className="font-num text-slate-700">{toBanglaDigits(member.phone)}</div>
+                                  <div className="text-[11px] text-slate-500 truncate max-w-[160px]">{member.address || '—'}</div>
+                                </td>
+                                <td className="px-3 py-2 text-right font-num tabular-nums text-slate-600">
+                                  {toBanglaDigits(loan.paid_installments)}/{toBanglaDigits(loan.total_installments)}
+                                </td>
+                                <td className="px-3 py-2 text-right font-num tabular-nums font-bold text-red-600">
+                                  {formatBDT(due)}
+                                </td>
+                                <td className="px-3 py-2 text-right">
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    value={rowState.amount}
+                                    onChange={(e) =>
+                                      setCollectionRows((prev) => ({
+                                        ...prev,
+                                        [loan.id]: { ...rowState, selected: true, amount: e.target.value },
+                                      }))
+                                    }
+                                    className="no-print w-24 px-2 py-1 text-right bg-slate-50 border border-slate-300 rounded font-mono font-semibold"
+                                  />
+                                  <span className="hidden print:inline font-num tabular-nums font-semibold">
+                                    {formatBDT(Number(rowState.amount || defaultAmt))}
+                                  </span>
+                                </td>
+                                <td className="no-print px-3 py-2">
+                                  <select
+                                    value={rowState.method}
+                                    onChange={(e) =>
+                                      setCollectionRows((prev) => ({
+                                        ...prev,
+                                        [loan.id]: { ...rowState, method: e.target.value },
+                                      }))
+                                    }
+                                    className="px-2 py-1 bg-slate-50 border border-slate-300 rounded text-[11px]"
+                                  >
+                                    <option value="cash">নগদ</option>
+                                    <option value="bkash">বিকাশ</option>
+                                    <option value="nagad">নগদ (Nagad)</option>
+                                    <option value="rocket">রকেট</option>
+                                    <option value="bank">ব্যাংক</option>
+                                  </select>
+                                </td>
+                                {canMutate && (
+                                  <td className="no-print px-3 py-2 text-right whitespace-nowrap">
+                                    <button
+                                      type="button"
+                                      disabled={bulkCollecting}
+                                      onClick={() => handleSingleFieldCollect(loan.id, member, loan)}
+                                      className="px-2.5 py-1 bg-[#0B5D38] text-white font-semibold rounded hover:bg-[#074227] disabled:opacity-50"
+                                    >
+                                      জমা নিন
+                                    </button>
+                                  </td>
+                                )}
+                                <td className="hidden print:table-cell px-3 py-2 border-l border-slate-200 w-32" />
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* TAB 2: MEMBERS & KISTI MANAGEMENT */}
           {activeTab === 'members' && (
@@ -4054,6 +4813,190 @@ export function AdminConsole({
                   </div>
                 ))}
               </div>
+
+              {/* Entrepreneur Profit Distribution Calculator & History */}
+              <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                      <Calculator className="w-4 h-4 text-[#0B5D38]" />
+                      উদ্যোক্তা লভ্যাংশ বণ্টন ক্যালকুলেটর ও ইতিহাস
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      শেয়ার শতাংশ অনুযায়ী ৫ উদ্যোক্তার প্রাপ্য লভ্যাংশ হিসাব করে সংরক্ষণ করুন বা সরাসরি বিনিয়োগকারী হিসাবে জমা দিন।
+                    </p>
+                  </div>
+                  {overview && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const estPool = Math.max(
+                          0,
+                          Math.round(
+                            (overview.summary.completedProfitNote || 0) +
+                              (overview.summary.otherIncomeTotal || 0) -
+                              (overview.summary.otherExpenseTotal || 0)
+                          )
+                        );
+                        setDistTotalPool(String(estPool));
+                      }}
+                      className="px-3 py-1.5 text-xs font-semibold text-[#0B5D38] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg whitespace-nowrap shrink-0"
+                    >
+                      সম্ভাব্য নিট মুনাফা বসান ({formatBDT(
+                        Math.max(
+                          0,
+                          Math.round(
+                            (overview.summary.completedProfitNote || 0) +
+                              (overview.summary.otherIncomeTotal || 0) -
+                              (overview.summary.otherExpenseTotal || 0)
+                          )
+                        )
+                      )})
+                    </button>
+                  )}
+                </div>
+
+                {distActionMsg && (
+                  <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-semibold text-[#0B5D38]">
+                    {distActionMsg}
+                  </div>
+                )}
+
+                {isAdminAccess && (
+                  <form onSubmit={handleCreateProfitDistribution} className="grid grid-cols-1 md:grid-cols-12 gap-3 text-xs items-end">
+                    <div className="md:col-span-3">
+                      <label className="block text-slate-600 mb-1">বণ্টন মেয়াদ / শিরোনাম *</label>
+                      <input
+                        type="text"
+                        required
+                        value={distPeriodLabel}
+                        onChange={(e) => setDistPeriodLabel(e.target.value)}
+                        placeholder="যেমন: ডিসেম্বর ২০২৬"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div className="md:col-span-3">
+                      <label className="block text-slate-600 mb-1">বণ্টনযোগ্য মোট লভ্যাংশ (৳) *</label>
+                      <input
+                        type="number"
+                        required
+                        min={1}
+                        value={distTotalPool}
+                        onChange={(e) => setDistTotalPool(e.target.value)}
+                        placeholder="যেমন: 100000"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                      />
+                    </div>
+                    <div className="md:col-span-3">
+                      <label className="block text-slate-600 mb-1">মন্তব্য / রেফারেন্স</label>
+                      <input
+                        type="text"
+                        value={distNote}
+                        onChange={(e) => setDistNote(e.target.value)}
+                        placeholder="বার্ষিক / মাসিক সমন্বয়"
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div className="md:col-span-3 flex flex-col gap-2">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-700 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={distRecordToInvestors}
+                          onChange={(e) => setDistRecordToInvestors(e.target.checked)}
+                          className="rounded border-slate-300 text-[#0B5D38]"
+                        />
+                        <span>বিনিয়োগকারী হিসাবে জমা করুন</span>
+                      </label>
+                      <button
+                        type="submit"
+                        disabled={distSubmitting}
+                        className="w-full py-2 px-3 bg-[#0B5D38] text-white font-semibold rounded-lg hover:bg-[#074227] disabled:opacity-50"
+                      >
+                        {distSubmitting ? 'সংরক্ষণ হচ্ছে...' : 'লভ্যাংশ বণ্টন সংরক্ষণ'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* Live Split Preview */}
+                {Number(distTotalPool || 0) > 0 && investors.length > 0 && (() => {
+                  const pool = Math.round(Number(distTotalPool || 0));
+                  const totalPct = investors.reduce((s, inv) => s + Number(inv.share_percent || 0), 0);
+                  return (
+                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                      <div className="text-xs font-bold text-slate-800">
+                        বণ্টনের পূর্বরূপ ({formatBDT(pool)}):
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+                        {investors.map((inv) => {
+                          const shareAmt = Math.round(
+                            pool * (totalPct > 0 ? Number(inv.share_percent || 0) / totalPct : 1 / investors.length)
+                          );
+                          return (
+                            <div key={inv.id} className="p-2.5 bg-white border border-slate-200 rounded-lg">
+                              <div className="font-semibold text-slate-800 truncate">{inv.full_name}</div>
+                              <div className="text-[11px] text-slate-500 font-num">{toBanglaDigits(inv.share_percent)}% শেয়ার</div>
+                              <div className="font-num tabular-nums font-bold text-[#0B5D38] mt-1">{formatBDT(shareAmt)}</div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Saved History */}
+                <div className="space-y-2">
+                  <h4 className="text-xs font-bold text-slate-700">পূর্ববর্তী বণ্টন ইতিহাস ({toBanglaDigits(profitDistributions.length)}টি)</h4>
+                  {profitDistributions.length === 0 ? (
+                    <p className="text-xs text-slate-400 py-3">এখনো কোনো লভ্যাংশ বণ্টন রেকর্ড সংরক্ষণ করা হয়নি।</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {profitDistributions.map((dist) => {
+                        let items: Array<{ investorCode: string; fullName: string; sharePercent: number; amount: number }> = [];
+                        try {
+                          items = JSON.parse(dist.breakdown_json || '[]');
+                        } catch {
+                          items = [];
+                        }
+                        return (
+                          <div key={dist.id} className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <span className="font-bold text-slate-900">{dist.period_label}</span>
+                                <span className="mx-2 text-slate-400">·</span>
+                                <span className="font-num font-bold text-[#0B5D38]">{formatBDT(dist.total_pool)}</span>
+                                {dist.note && <span className="ml-2 text-slate-500">({dist.note})</span>}
+                              </div>
+                              <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                                <span>{formatBanglaDateTime(dist.created_at)} · {dist.distributed_by}</span>
+                                {isAdminAccess && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteProfitDistribution(dist.id)}
+                                    className="p-1 text-slate-400 hover:text-red-600"
+                                    title="রেকর্ড মুছুন"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {items.map((it, idx) => (
+                                <div key={idx} className="px-2.5 py-1 bg-white border border-slate-200 rounded text-[11px]">
+                                  <span className="font-semibold text-slate-800">{it.fullName}</span>:{' '}
+                                  <strong className="font-num text-[#0B5D38]">{formatBDT(it.amount)}</strong>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           )}
 
@@ -4656,6 +5599,112 @@ export function AdminConsole({
                     </label>
                   </div>
                 </div>
+              </div>
+
+              {/* Flexible Rural Month Closing Lock Panel */}
+              <div className="no-print bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                      <Lock className="w-4 h-4 text-[#0B5D38]" />
+                      নমনীয় মাস ক্লোজিং লক (Month Closing Lock)
+                    </h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      হিসাব সুরক্ষার জন্য কোনো মাস ক্লোজ (লক) করে রাখতে পারেন; আবার গ্রামাঞ্চলে কেউ দেরিতে কিস্তি দিলে মানবিক কারণে অ্যাডমিনরা যেকোনো সময় মাসটি আনলক করতে পারবেন।
+                    </p>
+                  </div>
+                </div>
+
+                {lockActionMsg && (
+                  <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-semibold text-[#0B5D38]">
+                    {lockActionMsg}
+                  </div>
+                )}
+
+                {isAdminAccess && (
+                  <div className="flex flex-wrap items-end gap-2 text-xs">
+                    <div>
+                      <label className="block text-[11px] text-slate-600 mb-1">মাস নির্বাচন</label>
+                      <input
+                        type="month"
+                        value={lockMonthInput}
+                        onChange={(e) => e.target.value && setLockMonthInput(e.target.value)}
+                        className="px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-[200px]">
+                      <label className="block text-[11px] text-slate-600 mb-1">কারণ / মন্তব্য (ঐচ্ছিক)</label>
+                      <input
+                        type="text"
+                        value={lockNoteInput}
+                        onChange={(e) => setLockNoteInput(e.target.value)}
+                        placeholder="যেমন: মাসিক হিসাব সমাপ্ত বা মানবিক কারণে বিলম্বিত কিস্তি এন্ট্রির জন্য খোলা"
+                        className="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    {(() => {
+                      const existing = monthLocks.find((ml) => ml.ym === lockMonthInput);
+                      const isCurrentlyLocked = Boolean(existing && Number(existing.is_locked) === 1);
+                      return (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={togglingLockYm === lockMonthInput}
+                            onClick={() => handleToggleMonthLock(lockMonthInput, !isCurrentlyLocked)}
+                            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg font-semibold text-white whitespace-nowrap ${
+                              isCurrentlyLocked
+                                ? 'bg-amber-600 hover:bg-amber-700'
+                                : 'bg-[#0B5D38] hover:bg-[#074227]'
+                            } disabled:opacity-50`}
+                          >
+                            {isCurrentlyLocked ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                            {isCurrentlyLocked ? 'মাসটি আনলক করুন' : 'মাসটি ক্লোজ (লক) করুন'}
+                          </button>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
+
+                {monthLocks.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100 text-xs">
+                    {monthLocks.map((ml) => {
+                      const locked = Number(ml.is_locked) === 1;
+                      return (
+                        <div
+                          key={ml.ym}
+                          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border ${
+                            locked
+                              ? 'bg-red-50/70 border-red-200 text-red-900'
+                              : 'bg-emerald-50/70 border-emerald-200 text-[#0B5D38]'
+                          }`}
+                        >
+                          {locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                          <span className="font-semibold">{formatBanglaMonthYm(ml.ym)}</span>
+                          <span className="text-[11px] opacity-80">
+                            ({locked ? 'লকড' : 'খোলা'}){ml.note ? ` · ${ml.note}` : ''}
+                          </span>
+                          {isAdminAccess && (
+                            <button
+                              type="button"
+                              disabled={togglingLockYm === ml.ym}
+                              onClick={() =>
+                                handleToggleMonthLock(
+                                  ml.ym,
+                                  !locked,
+                                  locked ? 'মানবিক / জরুরি এন্ট্রির জন্য আনলক' : 'মাসিক হিসাব লক'
+                                )
+                              }
+                              className="ml-1 px-2 py-0.5 text-[11px] font-semibold bg-white border border-slate-300 rounded hover:bg-slate-100 text-slate-800"
+                            >
+                              {locked ? 'আনলক' : 'লক'}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div id="print-surface" className="print-a4 bg-white border border-slate-200 rounded-xl p-8 space-y-6">
@@ -6697,11 +7746,40 @@ export function AdminConsole({
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
                   />
                 </div>
+                <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+                  <span className="text-slate-700 font-medium">গ্রাহকের NID / কাগজপত্রের ছবি (ঐচ্ছিক)</span>
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-slate-300 hover:bg-slate-100 rounded cursor-pointer font-medium">
+                      <Paperclip className="w-3.5 h-3.5 text-[#0B5D38]" />
+                      {newMember.nidDocUrl ? 'NID কপি পরিবর্তন' : 'NID কপি যুক্ত করুন'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          const compressed = await compressImageToDataUrl(f);
+                          setNewMember({ ...newMember, nidDocUrl: compressed });
+                        }}
+                      />
+                    </label>
+                    {newMember.nidDocUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setNewMember({ ...newMember, nidDocUrl: '' })}
+                        className="text-red-600 hover:underline"
+                      >
+                        মুছুন
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
               <div className="pt-3 border-t border-slate-200 space-y-2">
                 <div className="font-semibold text-slate-800">
-                  প্রাথমিক ঋণ তথ্য (নিয়ম: প্রতিটি ঋণ ১২ মাসের কিস্তিতে; ০ দিলে শুধু সদস্য তৈরি হবে)
+                  প্রাথমিক ঋণ ও জামিনদারের তথ্য (নিয়ম: প্রতিটি ঋণ ১২ মাসের কিস্তিতে; ০ দিলে শুধু সদস্য তৈরি হবে)
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div>
@@ -6765,6 +7843,74 @@ export function AdminConsole({
                       onChange={(e) => setNewMember({ ...newMember, purpose: e.target.value })}
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
                     />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 mb-1">জামিনদারের নাম</label>
+                    <input
+                      type="text"
+                      value={newMember.guarantorName}
+                      onChange={(e) => setNewMember({ ...newMember, guarantorName: e.target.value })}
+                      placeholder="গ্যারান্টার / জামিনদার"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 mb-1">জামিনদারের মোবাইল</label>
+                    <input
+                      type="text"
+                      value={newMember.guarantorPhone}
+                      onChange={(e) => setNewMember({ ...newMember, guarantorPhone: e.target.value })}
+                      placeholder="01XXXXXXXXX"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 mb-1">জামিনদারের NID</label>
+                    <input
+                      type="text"
+                      value={newMember.guarantorNid}
+                      onChange={(e) => setNewMember({ ...newMember, guarantorNid: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-slate-600 mb-1">গ্রাহকের সাথে সম্পর্ক</label>
+                    <input
+                      type="text"
+                      value={newMember.guarantorRelation}
+                      onChange={(e) => setNewMember({ ...newMember, guarantorRelation: e.target.value })}
+                      placeholder="যেমন: ভাই, স্বামী, প্রতিবেশী"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+                  <span className="text-slate-700 font-medium">ঋণ চুক্তিপত্র / স্ট্যাম্প নথির ছবি</span>
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-slate-300 hover:bg-slate-100 rounded cursor-pointer font-medium">
+                      <Paperclip className="w-3.5 h-3.5 text-[#0B5D38]" />
+                      {newMember.documentUrl ? 'চুক্তিপত্র পরিবর্তন' : 'চুক্তিপত্র যুক্ত করুন'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          const compressed = await compressImageToDataUrl(f);
+                          setNewMember({ ...newMember, documentUrl: compressed });
+                        }}
+                      />
+                    </label>
+                    {newMember.documentUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setNewMember({ ...newMember, documentUrl: '' })}
+                        className="text-red-600 hover:underline"
+                      >
+                        মুছুন
+                      </button>
+                    )}
                   </div>
                 </div>
                 <datalist id="surjodoy-operators-list">
@@ -7019,6 +8165,73 @@ export function AdminConsole({
                     onChange={(e) => setNewLoanForm({ ...newLoanForm, purpose: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
                   />
+                </div>
+                <div>
+                  <label className="block text-slate-600 mb-1">জামিনদারের নাম</label>
+                  <input
+                    type="text"
+                    value={newLoanForm.guarantorName}
+                    onChange={(e) => setNewLoanForm({ ...newLoanForm, guarantorName: e.target.value })}
+                    placeholder="জামিনদার / গ্যারান্টার"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 mb-1">জামিনদারের মোবাইল</label>
+                  <input
+                    type="text"
+                    value={newLoanForm.guarantorPhone}
+                    onChange={(e) => setNewLoanForm({ ...newLoanForm, guarantorPhone: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 mb-1">জামিনদারের NID</label>
+                  <input
+                    type="text"
+                    value={newLoanForm.guarantorNid}
+                    onChange={(e) => setNewLoanForm({ ...newLoanForm, guarantorNid: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 mb-1">সম্পর্ক</label>
+                  <input
+                    type="text"
+                    value={newLoanForm.guarantorRelation}
+                    onChange={(e) => setNewLoanForm({ ...newLoanForm, guarantorRelation: e.target.value })}
+                    placeholder="ভাই, স্বামী, প্রতিবেশী..."
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+                <span className="text-slate-700 font-medium">ঋণ চুক্তিপত্র / নথির ছবি</span>
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-slate-300 hover:bg-slate-100 rounded cursor-pointer font-medium">
+                    <Paperclip className="w-3.5 h-3.5 text-[#0B5D38]" />
+                    {newLoanForm.documentUrl ? 'নথি পরিবর্তন' : 'নথি যুক্ত করুন'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        const compressed = await compressImageToDataUrl(f);
+                        setNewLoanForm({ ...newLoanForm, documentUrl: compressed });
+                      }}
+                    />
+                  </label>
+                  {newLoanForm.documentUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setNewLoanForm({ ...newLoanForm, documentUrl: '' })}
+                      className="text-red-600 hover:underline"
+                    >
+                      মুছুন
+                    </button>
+                  )}
                 </div>
               </div>
               {modalError && (
@@ -7401,6 +8614,21 @@ export function AdminConsole({
                     <MessageCircle className="w-3.5 h-3.5" />
                     WhatsApp
                   </a>
+                  {detailMember.nid_doc_url && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDocPreview({
+                          title: `${detailMember.name} (${detailMember.member_no}) — NID কপি`,
+                          url: detailMember.nid_doc_url || '',
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100"
+                    >
+                      <Paperclip className="w-3.5 h-3.5 text-[#0B5D38]" />
+                      NID কপি
+                    </button>
+                  )}
                   {canMutate && (
                     <button
                       type="button"
@@ -7576,6 +8804,35 @@ export function AdminConsole({
                           <span>আইডি বদলালে প্রথম ঋণ কোডও আপডেট করুন</span>
                         </label>
                       </div>
+                      <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-2 p-2 bg-white border border-slate-200 rounded-lg">
+                        <span className="text-slate-700 font-medium">গ্রাহকের NID / কাগজপত্রের ছবি</span>
+                        <div className="flex items-center gap-2">
+                          <label className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-50 border border-slate-300 hover:bg-slate-100 rounded cursor-pointer font-medium">
+                            <Paperclip className="w-3.5 h-3.5 text-[#0B5D38]" />
+                            {editMemberForm.nidDocUrl ? 'NID কপি পরিবর্তন' : 'NID কপি আপলোড'}
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={async (e) => {
+                                const f = e.target.files?.[0];
+                                if (!f) return;
+                                const compressed = await compressImageToDataUrl(f);
+                                setEditMemberForm({ ...editMemberForm, nidDocUrl: compressed });
+                              }}
+                            />
+                          </label>
+                          {editMemberForm.nidDocUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setEditMemberForm({ ...editMemberForm, nidDocUrl: '' })}
+                              className="text-red-600 hover:underline"
+                            >
+                              মুছুন
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
                     <button
                       type="submit"
@@ -7726,6 +8983,24 @@ export function AdminConsole({
                                     + কিস্তি আদায়
                                   </button>
                                 )}
+                                {isAdminAccess && loan.status !== 'closed' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setModalError('');
+                                      setSettleRebate('0');
+                                      setSettleMethod('cash');
+                                      setSettleTrxId('');
+                                      setSettleNotes('');
+                                      setSettleTargetLoan({ member: detailMember, loan });
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 hover:bg-amber-100 rounded-md"
+                                    title="এককালীন পরিশোধ বা ছাড়সহ আগেভাগে ঋণ নিষ্পত্তি"
+                                  >
+                                    <BadgePercent className="w-3 h-3" />
+                                    নিষ্পত্তি / ছাড়
+                                  </button>
+                                )}
                                 {isAdminAccess && (
                                   <>
                                     <button
@@ -7742,7 +9017,12 @@ export function AdminConsole({
                                                 totalInstallments: String(loan.total_installments),
                                                 frequency: loan.frequency,
                                                 purpose: loan.purpose || '',
-                                                operatorName: loan.operator_name || loan.guarantor_name || '',
+                                                operatorName: loan.operator_name || '',
+                                                guarantorName: loan.guarantor_name || '',
+                                                guarantorPhone: loan.guarantor_phone || '',
+                                                guarantorNid: loan.guarantor_nid || '',
+                                                guarantorRelation: loan.guarantor_relation || '',
+                                                documentUrl: loan.document_url || '',
                                                 notes: loan.notes || '',
                                                 nextDueDate: (loan.next_due_date || '').slice(0, 10),
                                                 status: loan.status,
@@ -7897,21 +9177,85 @@ export function AdminConsole({
                                       className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded"
                                     />
                                   </div>
+                                  <div>
+                                    <label className="block text-[11px] text-slate-600 mb-0.5">জামিনদারের নাম</label>
+                                    <input
+                                      type="text"
+                                      value={editingLoan.guarantorName}
+                                      onChange={(e) => setEditingLoan({ ...editingLoan, guarantorName: e.target.value })}
+                                      className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] text-slate-600 mb-0.5">জামিনদারের মোবাইল</label>
+                                    <input
+                                      type="text"
+                                      value={editingLoan.guarantorPhone}
+                                      onChange={(e) => setEditingLoan({ ...editingLoan, guarantorPhone: e.target.value })}
+                                      className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded font-mono"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] text-slate-600 mb-0.5">জামিনদারের NID</label>
+                                    <input
+                                      type="text"
+                                      value={editingLoan.guarantorNid}
+                                      onChange={(e) => setEditingLoan({ ...editingLoan, guarantorNid: e.target.value })}
+                                      className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded font-mono"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] text-slate-600 mb-0.5">জামিনদারের সম্পর্ক</label>
+                                    <input
+                                      type="text"
+                                      value={editingLoan.guarantorRelation}
+                                      onChange={(e) => setEditingLoan({ ...editingLoan, guarantorRelation: e.target.value })}
+                                      className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded"
+                                    />
+                                  </div>
                                 </div>
-                                <div className="flex items-center gap-2">
-                                  <button
-                                    type="submit"
-                                    className="px-3 py-1.5 bg-[#0B5D38] text-white font-semibold rounded"
-                                  >
-                                    সংশোধন সংরক্ষণ করুন
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingLoan(null)}
-                                    className="px-3 py-1.5 bg-slate-200 text-slate-700 rounded"
-                                  >
-                                    বাতিল
-                                  </button>
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                  <div className="flex items-center gap-2">
+                                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-slate-300 hover:bg-slate-100 rounded cursor-pointer text-[11px] font-medium">
+                                      <Paperclip className="w-3 h-3 text-[#0B5D38]" />
+                                      {editingLoan.documentUrl ? 'চুক্তিপত্র পরিবর্তন' : 'চুক্তিপত্র যুক্ত করুন'}
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        className="hidden"
+                                        onChange={async (e) => {
+                                          const f = e.target.files?.[0];
+                                          if (!f) return;
+                                          const compressed = await compressImageToDataUrl(f);
+                                          setEditingLoan({ ...editingLoan, documentUrl: compressed });
+                                        }}
+                                      />
+                                    </label>
+                                    {editingLoan.documentUrl && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingLoan({ ...editingLoan, documentUrl: '' })}
+                                        className="text-[11px] text-red-600 hover:underline"
+                                      >
+                                        নথি মুছুন
+                                      </button>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="submit"
+                                      className="px-3 py-1.5 bg-[#0B5D38] text-white font-semibold rounded"
+                                    >
+                                      সংশোধন সংরক্ষণ করুন
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingLoan(null)}
+                                      className="px-3 py-1.5 bg-slate-200 text-slate-700 rounded"
+                                    >
+                                      বাতিল
+                                    </button>
+                                  </div>
                                 </div>
                               </form>
                             )}
@@ -7953,6 +9297,41 @@ export function AdminConsole({
                               </span>
                             </div>
                           </div>
+
+                          {(loan.guarantor_name || loan.guarantor_phone || loan.document_url || Number(loan.rebate_amount || 0) > 0) && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5">
+                              <div className="flex flex-wrap items-center gap-3 text-slate-700">
+                                {loan.guarantor_name && (
+                                  <span>
+                                    জামিনদার: <strong>{loan.guarantor_name}</strong>
+                                    {loan.guarantor_relation ? ` (${loan.guarantor_relation})` : ''}
+                                    {loan.guarantor_phone ? ` · ${toBanglaDigits(loan.guarantor_phone)}` : ''}
+                                    {loan.guarantor_nid ? ` · NID: ${toBanglaDigits(loan.guarantor_nid)}` : ''}
+                                  </span>
+                                )}
+                                {Number(loan.rebate_amount || 0) > 0 && (
+                                  <span className="text-[#0B5D38] font-semibold">
+                                    নিষ্পত্তি ছাড়: {formatBDT(Number(loan.rebate_amount || 0))}
+                                  </span>
+                                )}
+                              </div>
+                              {loan.document_url && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDocPreview({
+                                      title: `${loan.loan_code} — ঋণ চুক্তিপত্র ও নথি`,
+                                      url: loan.document_url || '',
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 text-[#0B5D38] font-semibold hover:underline"
+                                >
+                                  <Paperclip className="w-3 h-3" />
+                                  নথি / চুক্তিপত্র দেখুন
+                                </button>
+                              )}
+                            </div>
+                          )}
 
                           {loan.notes && (
                             <div className="text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
@@ -8155,6 +9534,22 @@ export function AdminConsole({
                                     </div>
                                   ) : (
                                     <div className="inline-flex items-center gap-1">
+                                      <a
+                                        href={buildWhatsAppReceiptUrl(
+                                          detailMember.phone,
+                                          `সূর্যোদয় ক্ষুদ্রঋণ: প্রিয় ${detailMember.name} (${detailMember.member_no}), আপনার ${toBanglaDigits(
+                                            ins.installment_no
+                                          )} নং কিস্তি ${formatBDT(ins.amount)} জমা হয়েছে। রসিদ: ${ins.receipt_no}, মোট বকেয়া: ${formatBDT(
+                                            lifetimeDue
+                                          )}।`
+                                        )}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="p-1 text-emerald-700 hover:text-emerald-900"
+                                        title="WhatsApp-এ রসিদ পাঠান"
+                                      >
+                                        <MessageCircle className="w-3.5 h-3.5" />
+                                      </a>
                                       <button
                                         type="button"
                                         onClick={() =>
@@ -9007,6 +10402,127 @@ export function AdminConsole({
         </div>
       )}
 
+      {/* Early Loan Settlement / Rebate Modal */}
+      {settleTargetLoan && (() => {
+        const rem = Math.max(0, Number(settleTargetLoan.loan.total_payable || 0) - Number(settleTargetLoan.loan.paid_amount || 0));
+        const rebateVal = Math.max(0, Math.min(rem, Math.round(Number(settleRebate || 0))));
+        const netPayable = Math.max(0, rem - rebateVal);
+        return (
+          <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md overflow-hidden shadow-xl">
+              <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">আগেভাগে ঋণ নিষ্পত্তি ও ছাড়</h3>
+                  <p className="text-xs text-slate-500">
+                    {settleTargetLoan.member.name} ({settleTargetLoan.member.member_no}) · {settleTargetLoan.loan.loan_code}
+                  </p>
+                </div>
+                <button type="button" onClick={() => setSettleTargetLoan(null)} className="p-1 text-slate-500">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <form onSubmit={handleSettleLoanEarly} className="p-5 space-y-3.5 text-xs">
+                <div className="grid grid-cols-3 gap-2 p-3 bg-slate-50 border border-slate-200 rounded-lg font-num tabular-nums">
+                  <div>
+                    <div className="text-[11px] text-slate-500">বর্তমান বকেয়া</div>
+                    <div className="font-bold text-slate-900 text-sm">{formatBDT(rem)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500">ছাড় (Rebate)</div>
+                    <div className="font-bold text-amber-700 text-sm">{formatBDT(rebateVal)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500">নিট আদায়</div>
+                    <div className="font-bold text-[#0B5D38] text-sm">{formatBDT(netPayable)}</div>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-medium mb-1">সার্ভিস চার্জ / সুদ ছাড় (৳)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={rem}
+                    value={settleRebate}
+                    onChange={(e) => setSettleRebate(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-700 font-medium mb-1">মাধ্যম</label>
+                    <select
+                      value={settleMethod}
+                      onChange={(e) => setSettleMethod(e.target.value as typeof settleMethod)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                    >
+                      <option value="cash">নগদ ক্যাশ</option>
+                      <option value="bkash">বিকাশ</option>
+                      <option value="nagad">নগদ (Nagad)</option>
+                      <option value="rocket">রকেট</option>
+                      <option value="bank">ব্যাংক</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-slate-700 font-medium mb-1">TrxID (ঐচ্ছিক)</label>
+                    <input
+                      type="text"
+                      value={settleTrxId}
+                      onChange={(e) => setSettleTrxId(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-slate-700 font-medium mb-1">মন্তব্য</label>
+                  <input
+                    type="text"
+                    value={settleNotes}
+                    onChange={(e) => setSettleNotes(e.target.value)}
+                    placeholder="আগেভাগে এককালীন পরিশোধ"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                  />
+                </div>
+                {modalError && (
+                  <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-red-700">{modalError}</div>
+                )}
+                <button
+                  type="submit"
+                  disabled={submittingAction}
+                  className="w-full py-2.5 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-50"
+                >
+                  {submittingAction ? 'নিষ্পত্তি হচ্ছে...' : `চূড়ান্ত নিষ্পত্তি করুন (${formatBDT(netPayable)})`}
+                </button>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Attached Document / NID Lightbox Modal */}
+      {docPreview && (
+        <div className="fixed inset-0 z-[75] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 max-w-2xl w-full overflow-hidden shadow-2xl">
+            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+              <div className="text-sm font-bold text-slate-900 truncate">{docPreview.title}</div>
+              <button
+                type="button"
+                onClick={() => setDocPreview(null)}
+                className="p-1 text-slate-500 hover:text-slate-900 rounded"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 bg-slate-100 flex items-center justify-center max-h-[75vh] overflow-auto">
+              <img
+                src={docPreview.url}
+                alt={docPreview.title}
+                className="max-w-full max-h-[68vh] object-contain rounded-lg border border-slate-200 bg-white"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {printData && <PrintModal data={printData} onClose={() => setPrintData(null)} allowSealToggle />}
 
       {/* Sticky Mobile Bottom Quick Navigation Bar (< 1024px) */}
@@ -9036,6 +10552,16 @@ export function AdminConsole({
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab('collection')}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
+            activeTab === 'collection' ? 'text-[#0B5D38]' : 'text-slate-500'
+          }`}
+        >
+          <ClipboardList className="w-4 h-4" />
+          <span>কালেকশন</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('payments')}
           className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
             activeTab === 'payments' ? 'text-[#0B5D38]' : 'text-slate-500'
@@ -9048,16 +10574,6 @@ export function AdminConsole({
               {toBanglaDigits(pendingPayments.length)}
             </span>
           )}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('ledger')}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
-            activeTab === 'ledger' ? 'text-[#0B5D38]' : 'text-slate-500'
-          }`}
-        >
-          <FileSpreadsheet className="w-4 h-4" />
-          <span>আয়-ব্যয়</span>
         </button>
         <button
           type="button"
