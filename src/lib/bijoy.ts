@@ -388,7 +388,15 @@ export function convertBijoyToUnicode(input: string): string {
     .replace(/kvn\s+Rvjvj/g, 'শাহ জালাল')
     .replace(/370\s+Kwc\s+eB/g, '৩৭০ কপি বই')
     .replace(/KvPucyi/g, 'কাঁচপুর')
-    .replace(/KvPcyi/g, 'কাঁচপুর');
+    .replace(/KvPcyi/g, 'কাঁচপুর')
+    .replace(/কক্স বাজার ষ্ঠমণ/g, 'কক্সবাজার ভ্রমণ')
+    .replace(/সেল্ক্লে\^র/g, 'সেপ্টেম্বর')
+    .replace(/নভ্লে\^র/g, 'নভেম্বর')
+    .replace(/ডিস্লে\^র/g, 'ডিসেম্বর')
+    .replace(/মণ্ঠুরষ্ণল/g, 'মঞ্জুরুল')
+    .replace(/মাজহারষ্ণল/g, 'মাজহারুল')
+    .replace(/নজরষ্ণল/g, 'নজরুল')
+    .replace(/জু্ল্রান/g, 'জুম্মান');
 
   // If the entire string is already clean Unicode Bangla after known fixes, avoid altering numbers like "20K"
   if (/[\u0980-\u09FF]/.test(text) && !/[†‡‰Š‹Œ•–—™š›œŸ¡¢£¤¥¦§¨©ª«¬®¯°±²³´µ¶¸¹º»¼½¾¿À-ÿ`]/.test(text)) {

@@ -11,7 +11,7 @@ export const CLIENT_DEFAULT_SITE_CONTENT: SiteContent = {
       subtitle:
         'বন্দর, মদনগঞ্জ, নবীগঞ্জ ও সোনাকান্দার স্থানীয় ব্যবসায়ী, হকার ও শ্রমজীবী পরিবারগুলোর ব্যবসায়িক পুঁজি বাড়াতে সহজ শর্তে ও মানবিক তত্ত্বাবধানে ক্ষুদ্রঋণ সেবা।',
       location: 'বন্দর ও শীতলক্ষ্যা বাণিজ্য অঞ্চল',
-      imageUrl: 'illustration://river-commerce',
+      imageUrl: '/assets/aistudio/image_84d522ea.png',
     },
     {
       id: 'slide-2',

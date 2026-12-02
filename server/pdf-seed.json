@@ -369,7 +369,7 @@
     {
       "serial": 19,
       "month": "মার্চ",
-      "description": "মণ্ঠুরষ্ণল ইসলাম",
+      "description": "মঞ্জুরুল ইসলাম",
       "amount": 300
     },
     {
@@ -399,7 +399,7 @@
     {
       "serial": 24,
       "month": "এপ্রিল",
-      "description": "মাজহারষ্ণল ইসলাম",
+      "description": "মাজহারুল ইসলাম",
       "amount": 300
     },
     {
@@ -471,7 +471,7 @@
     {
       "serial": 36,
       "month": "জুলাই",
-      "description": "আবু সিন্দিক",
+      "description": "আবু সিদ্দিক",
       "amount": 300
     },
     {
@@ -483,7 +483,7 @@
     {
       "serial": 38,
       "month": "জুলাই",
-      "description": "নজরষ্ণল ইসলাম",
+      "description": "নজরুল ইসলাম",
       "amount": 300
     },
     {
@@ -495,7 +495,7 @@
     {
       "serial": 40,
       "month": "জুলাই",
-      "description": "সাদ্বার",
+      "description": "সাত্তার",
       "amount": 300
     },
     {
@@ -549,7 +549,7 @@
     {
       "serial": 49,
       "month": "আগস্ট",
-      "description": "জু্ল্রান",
+      "description": "জুম্মান",
       "amount": 300
     },
     {
@@ -560,43 +560,43 @@
     },
     {
       "serial": 51,
-      "month": "সেল্ক্লে^র",
+      "month": "সেপ্টেম্বর",
       "description": "মোঃ রনি (অটো চালক)",
       "amount": 200
     },
     {
       "serial": 52,
-      "month": "সেল্ক্লে^র",
+      "month": "সেপ্টেম্বর",
       "description": "রুহুল আমিন হালদার",
       "amount": 200
     },
     {
       "serial": 53,
-      "month": "সেল্ক্লে^র",
+      "month": "সেপ্টেম্বর",
       "description": "আবুল বাশার",
       "amount": 300
     },
     {
       "serial": 54,
-      "month": "সেল্ক্লে^র",
+      "month": "সেপ্টেম্বর",
       "description": "আরমান (জাকির)",
       "amount": 300
     },
     {
       "serial": 55,
-      "month": "সেল্ক্লে^র",
+      "month": "সেপ্টেম্বর",
       "description": "ইয়াকুব ৩০",
       "amount": 300
     },
     {
       "serial": 56,
-      "month": "সেল্ক্লে^র",
+      "month": "সেপ্টেম্বর",
       "description": "মরিয়ম-২",
       "amount": 300
     },
     {
       "serial": 57,
-      "month": "সেল্ক্লে^র",
+      "month": "সেপ্টেম্বর",
       "description": "মোঃ আনোয়ার (আরিফ)",
       "amount": 300
     },
@@ -615,7 +615,7 @@
     {
       "serial": 60,
       "month": "অক্টোবর",
-      "description": "সেলিনা (রাযে়রবাগ)",
+      "description": "সেলিনা (রায়েরবাগ)",
       "amount": 300
     },
     {
@@ -638,74 +638,74 @@
     },
     {
       "serial": 64,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "মামুন",
       "amount": 300
     },
     {
       "serial": 65,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "হৃদয়",
       "amount": 300
     },
     {
       "serial": 66,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "শাহ জালাল",
       "amount": 300
     },
     {
       "serial": 67,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "ইসমাইল",
       "amount": 300
     },
     {
       "serial": 68,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "রানা",
       "amount": 200
     },
     {
       "serial": 69,
-      "month": "ডিস্লে^র",
-      "description": "শামীম ২০ক",
+      "month": "ডিসেম্বর",
+      "description": "শামীম ২০ হাজার",
       "amount": 300
     },
     {
       "serial": 70,
-      "month": "ডিস্লে^র",
-      "description": "শফিকুল মালিভিটা ২০ক",
+      "month": "ডিসেম্বর",
+      "description": "শফিকুল মালিভিটা ২০ হাজার",
       "amount": 300
     },
     {
       "serial": 71,
-      "month": "ডিস্লে^র",
-      "description": "আশলাম কামতাল ২০ক",
+      "month": "ডিসেম্বর",
+      "description": "আশলাম কামতাল ২০ হাজার",
       "amount": 300
     },
     {
       "serial": 72,
-      "month": "ডিস্লে^র",
-      "description": "রনি কামতাল ৪০ক",
+      "month": "ডিসেম্বর",
+      "description": "রনি কামতাল ৪০ হাজার",
       "amount": 300
     },
     {
       "serial": 73,
-      "month": "ডিস্লে^র",
-      "description": "মাজহারষ্ণল ইসলাম ৫০ক",
+      "month": "ডিসেম্বর",
+      "description": "মাজহারুল ইসলাম ৫০ হাজার",
       "amount": 300
     },
     {
       "serial": 74,
-      "month": "ডিস্লে^র",
-      "description": "সিফাত (শিরিনা) ৩০ক",
+      "month": "ডিসেম্বর",
+      "description": "সিফাত (শিরিনা) ৩০ হাজার",
       "amount": 300
     },
     {
       "serial": 75,
-      "month": "ডিস্লে^র",
-      "description": "রায়হান ২০ক",
+      "month": "ডিসেম্বর",
+      "description": "রায়হান ২০ হাজার",
       "amount": 300
     },
     {
@@ -735,7 +735,7 @@
     {
       "serial": 80,
       "month": "ফেব্রুয়ারি",
-      "description": "শামীম ১০ক",
+      "description": "শামীম ১০ হাজার",
       "amount": 200
     },
     {
@@ -819,7 +819,7 @@
     {
       "serial": 94,
       "month": "এপ্রিল",
-      "description": "সাদ্বার-২",
+      "description": "সাত্তার-২",
       "amount": 200
     },
     {
@@ -873,7 +873,7 @@
     {
       "serial": 103,
       "month": "মে",
-      "description": "সাদ্বার-২",
+      "description": "সাত্তার-২",
       "amount": 400
     },
     {
@@ -891,7 +891,7 @@
     {
       "serial": 106,
       "month": "জুন",
-      "description": "আবু সিন্দিক",
+      "description": "আবু সিদ্দিক",
       "amount": 300
     },
     {
@@ -1016,25 +1016,25 @@
     },
     {
       "serial": 127,
-      "month": "সেল্ক্লে^র",
+      "month": "সেপ্টেম্বর",
       "description": "রনি (নবীর হোসেন) জরিমানা",
       "amount": 400
     },
     {
       "serial": 128,
-      "month": "সেল্ক্লে^র",
+      "month": "সেপ্টেম্বর",
       "description": "রেহেনা",
       "amount": 500
     },
     {
       "serial": 129,
-      "month": "সেল্ক্লে^র",
+      "month": "সেপ্টেম্বর",
       "description": "মরিয়ম",
       "amount": 400
     },
     {
       "serial": 130,
-      "month": "সেল্ক্লে^র",
+      "month": "সেপ্টেম্বর",
       "description": "অজয় কুমার",
       "amount": 400
     },
@@ -1064,25 +1064,25 @@
     },
     {
       "serial": 135,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "আঃ কাদির ইকবাল",
       "amount": 300
     },
     {
       "serial": 136,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "রুহুল আমিন হালদার",
       "amount": 300
     },
     {
       "serial": 137,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "সিফাত (শিরিনা)",
       "amount": 400
     },
     {
       "serial": 138,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "মোঃ কামাল",
       "amount": 300
     }
@@ -1205,7 +1205,7 @@
     {
       "serial": 20,
       "month": "মার্চ",
-      "description": "আল আমিন মণ্ঠুরষ্ণল ইসলাম",
+      "description": "আল আমিন মঞ্জুরুল ইসলাম",
       "amount": 100
     },
     {
@@ -1241,7 +1241,7 @@
     {
       "serial": 26,
       "month": "এপ্রিল",
-      "description": "মাজহারষ্ণল ইসলাম রায়হান",
+      "description": "মাজহারুল ইসলাম রায়হান",
       "amount": 100
     },
     {
@@ -1307,7 +1307,7 @@
     {
       "serial": 37,
       "month": "জুন",
-      "description": "মোসাঃ মরিয়ম আবু সিন্দিক",
+      "description": "মোসাঃ মরিয়ম আবু সিদ্দিক",
       "amount": 100
     },
     {
@@ -1325,13 +1325,13 @@
     {
       "serial": 40,
       "month": "জুলাই",
-      "description": "নজরষ্ণল ইসলাম শাহ আলী",
+      "description": "নজরুল ইসলাম শাহ আলী",
       "amount": 100
     },
     {
       "serial": 41,
       "month": "জুলাই",
-      "description": "সাদ্বার",
+      "description": "সাত্তার",
       "amount": 100
     },
     {
@@ -1385,7 +1385,7 @@
     {
       "serial": 50,
       "month": "আগস্ট",
-      "description": "জু্ল্রান",
+      "description": "জুম্মান",
       "amount": 100
     },
     {
@@ -1408,13 +1408,13 @@
     },
     {
       "serial": 54,
-      "month": "সেল্ক্লে^র",
+      "month": "সেপ্টেম্বর",
       "description": "রুহুল আমিন হালদার",
       "amount": 100
     },
     {
       "serial": 55,
-      "month": "সেল্ক্লে^র",
+      "month": "সেপ্টেম্বর",
       "description": "আবুল বাশার আরমান (জাকির)",
       "amount": 100
     },
@@ -1426,13 +1426,13 @@
     },
     {
       "serial": 57,
-      "month": "সেল্ক্লে^র",
+      "month": "সেপ্টেম্বর",
       "description": "ইয়াকুব ৩০",
       "amount": 100
     },
     {
       "serial": 58,
-      "month": "সেল্ক্লে^র",
+      "month": "সেপ্টেম্বর",
       "description": "মরিয়ম-২ মোঃ আনোয়ার (আরিফ)",
       "amount": 100
     },
@@ -1463,7 +1463,7 @@
     {
       "serial": 63,
       "month": "অক্টোবর",
-      "description": "সেলিনা (রাযে়রবাগ)",
+      "description": "সেলিনা (রায়েরবাগ)",
       "amount": 100
     },
     {
@@ -1486,7 +1486,7 @@
     },
     {
       "serial": 67,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "মামুন হৃদয়",
       "amount": 100
     },
@@ -1498,32 +1498,32 @@
     },
     {
       "serial": 69,
-      "month": "নভ্লে^র",
-      "description": "কক্স বাজার ষ্ঠমণ",
+      "month": "নভেম্বর",
+      "description": "কক্সবাজার ভ্রমণ",
       "amount": 20000
     },
     {
       "serial": 70,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "শাহ জালাল",
       "amount": 100
     },
     {
       "serial": 71,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "ইসমাইল",
       "amount": 100
     },
     {
       "serial": 72,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "রানা",
       "amount": 100
     },
     {
       "serial": 73,
-      "month": "নভ্লে^র",
-      "description": "৩৭০ কপি বই শামীম ২০K",
+      "month": "নভেম্বর",
+      "description": "৩৭০ কপি বই শামীম ২০ হাজার",
       "amount": 1850
     },
     {
@@ -1534,20 +1534,20 @@
     },
     {
       "serial": 75,
-      "month": "ডিস্লে^র",
-      "description": "শফিকুল মালিভিটা ২০ক",
+      "month": "ডিসেম্বর",
+      "description": "শফিকুল মালিভিটা ২০ হাজার",
       "amount": 100
     },
     {
       "serial": 76,
-      "month": "ডিস্লে^র",
-      "description": "আশলাম কামতাল ২০ক",
+      "month": "ডিসেম্বর",
+      "description": "আশলাম কামতাল ২০ হাজার",
       "amount": 100
     },
     {
       "serial": 77,
-      "month": "ডিস্লে^র",
-      "description": "রনি কামতাল ৪০ক মাজহারষ্ণল ইসলাম ৫০ক",
+      "month": "ডিসেম্বর",
+      "description": "রনি কামতাল ৪০ হাজার মাজহারুল ইসলাম ৫০ হাজার",
       "amount": 100
     },
     {
@@ -1558,14 +1558,14 @@
     },
     {
       "serial": 79,
-      "month": "ডিস্লে^র",
-      "description": "সিফাত (শিরিনা) ৩০ক",
+      "month": "ডিসেম্বর",
+      "description": "সিফাত (শিরিনা) ৩০ হাজার",
       "amount": 100
     },
     {
       "serial": 80,
-      "month": "ডিস্লে^র",
-      "description": "রায়হান ২০ক মাসুদ ভাই",
+      "month": "ডিসেম্বর",
+      "description": "রায়হান ২০ হাজার মাসুদ ভাই",
       "amount": 100
     },
     {
@@ -1595,7 +1595,7 @@
     {
       "serial": 85,
       "month": "ফেব্রুয়ারি",
-      "description": "শামীম ১০ক",
+      "description": "শামীম ১০ হাজার",
       "amount": 100
     },
     {
@@ -1673,7 +1673,7 @@
     {
       "serial": 98,
       "month": "এপ্রিল",
-      "description": "সাইম সাদ্বার-২",
+      "description": "সাইম সাত্তার-২",
       "amount": 100
     },
     {
@@ -1739,7 +1739,7 @@
     {
       "serial": 109,
       "month": "মে",
-      "description": "সাদ্বার-২",
+      "description": "সাত্তার-২",
       "amount": 150
     },
     {
@@ -1757,7 +1757,7 @@
     {
       "serial": 112,
       "month": "জুন",
-      "description": "আবু সিন্দিক আলআমনি",
+      "description": "আবু সিদ্দিক আলআমিন",
       "amount": 150
     },
     {
@@ -1894,13 +1894,13 @@
     },
     {
       "serial": 135,
-      "month": "সেল্ক্লে^র",
+      "month": "সেপ্টেম্বর",
       "description": "মরিয়ম",
       "amount": 150
     },
     {
       "serial": 136,
-      "month": "সেল্ক্লে^র",
+      "month": "সেপ্টেম্বর",
       "description": "অজয় কুমার শামীম-২ ইকবাল",
       "amount": 150
     },
@@ -1930,31 +1930,31 @@
     },
     {
       "serial": 141,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "আঃ কাদির ইকবাল",
       "amount": 150
     },
     {
       "serial": 142,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "রুহুল আমিন হালদার",
       "amount": 150
     },
     {
       "serial": 143,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "সিফাত (শিরিনা)",
       "amount": 150
     },
     {
       "serial": 144,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "মোঃ কামাল",
       "amount": 150
     },
     {
       "serial": 145,
-      "month": "নভ্লে^র",
+      "month": "নভেম্বর",
       "description": "২৮/১১/২৬ তারিখ সভায় খরচ",
       "amount": 300
     }
@@ -2011,7 +2011,7 @@
           "amount": 2000
         }
       ],
-      "notes": "প্রথম 2 জমা অগ্রীম নেওয়া হয়েছে। | ফেব্রু+মার্চ জমা করেনি।"
+      "notes": "প্রথম 2 জমা অগ্রিম নেওয়া হয়েছে। | ফেব্রু+মার্চ জমা করেনি।"
     },
     {
       "seq": 2,
@@ -2080,7 +2080,7 @@
           "amount": 1000
         }
       ],
-      "notes": "প্রথম মাসে অগ্রীম 1টি জমা হয়েছে"
+      "notes": "প্রথম মাসে অগ্রিম 1টি জমা হয়েছে"
     },
     {
       "seq": 3,
@@ -2287,7 +2287,7 @@
           "amount": 3000
         }
       ],
-      "notes": "1ম জমা অগ্রীম রাখা হয়েছে। | তাই ফেব্রু মাসে জমা করেনি"
+      "notes": "1ম জমা অগ্রিম রাখা হয়েছে। | তাই ফেব্রু মাসে জমা করেনি"
     },
     {
       "seq": 6,
@@ -2356,7 +2356,7 @@
           "amount": 5000
         }
       ],
-      "notes": "1ম জমা অগ্রীম রাখা হয়েছে। | তাই ফেব্রু মাসে জমা করেনি।"
+      "notes": "1ম জমা অগ্রিম রাখা হয়েছে। | তাই ফেব্রু মাসে জমা করেনি।"
     },
     {
       "seq": 7,
@@ -3258,7 +3258,7 @@
           "amount": 6000
         }
       ],
-      "notes": "Oct 25 2x deposit | Nov 25 6K"
+      "notes": "Oct 25 2x deposit | Nov 25 6 হাজার"
     },
     {
       "seq": 21,
@@ -4173,7 +4173,7 @@
           "amount": 15000
         }
       ],
-      "notes": "5x deposite at a time 30K"
+      "notes": "5x deposite at a time 30 হাজার"
     },
     {
       "seq": 36,
@@ -4636,7 +4636,7 @@
           "amount": 1500
         }
       ],
-      "notes": "Nov not deposit | Dec 25 not deposit | Jan 26 3K | Mar+June Unpaid"
+      "notes": "Nov not deposit | Dec 25 not deposit | Jan 26 3 হাজার | Mar+June Unpaid"
     },
     {
       "seq": 43,
@@ -4645,7 +4645,7 @@
       "name": "সাত্তার",
       "phone": "01700000043",
       "hasRealPhone": false,
-      "address": "আব্দুল জাবব্বার",
+      "address": "আব্দুল জব্বার",
       "operatorId": "direct",
       "operatorName": "প্রকল্প সরাসরি",
       "issueDate": "2025-07-22",

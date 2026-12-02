@@ -472,7 +472,7 @@ export function loadPdfSeed(): PdfSeedPayload | null {
   return null;
 }
 
-const BOOTSTRAP_VERSION = 'v2026_12_27_smp_r5';
+const BOOTSTRAP_VERSION = 'v2026_12_27_smp_r6';
 
 async function pgBatchInsert<T = Record<string, unknown>>(
   client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: T[] }> },
@@ -1770,6 +1770,23 @@ function cleanBijoyString(str: string): string {
     .replace(/উল্রাহ/g, 'উল্লাহ')
     .replace(/মো্রন্তাকিম/g, 'মোস্তাকিম')
     .replace(/রেহনো/g, 'রেহেনা')
+    .replace(/কক্স বাজার ষ্ঠমণ/g, 'কক্সবাজার ভ্রমণ')
+    .replace(/কক্সবাজার ষ্ঠমণ/g, 'কক্সবাজার ভ্রমণ')
+    .replace(/সেল্ক্লে\^র/g, 'সেপ্টেম্বর')
+    .replace(/নভ্লে\^র/g, 'নভেম্বর')
+    .replace(/ডিস্লে\^র/g, 'ডিসেম্বর')
+    .replace(/মণ্ঠুরষ্ণল/g, 'মঞ্জুরুল')
+    .replace(/মাজহারষ্ণল/g, 'মাজহারুল')
+    .replace(/নজরষ্ণল/g, 'নজরুল')
+    .replace(/জু্ল্রান/g, 'জুম্মান')
+    .replace(/আব্দুল জাবব্বার/g, 'আব্দুল জব্বার')
+    .replace(/সাদ্বার/g, 'সাত্তার')
+    .replace(/আবু সিন্দিক/g, 'আবু সিদ্দিক')
+    .replace(/আলআমনি/g, 'আলআমিন')
+    .replace(/রাযে়রবাগ/g, 'রায়েরবাগ')
+    .replace(/অগ্রীম/g, 'অগ্রিম')
+    .replace(/(\d+|[০-৯]+)ক(?=\s|$)/g, '$1 হাজার')
+    .replace(/(\d+|[০-৯]+)K(?=\s|$)/g, '$1 হাজার')
     .replace(/^3 টি খাতা বাবদ/g, '৩ টি খাতা বাবদ')
     .replace(/^02 টি খাতা/g, '০২ টি খাতা');
 }
@@ -1834,12 +1851,24 @@ async function runIdempotentDataRepairs(): Promise<void> {
     }
   }
 
-  const memberRows = await dbAll<{ id: number; name: string; address: string }>('SELECT id, name, address FROM members');
+  const memberRows = await dbAll<{ id: number; name: string; father_or_husband: string; address: string }>(
+    'SELECT id, name, father_or_husband, address FROM members'
+  );
   for (const m of memberRows) {
     const fixedName = cleanBijoyString(m.name || '');
+    const fixedFather = cleanBijoyString(m.father_or_husband || '');
     const fixedAddr = cleanBijoyString(m.address || '');
-    if (fixedName !== (m.name || '') || fixedAddr !== (m.address || '')) {
-      await dbRun('UPDATE members SET name = ?, address = ? WHERE id = ?', [fixedName, fixedAddr, m.id]);
+    if (
+      fixedName !== (m.name || '') ||
+      fixedFather !== (m.father_or_husband || '') ||
+      fixedAddr !== (m.address || '')
+    ) {
+      await dbRun('UPDATE members SET name = ?, father_or_husband = ?, address = ? WHERE id = ?', [
+        fixedName,
+        fixedFather,
+        fixedAddr,
+        m.id,
+      ]);
     }
   }
 
@@ -1849,6 +1878,14 @@ async function runIdempotentDataRepairs(): Promise<void> {
     const fixedNotes = cleanBijoyString(l.notes || '');
     if (fixedPurpose !== (l.purpose || '') || fixedNotes !== (l.notes || '')) {
       await dbRun('UPDATE loans SET purpose = ?, notes = ? WHERE id = ?', [fixedPurpose, fixedNotes, l.id]);
+    }
+  }
+
+  const invTxRows = await dbAll<{ id: number; note: string }>('SELECT id, note FROM investor_transactions');
+  for (const t of invTxRows) {
+    const fixedNote = cleanBijoyString(t.note || '');
+    if (fixedNote !== (t.note || '')) {
+      await dbRun('UPDATE investor_transactions SET note = ? WHERE id = ?', [fixedNote, t.id]);
     }
   }
 
@@ -1867,6 +1904,10 @@ async function runIdempotentDataRepairs(): Promise<void> {
       let changed = false;
       if (parsed.contact?.address && (parsed.contact.address.includes('১৪১০') || parsed.contact.address.includes('1410'))) {
         parsed.contact.address = parsed.contact.address.replace(/১৪১০/g, '১৪০০').replace(/1410/g, '1400');
+        changed = true;
+      }
+      if (Array.isArray(parsed.heroSlides) && parsed.heroSlides[0]?.imageUrl === 'illustration://river-commerce') {
+        parsed.heroSlides[0].imageUrl = '/assets/aistudio/image_84d522ea.png';
         changed = true;
       }
       if (!parsed.contact?.banglaQrMerchant) {

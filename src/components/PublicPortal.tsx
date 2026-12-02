@@ -12,9 +12,13 @@ import {
   CreditCard,
   FileText,
   KeyRound,
+  Lock,
   LogIn,
   Mail,
   MapPin,
+  Maximize2,
+  Menu,
+  Minus,
   Phone,
   Printer,
   Search,
@@ -103,7 +107,10 @@ export function PublicPortal({
 
   // Member Auth Modal (Customer Login / Activate Existing / Self-Registration ONLY)
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMinimized, setAuthModalMinimized] = useState(false);
   const [authTab, setAuthTab] = useState<'login' | 'activate' | 'register'>('login');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [policyModal, setPolicyModal] = useState<'privacy' | 'terms' | null>(null);
   const [loginId, setLoginId] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [actLookup, setActLookup] = useState('');
@@ -117,6 +124,14 @@ export function PublicPortal({
   const [regPassword, setRegPassword] = useState('');
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
+
+  const openAuthModal = (tab: 'login' | 'activate' | 'register') => {
+    setAuthTab(tab);
+    setAuthError('');
+    setAuthModalMinimized(false);
+    setAuthModalOpen(true);
+    setMobileNavOpen(false);
+  };
 
   // Authenticated Member Dashboard Data
   const [memberDash, setMemberDash] = useState<TrackResult | null>(null);
@@ -172,6 +187,30 @@ export function PublicPortal({
       handleTrackSearch(initialTrackQuery);
     }
   }, [initialTrackQuery]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (policyModal) {
+        setPolicyModal(null);
+        return;
+      }
+      if (payLoan) {
+        setPayLoan(null);
+        return;
+      }
+      if (authModalOpen) {
+        setAuthModalOpen(false);
+        setAuthModalMinimized(false);
+        return;
+      }
+      if (mobileNavOpen) {
+        setMobileNavOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [authModalOpen, payLoan, policyModal, mobileNavOpen]);
 
   useEffect(() => {
     if (authToken && authUser?.role === 'member') {
@@ -421,50 +460,51 @@ export function PublicPortal({
   const activeLedger = memberDash || trackData;
 
   return (
-    <div className="min-h-screen bg-white text-slate-900 flex flex-col">
-      {/* 3-Zone Institutional Top Navigation Bar (Zero Admin/Staff Login Buttons on Front Page) */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-8">
+    <div className="min-h-screen bg-white text-[#24352D] public-portal-shell flex flex-col">
+      {/* 3-Zone Institutional Top Navigation Bar */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-[#DCE5DF]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 sm:h-[68px] flex items-center justify-between gap-3 sm:gap-6">
           <a
             href="/"
             onClick={(e) => {
               e.preventDefault();
               setTrackData(null);
+              setMobileNavOpen(false);
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="flex items-center gap-2 text-base sm:text-lg font-bold tracking-tight text-[#0B5D38] whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 text-base sm:text-lg public-heading font-semibold tracking-tight text-[#064B32] whitespace-nowrap shrink-0"
           >
             <img
               src="/assets/aistudio/app-icon-favicon_77865b28.svg"
               alt="সূর্যোদয়"
-              className="w-8 h-8 rounded-lg object-contain"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-contain"
             />
             <span>সূর্যোদয় ক্ষুদ্রঋণ</span>
           </a>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
-            <a href="#about" className="hover:text-[#0B5D38] transition-colors whitespace-nowrap shrink-0">
+          <nav className="hidden lg:flex items-center gap-6 xl:gap-7 text-[15px] font-medium text-[#24352D]">
+            <a href="#about" className="hover:text-[#064B32] transition-colors whitespace-nowrap shrink-0">
               আমাদের সম্পর্কে
             </a>
-            <a href="#what-we-do" className="hover:text-[#0B5D38] transition-colors whitespace-nowrap shrink-0">
+            <a href="#what-we-do" className="hover:text-[#064B32] transition-colors whitespace-nowrap shrink-0">
               সেবাসমূহ
             </a>
-            <a href="#calculator" className="hover:text-[#0B5D38] transition-colors whitespace-nowrap shrink-0">
+            <a href="#calculator" className="hover:text-[#064B32] transition-colors whitespace-nowrap shrink-0">
               কিস্তি ক্যালকুলেটর
             </a>
-            <a href="#lookup" className="hover:text-[#0B5D38] transition-colors whitespace-nowrap shrink-0">
+            <a href="#lookup" className="hover:text-[#064B32] transition-colors whitespace-nowrap shrink-0">
               কিস্তি যাচাই
             </a>
-            <a href="#contact" className="hover:text-[#0B5D38] transition-colors whitespace-nowrap shrink-0">
+            <a href="#contact" className="hover:text-[#064B32] transition-colors whitespace-nowrap shrink-0">
               যোগাযোগ
             </a>
           </nav>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <PWAInstallButton compact />
             <a
               href="#lookup"
-              className="md:hidden inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-[#0B5D38] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex lg:hidden items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#064B32] bg-[#F5F8F6] hover:bg-[#E7F0EB] border border-[#DCE5DF] rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               <Search className="w-3.5 h-3.5" />
               কিস্তি যাচাই
@@ -475,7 +515,7 @@ export function PublicPortal({
                   <button
                     type="button"
                     onClick={onNavigateAdmin}
-                    className="px-3 sm:px-4 py-2 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    className="px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#064B32] hover:bg-[#043B29] rounded-lg transition-colors whitespace-nowrap shrink-0"
                   >
                     প্যানেলে ফিরুন
                   </button>
@@ -484,7 +524,7 @@ export function PublicPortal({
                   <button
                     type="button"
                     onClick={onNavigateInvestor}
-                    className="px-3 sm:px-4 py-2 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    className="px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#064B32] hover:bg-[#043B29] rounded-lg transition-colors whitespace-nowrap shrink-0"
                   >
                     বিনিয়োগ পোর্টাল
                   </button>
@@ -493,9 +533,9 @@ export function PublicPortal({
                   <button
                     type="button"
                     onClick={onNavigateMember}
-                    className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#064B32] hover:bg-[#043B29] rounded-lg transition-colors whitespace-nowrap shrink-0"
                   >
-                    <UserCheck className="w-3.5 h-3.5" />
+                    <UserCheck className="w-4 h-4" />
                     <span className="hidden sm:inline">আমার প্রোফাইল (A–Z)</span>
                     <span className="sm:hidden">প্রোফাইল</span>
                   </button>
@@ -503,7 +543,7 @@ export function PublicPortal({
                 <button
                   type="button"
                   onClick={onLogout}
-                  className="px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  className="px-3 py-2 text-xs font-medium text-[#24352D] bg-[#F5F8F6] hover:bg-[#E7EFEA] border border-[#DCE5DF] rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   লগআউট
                 </button>
@@ -511,191 +551,267 @@ export function PublicPortal({
             ) : (
               <button
                 type="button"
-                onClick={() => {
-                  setAuthTab('login');
-                  setAuthModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                onClick={() => openAuthModal('login')}
+                className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs sm:text-[14px] font-semibold text-white bg-[#064B32] hover:bg-[#043B29] rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
-                <LogIn className="w-3.5 h-3.5" />
+                <LogIn className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 গ্রাহক লগইন
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen((prev) => !prev)}
+              aria-label={mobileNavOpen ? 'মেনু বন্ধ করুন' : 'মেনু খুলুন'}
+              aria-expanded={mobileNavOpen}
+              className="lg:hidden p-2 text-[#24352D] hover:bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg transition-colors"
+            >
+              {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
           </div>
         </div>
+
+        {/* Clean Responsive Mobile Menu Drawer */}
+        {mobileNavOpen && (
+          <div className="lg:hidden border-t border-[#DCE5DF] bg-white px-4 py-4 space-y-2">
+            <div className="grid grid-cols-1 gap-1 text-[15px] font-medium text-[#24352D]">
+              {[
+                { href: '#lookup', label: 'তাৎক্ষণিক কিস্তি যাচাই' },
+                { href: '#about', label: 'আমাদের সম্পর্কে' },
+                { href: '#what-we-do', label: 'সেবাসমূহ' },
+                { href: '#calculator', label: 'কিস্তি ক্যালকুলেটর' },
+                { href: '#where-we-work', label: 'কার্যক্রম এলাকা' },
+                { href: '#faq', label: 'সাধারণ জিজ্ঞাসা' },
+                { href: '#contact', label: 'যোগাযোগ ও শাখা' },
+              ].map((link) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  onClick={() => setMobileNavOpen(false)}
+                  className="px-3 py-2.5 rounded-lg hover:bg-[#F5F8F6] hover:text-[#064B32] transition-colors"
+                >
+                  {link.label}
+                </a>
+              ))}
+            </div>
+            {!authUser && (
+              <div className="pt-2 border-t border-[#EDF2EE] flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('register')}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-white bg-[#FF861B] hover:bg-[#E87410] rounded-lg transition-colors"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  সদস্য নিবন্ধন
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('activate')}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-[#064B32] bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg transition-colors"
+                >
+                  <KeyRound className="w-4 h-4" />
+                  পুরোনো সক্রিয়
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </header>
 
       <main className="flex-1">
-        {/* Institutional Breadcrumb Strip (Inspired by BRAC Layout) */}
-        <div className="bg-slate-50 border-b border-slate-200">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
-            <span>{siteContent.heroBreadcrumb}</span>
-            <span className="text-[#0B5D38] font-medium">{siteContent.motto}</span>
+        {/* Clean Non-Overlapping Breadcrumb & Motto Bar */}
+        <div className="bg-[#F5F8F6] border-b border-[#DCE5DF]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-4 text-xs">
+            <span className="text-[#68776F] leading-relaxed">{siteContent.heroBreadcrumb}</span>
+            <span className="text-[#064B32] font-semibold shrink-0">{siteContent.motto}</span>
           </div>
         </div>
 
-        {/* Live Rotating Full-Width Editorial Hero Banner Carousel */}
+        {/* Option A: Premium Corporate Split Hero */}
         <section
-          aria-label="প্রকল্পের মাঠ পর্যায়ের আলোকচিত্র"
+          aria-label="প্রকল্প পরিচিতি ও মূল সেবা"
           onMouseEnter={() => setCarouselPaused(true)}
           onMouseLeave={() => setCarouselPaused(false)}
-          className="relative w-full h-[460px] sm:h-[520px] lg:h-[580px] overflow-hidden bg-slate-900"
+          className="bg-[#F5F8F6] border-b border-[#DCE5DF]"
         >
-          {slides.map((slide, idx) => {
-            const isActive = idx === safeSlideIdx;
-            const slideFallbackMap: IllustrationVariant[] = [
-              'river-commerce',
-              'shop-capital',
-              'women-enterprise',
-              'agri-farm',
-              'digital-passbook',
-            ];
-            const graphicVariant = resolveIllustrationVariant(
-              slide.imageUrl,
-              slideFallbackMap[idx % slideFallbackMap.length]
-            );
-            return (
-              <div
-                key={slide.id || idx}
-                className={`absolute inset-0 transition-opacity duration-700 ease-out ${
-                  isActive ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
-                }`}
-              >
-                {graphicVariant ? (
-                  <>
-                    <EditorialGraphic variant={graphicVariant} mode="hero" />
-                    <div className="absolute inset-0 bg-gradient-to-r from-[#042415]/95 via-[#063820]/82 to-[#063820]/30" />
-                  </>
-                ) : (
-                  <>
-                    <img
-                      src={slide.imageUrl}
-                      alt={slide.title}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover object-center"
-                    />
-                    {/* Measured Contrast Scrim */}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/15" />
-                  </>
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-14 lg:py-16">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+              {/* Left Column: Crisp Editorial Copy & Clear CTA Hierarchy */}
+              <div className="lg:col-span-6 space-y-5 sm:space-y-6">
+                <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-semibold text-[#0D7048]">
+                  <span>{siteContent.siteTitle}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{currentSlide.location}</span>
+                </div>
+
+                <h1 className="public-heading text-[30px] sm:text-[40px] lg:text-[48px] xl:text-[52px] font-bold text-[#043B29] leading-[1.2] tracking-tight text-balance">
+                  {currentSlide.title}
+                </h1>
+
+                <p className="text-[16px] sm:text-[17px] text-[#68776F] leading-[1.7] max-w-xl">
+                  {currentSlide.subtitle}
+                </p>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <a
+                    href="#lookup"
+                    className="inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3 text-[15px] font-semibold text-white bg-[#FF861B] hover:bg-[#E87410] active:bg-[#D16408] focus:outline-none focus:ring-2 focus:ring-[#FF861B]/40 rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    কিস্তি ও হিসাব যাচাই করুন
+                    <ArrowRight className="w-4 h-4" />
+                  </a>
+
+                  {!authUser ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openAuthModal('register')}
+                        className="inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-3 text-[15px] font-semibold text-[#064B32] bg-white hover:bg-[#064B32] hover:text-white border border-[#064B32] rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        <UserPlus className="w-4 h-4" />
+                        সদস্য নিবন্ধন
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openAuthModal('activate')}
+                        className="inline-flex items-center gap-1.5 px-1.5 py-2 text-sm font-medium text-[#0D7048] hover:text-[#043B29] underline underline-offset-4 transition-colors whitespace-nowrap"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        পুরোনো গ্রাহক সক্রিয় করুন
+                      </button>
+                    </>
+                  ) : authUser.role === 'member' ? (
+                    <button
+                      type="button"
+                      onClick={onNavigateMember}
+                      className="inline-flex items-center gap-2 px-5 py-3 text-[15px] font-semibold text-white bg-[#064B32] hover:bg-[#043B29] rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <UserCheck className="w-4 h-4" />
+                      আমার A–Z প্রোফাইল খুলুন
+                    </button>
+                  ) : null}
+                </div>
+
+                {/* Subtle Slide Switcher */}
+                {slides.length > 1 && (
+                  <div className="pt-4 border-t border-[#DCE5DF] flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-2">
+                      {slides.map((s, idx) => (
+                        <button
+                          key={s.id || idx}
+                          type="button"
+                          aria-label={`স্লাইড ${toBanglaDigits(idx + 1)}`}
+                          onClick={() => setActiveSlideIdx(idx)}
+                          className={`h-1.5 rounded-full transition-all duration-300 ${
+                            idx === safeSlideIdx ? 'w-8 bg-[#FF861B]' : 'w-3.5 bg-[#C8D5CE] hover:bg-[#0D7048]'
+                          }`}
+                        />
+                      ))}
+                      <span className="ml-2 text-xs font-mono tabular-nums text-[#68776F]">
+                        {toBanglaDigits(safeSlideIdx + 1)} / {toBanglaDigits(slides.length)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label="পূর্ববর্তী তথ্য"
+                        onClick={() => setActiveSlideIdx((prev) => (prev - 1 + slides.length) % slides.length)}
+                        className="p-2 rounded-lg bg-white hover:bg-[#EDF3EF] text-[#064B32] border border-[#DCE5DF] transition-colors"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="পরবর্তী তথ্য"
+                        onClick={() => setActiveSlideIdx((prev) => (prev + 1) % slides.length)}
+                        className="p-2 rounded-lg bg-white hover:bg-[#EDF3EF] text-[#064B32] border border-[#DCE5DF] transition-colors"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
-            );
-          })}
 
-          {/* Foreground Editorial Typography Overlay */}
-          <div className="relative z-20 h-full max-w-7xl mx-auto px-4 sm:px-6 flex flex-col justify-end pb-12 sm:pb-16">
-            <div className="max-w-2xl space-y-4 text-white">
-              <div className="flex items-center gap-2 text-xs font-medium text-amber-300 tracking-wide">
-                <span>{siteContent.siteTitle}</span>
-                <span aria-hidden="true">·</span>
-                <span>{currentSlide.location}</span>
-              </div>
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight leading-tight text-balance">
-                {currentSlide.title}
-              </h1>
-              <p className="text-sm sm:text-base text-slate-200 leading-relaxed max-w-xl">
-                {currentSlide.subtitle}
-              </p>
-              <div className="flex flex-wrap items-center gap-4 pt-2">
-                <a
-                  href="#lookup"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#F58220] hover:bg-orange-600 rounded-lg transition-colors whitespace-nowrap"
-                >
-                  কিস্তি ও হিসাব যাচাই করুন
-                  <ArrowRight className="w-4 h-4" />
-                </a>
-                {!authUser ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthTab('activate');
-                        setAuthError('');
-                        setAuthModalOpen(true);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm font-medium text-white bg-white/15 hover:bg-white/25 backdrop-blur-xs border border-white/30 rounded-lg transition-colors whitespace-nowrap"
-                    >
-                      <KeyRound className="w-4 h-4" />
-                      পুরোনো গ্রাহক অ্যাকাউন্ট সক্রিয়
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthTab('register');
-                        setAuthError('');
-                        setAuthModalOpen(true);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm font-medium text-white bg-white/15 hover:bg-white/25 backdrop-blur-xs border border-white/30 rounded-lg transition-colors whitespace-nowrap"
-                    >
-                      <UserPlus className="w-4 h-4" />
-                      সদস্য নিবন্ধন
-                    </button>
-                  </>
-                ) : authUser.role === 'member' ? (
-                  <button
-                    type="button"
-                    onClick={onNavigateMember}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] border border-emerald-400/30 rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    <UserCheck className="w-4 h-4" />
-                    আমার A–Z প্রোফাইল খুলুন
-                  </button>
-                ) : null}
-              </div>
-            </div>
+              {/* Right Column: Authentic River/Commerce Photo + Clean Non-Overlapping Info Strip */}
+              <div className="lg:col-span-6">
+                <div className="bg-white border border-[#DCE5DF] rounded-2xl overflow-hidden shadow-xs">
+                  <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#E6EEE9]">
+                    {(() => {
+                      const slideFallbackMap: IllustrationVariant[] = [
+                        'river-commerce',
+                        'shop-capital',
+                        'women-enterprise',
+                        'agri-farm',
+                        'digital-passbook',
+                      ];
+                      const graphicVariant = resolveIllustrationVariant(
+                        currentSlide.imageUrl,
+                        slideFallbackMap[safeSlideIdx % slideFallbackMap.length]
+                      );
+                      if (safeSlideIdx === 0 && (!currentSlide.imageUrl || currentSlide.imageUrl === 'illustration://river-commerce')) {
+                        return (
+                          <img
+                            src="/assets/aistudio/image_84d522ea.png"
+                            alt={currentSlide.title}
+                            className="w-full h-full object-cover object-center"
+                          />
+                        );
+                      }
+                      if (graphicVariant) {
+                        return <EditorialGraphic variant={graphicVariant} mode="card" />;
+                      }
+                      return (
+                        <img
+                          src={currentSlide.imageUrl}
+                          alt={currentSlide.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover object-center"
+                        />
+                      );
+                    })()}
+                  </div>
 
-            {/* Slide Controls & Progress Indicators */}
-            <div className="mt-8 flex items-center justify-between gap-4 border-t border-white/20 pt-4">
-              <div className="flex items-center gap-2">
-                {slides.map((s, idx) => (
-                  <button
-                    key={s.id || idx}
-                    type="button"
-                    aria-label={`স্লাইড ${toBanglaDigits(idx + 1)}`}
-                    onClick={() => setActiveSlideIdx(idx)}
-                    className={`h-1.5 rounded-full transition-all duration-300 ${
-                      idx === safeSlideIdx ? 'w-10 bg-[#F58220]' : 'w-4 bg-white/40 hover:bg-white/70'
-                    }`}
-                  />
-                ))}
-                <span className="ml-2 text-xs font-mono tabular-nums text-white/80">
-                  {toBanglaDigits(safeSlideIdx + 1)} / {toBanglaDigits(slides.length)}
-                </span>
-              </div>
+                  {/* Clean Structured Financial Info Card Below Photo (Zero Overlap) */}
+                  <div className="p-5 sm:p-6 bg-white border-t border-[#DCE5DF] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-[#064B32]">বন্দর ও শীতলক্ষ্যা পুঁজি প্রবাহ</span>
+                      <span className="text-xs font-medium text-[#68776F]">সহজ শর্ত · ২৪–৪৮ ঘণ্টায় অনুমোদন</span>
+                    </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  aria-label="পূর্ববর্তী ছবি"
-                  onClick={() => setActiveSlideIdx((prev) => (prev - 1 + slides.length) % slides.length)}
-                  className="p-2 rounded-lg bg-white/15 hover:bg-white/25 text-white border border-white/20 transition-colors"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="পরবর্তী ছবি"
-                  onClick={() => setActiveSlideIdx((prev) => (prev + 1) % slides.length)}
-                  className="p-2 rounded-lg bg-white/15 hover:bg-white/25 text-white border border-white/20 transition-colors"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-[#EDF2EE]">
+                      <div>
+                        <div className="text-xs text-[#68776F]">ঋণের মূলধন পরিসর</div>
+                        <div className="font-mono tabular-nums font-bold text-lg text-[#043B29] mt-0.5">
+                          ৳১০,০০০ – ৳১,০০,০০০+
+                        </div>
+                      </div>
+                      <div className="sm:text-right">
+                        <div className="text-xs text-[#68776F]">স্বচ্ছতা ও পরিশোধ মাধ্যম</div>
+                        <div className="text-xs sm:text-sm font-semibold text-[#0D7048] mt-1">
+                          কোনো গোপন ফি নেই · বিকাশ/নগদ/QR
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         </section>
 
-        {/* Instant Member Kisti Lookup & Live 4-Column Impact Metrics */}
-        <section id="lookup" className="bg-slate-50 border-b border-slate-200 py-12">
+        {/* Instant Member Kisti Lookup */}
+        <section id="lookup" className="bg-white border-b border-[#DCE5DF] py-14 sm:py-16">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
-            <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8">
+            <div className="bg-[#F5F8F6] border border-[#DCE5DF] rounded-2xl p-6 sm:p-8">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-                <div className="lg:col-span-5 space-y-2">
-                  <div className="text-xs font-semibold text-[#0B5D38]">গ্রাহক স্ব-সেবা ও ডিজিটাল পাসবুক</div>
-                  <h2 className="text-xl sm:text-2xl font-bold text-slate-900">
-                    তাৎক্ষণিক কিস্তি ও বকেয়া যাচাই (নাম বা আইডি দিয়ে খুঁজুন)
+                <div className="lg:col-span-5 space-y-2.5">
+                  <div className="text-xs font-semibold text-[#0D7048]">গ্রাহক স্ব-সেবা ও ডিজিটাল পাসবুক</div>
+                  <h2 className="public-heading text-2xl sm:text-[32px] font-bold text-[#043B29] leading-snug">
+                    তাৎক্ষণিক কিস্তি ও বকেয়া যাচাই
                   </h2>
-                  <p className="text-sm text-slate-600">
+                  <p className="text-sm sm:text-base text-[#68776F] leading-relaxed">
                     সদস্যের <strong>নাম</strong>, ঋণ আইডি (<span className="font-mono">SMP-01</span>), পিতার নাম, ঠিকানা বা মোবাইল নম্বর দিয়ে নিজের হিসাব দেখুন ও অনলাইনে কিস্তি জমা দিন।
                   </p>
                 </div>
@@ -846,9 +962,7 @@ export function PublicPortal({
                           setActLookup(activeLedger.member.member_no);
                           setActPhone(activeLedger.member.phone || '');
                           setActPassword('');
-                          setAuthError('');
-                          setAuthTab('activate');
-                          setAuthModalOpen(true);
+                          openAuthModal('activate');
                         }}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors whitespace-nowrap"
                       >
@@ -1192,30 +1306,30 @@ export function PublicPortal({
         </section>
 
         {/* SECTION: About Us / Who We Are (আমরা কারা ও আমাদের লক্ষ্য) */}
-        <section id="about" className="py-16 bg-white border-b border-slate-200">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-10">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
+        <section id="about" className="py-16 sm:py-20 bg-[#F5F8F6] border-b border-[#DCE5DF]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-12">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
               <div className="lg:col-span-6 flex flex-col justify-between space-y-6">
                 <div className="space-y-4">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#0B5D38]">
+                  <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#0D7048]">
                     <span>{siteContent.about.kicker}</span>
                     <span aria-hidden="true">·</span>
-                    <span className="text-slate-500 font-normal">স্থাপিত: {siteContent.about.established}</span>
+                    <span className="text-[#68776F] font-normal">স্থাপিত: {siteContent.about.established}</span>
                   </div>
-                  <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 leading-snug text-balance">
+                  <h2 className="public-heading text-2xl sm:text-[34px] font-bold text-[#043B29] leading-[1.3] text-balance">
                     {siteContent.about.title}
                   </h2>
-                  <p className="text-base text-slate-600 leading-relaxed">{siteContent.about.description}</p>
+                  <p className="text-base sm:text-[17px] text-[#24352D] leading-[1.75]">{siteContent.about.description}</p>
                 </div>
 
-                <div className="p-5 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
-                  <div className="text-xs font-semibold text-[#F58220]">আমাদের রূপকল্প (Vision)</div>
-                  <p className="text-sm font-medium text-slate-800 leading-relaxed">{siteContent.about.vision}</p>
+                <div className="p-5 sm:p-6 bg-white border border-[#DCE5DF] rounded-xl space-y-1.5">
+                  <div className="text-xs font-semibold text-[#FF861B]">আমাদের রূপকল্প (Vision)</div>
+                  <p className="text-sm sm:text-base font-medium text-[#24352D] leading-relaxed">{siteContent.about.vision}</p>
                 </div>
               </div>
 
               <div className="lg:col-span-6">
-                <div className="h-full min-h-[280px] rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                <div className="h-full min-h-[300px] rounded-2xl overflow-hidden border border-[#DCE5DF] bg-white">
                   {(() => {
                     const aboutGraphic = resolveIllustrationVariant(siteContent.about.imageUrl, 'about-unity');
                     if (aboutGraphic) {
@@ -1239,34 +1353,33 @@ export function PublicPortal({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-4 border-t border-slate-200">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-6 border-t border-[#DCE5DF]">
               {siteContent.about.pillars.map((pillar, idx) => (
-                <div key={idx} className="space-y-1.5">
-                  <div className="text-xs font-mono text-[#0B5D38] font-semibold">
+                <div key={idx} className="bg-white border border-[#DCE5DF] rounded-xl p-5 sm:p-6 space-y-2">
+                  <div className="text-xs font-mono text-[#064B32] font-bold">
                     {toBanglaDigits(String(idx + 1).padStart(2, '0'))}.
                   </div>
-                  <h3 className="text-base font-bold text-slate-900">{pillar.title}</h3>
-                  <p className="text-sm text-slate-600 leading-relaxed">{pillar.description}</p>
+                  <h3 className="public-heading text-lg font-bold text-[#043B29]">{pillar.title}</h3>
+                  <p className="text-sm sm:text-[15px] text-[#68776F] leading-relaxed">{pillar.description}</p>
                 </div>
               ))}
             </div>
           </div>
         </section>
 
-        {/* SECTION: What We Do (আমরা যা করি — Asymmetric Bento Grid) */}
-        <section id="what-we-do" className="py-16 bg-slate-50 border-b border-slate-200">
+        {/* SECTION: What We Do (আমাদের সেবাসমূহ — সুষম ২×২ গ্রিড ও পরিচ্ছন্ন ইলাস্ট্রেশন) */}
+        <section id="what-we-do" className="py-16 sm:py-20 bg-white border-b border-[#DCE5DF]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-10">
-            <div className="max-w-2xl space-y-2">
-              <div className="text-xs font-semibold text-[#0B5D38]">{siteContent.whatWeDo.kicker}</div>
-              <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 text-balance">
+            <div className="max-w-2xl space-y-2.5">
+              <div className="text-xs sm:text-sm font-semibold text-[#0D7048]">{siteContent.whatWeDo.kicker}</div>
+              <h2 className="public-heading text-2xl sm:text-[34px] font-bold text-[#043B29] leading-[1.3] text-balance">
                 {siteContent.whatWeDo.title}
               </h2>
-              <p className="text-sm sm:text-base text-slate-600">{siteContent.whatWeDo.subtitle}</p>
+              <p className="text-base sm:text-[17px] text-[#68776F] leading-relaxed">{siteContent.whatWeDo.subtitle}</p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {siteContent.whatWeDo.programs.map((prog, idx) => {
-                const isLead = idx === 0;
                 const progFallbackMap: IllustrationVariant[] = [
                   'shop-capital',
                   'women-enterprise',
@@ -1280,11 +1393,9 @@ export function PublicPortal({
                 return (
                   <article
                     key={prog.code + idx}
-                    className={`bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col justify-between ${
-                      isLead ? 'md:col-span-2 lg:col-span-2' : ''
-                    }`}
+                    className="bg-[#F5F8F6] border border-[#DCE5DF] rounded-2xl overflow-hidden flex flex-col justify-between hover:border-[#0D7048]/50 transition-colors"
                   >
-                    <div className={`overflow-hidden bg-slate-100 ${isLead ? 'h-64 sm:h-72' : 'h-48'}`}>
+                    <div className="h-52 sm:h-56 overflow-hidden bg-white border-b border-[#DCE5DF]">
                       {progGraphic ? (
                         <EditorialGraphic variant={progGraphic} mode="card" />
                       ) : (
@@ -1296,15 +1407,15 @@ export function PublicPortal({
                         />
                       )}
                     </div>
-                    <div className="p-6 space-y-2.5 flex-1 flex flex-col justify-between">
+                    <div className="p-6 space-y-2.5 flex-1 flex flex-col justify-between bg-white">
                       <div className="space-y-2">
-                        <div className="flex items-center gap-2 text-xs text-slate-500">
-                          <span className="font-mono font-semibold text-[#0B5D38]">{prog.code}.</span>
+                        <div className="flex items-center gap-2 text-xs text-[#68776F]">
+                          <span className="font-mono font-bold text-[#064B32]">{prog.code}.</span>
                           <span aria-hidden="true">·</span>
-                          <span>{prog.highlight}</span>
+                          <span className="font-medium text-[#0D7048]">{prog.highlight}</span>
                         </div>
-                        <h3 className="text-lg font-bold text-slate-900">{prog.title}</h3>
-                        <p className="text-sm text-slate-600 leading-relaxed">{prog.summary}</p>
+                        <h3 className="public-heading text-lg sm:text-xl font-bold text-[#043B29]">{prog.title}</h3>
+                        <p className="text-sm sm:text-[15px] text-[#68776F] leading-relaxed">{prog.summary}</p>
                       </div>
                     </div>
                   </article>
@@ -1315,10 +1426,10 @@ export function PublicPortal({
         </section>
 
         {/* SECTION: Where We Work (আমরা যেখানে কাজ করি) */}
-        <section id="where-we-work" className="py-16 bg-white border-b border-slate-200">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
+        <section id="where-we-work" className="py-16 sm:py-20 bg-[#F5F8F6] border-b border-[#DCE5DF]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
             <div className="lg:col-span-6">
-              <div className="h-full min-h-[280px] rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+              <div className="h-full min-h-[300px] rounded-2xl overflow-hidden border border-[#DCE5DF] bg-white">
                 {(() => {
                   const mapGraphic = resolveIllustrationVariant(siteContent.whereWeWork.imageUrl, 'bandar-map');
                   if (mapGraphic) {
@@ -1338,11 +1449,11 @@ export function PublicPortal({
 
             <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
               <div className="space-y-3">
-                <div className="text-xs font-semibold text-[#0B5D38]">{siteContent.whereWeWork.kicker}</div>
-                <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 text-balance">
+                <div className="text-xs sm:text-sm font-semibold text-[#0D7048]">{siteContent.whereWeWork.kicker}</div>
+                <h2 className="public-heading text-2xl sm:text-[34px] font-bold text-[#043B29] leading-[1.3] text-balance">
                   {siteContent.whereWeWork.title}
                 </h2>
-                <p className="text-base text-slate-600 leading-relaxed">
+                <p className="text-base sm:text-[17px] text-[#68776F] leading-[1.7]">
                   {siteContent.whereWeWork.description}
                 </p>
               </div>
@@ -1351,9 +1462,9 @@ export function PublicPortal({
                 {siteContent.whereWeWork.regions.map((region, idx) => (
                   <div
                     key={idx}
-                    className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-medium text-slate-800 flex items-center gap-2.5"
+                    className="p-3.5 bg-white border border-[#DCE5DF] rounded-xl text-sm font-medium text-[#24352D] flex items-center gap-2.5"
                   >
-                    <MapPin className="w-4 h-4 text-[#F58220] shrink-0" />
+                    <MapPin className="w-4 h-4 text-[#FF861B] shrink-0" />
                     <span>{region}</span>
                   </div>
                 ))}
@@ -1363,8 +1474,8 @@ export function PublicPortal({
         </section>
 
         {/* SECTION: Interactive Loan & Installment Estimator + 4-Step Loan Process */}
-        <section id="calculator" className="py-16 bg-slate-50 border-b border-slate-200">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-12">
+        <section id="calculator" className="py-16 sm:py-20 bg-white border-b border-[#DCE5DF]">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-16">
             {(() => {
               // Transparent illustrative calculation (20% annual rate proportional to months)
               const annualRate = 0.2;
@@ -1374,20 +1485,20 @@ export function PublicPortal({
               const perInstallment = Math.round(totalPayable / Math.max(1, totalInstallments));
 
               return (
-                <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 lg:p-10">
+                <div className="bg-[#F5F8F6] border border-[#DCE5DF] rounded-2xl p-6 sm:p-8 lg:p-10">
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
                     <div className="lg:col-span-7 space-y-6">
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-2 text-xs font-semibold text-[#0B5D38]">
+                      <div className="space-y-2.5">
+                        <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#0D7048]">
                           <Calculator className="w-4 h-4" />
                           <span>সহজ কিস্তি ক্যালকুলেটর</span>
                           <span aria-hidden="true">·</span>
-                          <span className="text-slate-500 font-normal">স্বচ্ছ আনুমানিক হিসাব</span>
+                          <span className="text-[#68776F] font-normal">স্বচ্ছ আনুমানিক হিসাব</span>
                         </div>
-                        <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 text-balance">
+                        <h2 className="public-heading text-2xl sm:text-[34px] font-bold text-[#043B29] leading-[1.3] text-balance">
                           আপনার সম্ভাব্য ঋণ ও কিস্তির পরিমাণ নিজেই হিসাব করে নিন
                         </h2>
-                        <p className="text-sm text-slate-600 leading-relaxed">
+                        <p className="text-sm sm:text-base text-[#68776F] leading-relaxed">
                           ব্যবসা, দোকান, খামার বা পারিবারিক উদ্যোগের জন্য কত টাকা মূলধন নিলে প্রতি মাসে বা সপ্তাহে কত কিস্তি পড়বে তা আগে থেকেই দেখে নিন।
                         </p>
                       </div>
@@ -1395,8 +1506,8 @@ export function PublicPortal({
                       <div className="space-y-4">
                         <div>
                           <div className="flex items-center justify-between text-xs sm:text-sm mb-2">
-                            <span className="font-medium text-slate-700">ঋণের মূলধন পরিমাণ</span>
-                            <span className="font-mono tabular-nums font-bold text-lg text-[#0B5D38]">
+                            <span className="font-medium text-[#24352D]">ঋণের মূলধন পরিমাণ</span>
+                            <span className="font-mono tabular-nums font-bold text-lg text-[#064B32]">
                               {formatBDT(calcAmount)}
                             </span>
                           </div>
@@ -1408,7 +1519,7 @@ export function PublicPortal({
                             value={calcAmount}
                             onChange={(e) => setCalcAmount(Number(e.target.value))}
                             aria-label="ঋণের পরিমাণ নির্বাচন করুন"
-                            className="w-full accent-[#0B5D38] cursor-pointer"
+                            className="w-full accent-[#064B32] cursor-pointer"
                           />
                           <div className="flex flex-wrap gap-2 mt-2.5">
                             {[10000, 20000, 30000, 50000, 75000, 100000].map((preset) => (
@@ -1418,8 +1529,8 @@ export function PublicPortal({
                                 onClick={() => setCalcAmount(preset)}
                                 className={`px-3 py-1.5 text-xs font-mono tabular-nums rounded-lg border transition-colors whitespace-nowrap ${
                                   calcAmount === preset
-                                    ? 'bg-[#0B5D38] text-white border-[#0B5D38] font-semibold'
-                                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                    ? 'bg-[#064B32] text-white border-[#064B32] font-semibold'
+                                    : 'bg-white text-[#24352D] border-[#DCE5DF] hover:bg-[#EDF3EF]'
                                 }`}
                               >
                                 {formatBDT(preset)}
@@ -1430,8 +1541,8 @@ export function PublicPortal({
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                           <div>
-                            <div className="text-xs font-medium text-slate-700 mb-1.5">পরিশোধের মেয়াদ</div>
-                            <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-lg">
+                            <div className="text-xs font-medium text-[#24352D] mb-1.5">পরিশোধের মেয়াদ</div>
+                            <div className="grid grid-cols-3 gap-1.5 p-1 bg-white border border-[#DCE5DF] rounded-lg">
                               {([6, 12, 18] as const).map((m) => (
                                 <button
                                   key={m}
@@ -1439,8 +1550,8 @@ export function PublicPortal({
                                   onClick={() => setCalcMonths(m)}
                                   className={`py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                                     calcMonths === m
-                                      ? 'bg-white text-slate-900 shadow-xs'
-                                      : 'text-slate-600 hover:text-slate-900'
+                                      ? 'bg-[#064B32] text-white'
+                                      : 'text-[#68776F] hover:text-[#24352D]'
                                   }`}
                                 >
                                   {toBanglaDigits(m)} মাস
@@ -1450,15 +1561,15 @@ export function PublicPortal({
                           </div>
 
                           <div>
-                            <div className="text-xs font-medium text-slate-700 mb-1.5">কিস্তির ধরন</div>
-                            <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg">
+                            <div className="text-xs font-medium text-[#24352D] mb-1.5">কিস্তির ধরন</div>
+                            <div className="grid grid-cols-2 gap-1.5 p-1 bg-white border border-[#DCE5DF] rounded-lg">
                               <button
                                 type="button"
                                 onClick={() => setCalcFreq('monthly')}
                                 className={`py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                                   calcFreq === 'monthly'
-                                    ? 'bg-white text-slate-900 shadow-xs'
-                                    : 'text-slate-600 hover:text-slate-900'
+                                    ? 'bg-[#064B32] text-white'
+                                    : 'text-[#68776F] hover:text-[#24352D]'
                                 }`}
                               >
                                 মাসিক কিস্তি
@@ -1468,8 +1579,8 @@ export function PublicPortal({
                                 onClick={() => setCalcFreq('weekly')}
                                 className={`py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                                   calcFreq === 'weekly'
-                                    ? 'bg-white text-slate-900 shadow-xs'
-                                    : 'text-slate-600 hover:text-slate-900'
+                                    ? 'bg-[#064B32] text-white'
+                                    : 'text-[#68776F] hover:text-[#24352D]'
                                 }`}
                               >
                                 সাপ্তাহিক কিস্তি
@@ -1479,11 +1590,11 @@ export function PublicPortal({
                         </div>
 
                         <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1.5">ঋণের উদ্দেশ্য</label>
+                          <label className="block text-xs font-medium text-[#24352D] mb-1.5">ঋণের উদ্দেশ্য</label>
                           <select
                             value={calcPurpose}
                             onChange={(e) => setCalcPurpose(e.target.value)}
-                            className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-[#0B5D38]"
+                            className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
                           >
                             <option value="ক্ষুদ্র ব্যবসা ও দোকান মূলধন">ক্ষুদ্র ব্যবসা ও দোকান মূলধন</option>
                             <option value="নারী উদ্যোক্তা ও কুটির শিল্প">নারী উদ্যোক্তা ও কুটির শিল্প (সেলাই / বুটিক)</option>
@@ -1495,31 +1606,31 @@ export function PublicPortal({
                     </div>
 
                     {/* Right Output Summary */}
-                    <div className="lg:col-span-5 bg-slate-50 border border-slate-200 rounded-xl p-6 space-y-5">
+                    <div className="lg:col-span-5 bg-white border border-[#DCE5DF] rounded-xl p-6 space-y-5">
                       <div>
-                        <div className="text-xs font-semibold text-slate-500">
+                        <div className="text-xs font-semibold text-[#68776F]">
                           প্রতি {calcFreq === 'monthly' ? 'মাসে' : 'সপ্তাহে'} আনুমানিক কিস্তি
                         </div>
-                        <div className="text-3xl sm:text-4xl font-bold font-mono tabular-nums text-[#0B5D38] mt-1">
+                        <div className="text-3xl sm:text-4xl font-bold font-mono tabular-nums text-[#064B32] mt-1">
                           {formatBDT(perInstallment)}
                         </div>
-                        <div className="text-xs text-slate-500 mt-1">
+                        <div className="text-xs text-[#68776F] mt-1">
                           মোট {toBanglaDigits(totalInstallments)}টি কিস্তি · মেয়াদ {toBanglaDigits(calcMonths)} মাস
                         </div>
                       </div>
 
-                      <div className="space-y-2.5 pt-4 border-t border-slate-200 text-xs sm:text-sm">
+                      <div className="space-y-2.5 pt-4 border-t border-[#EDF2EE] text-xs sm:text-sm">
                         <div className="flex items-center justify-between">
-                          <span className="text-slate-600">আসল ঋণ (Principal)</span>
-                          <span className="font-mono tabular-nums font-semibold text-slate-900">{formatBDT(calcAmount)}</span>
+                          <span className="text-[#68776F]">আসল ঋণ (Principal)</span>
+                          <span className="font-mono tabular-nums font-semibold text-[#24352D]">{formatBDT(calcAmount)}</span>
                         </div>
                         <div className="flex items-center justify-between">
-                          <span className="text-slate-600">প্রকল্প সার্ভিস চার্জ (বার্ষিক ২০% হারে)</span>
-                          <span className="font-mono tabular-nums font-semibold text-slate-900">{formatBDT(profitAmount)}</span>
+                          <span className="text-[#68776F]">প্রকল্প সার্ভিস চার্জ (বার্ষিক ২০% হারে)</span>
+                          <span className="font-mono tabular-nums font-semibold text-[#24352D]">{formatBDT(profitAmount)}</span>
                         </div>
-                        <div className="flex items-center justify-between pt-2.5 border-t border-slate-200">
-                          <span className="font-semibold text-slate-800">সর্বমোট পরিশোধযোগ্য</span>
-                          <span className="font-mono tabular-nums font-bold text-slate-900">{formatBDT(totalPayable)}</span>
+                        <div className="flex items-center justify-between pt-2.5 border-t border-[#EDF2EE]">
+                          <span className="font-semibold text-[#043B29]">সর্বমোট পরিশোধযোগ্য</span>
+                          <span className="font-mono tabular-nums font-bold text-[#043B29]">{formatBDT(totalPayable)}</span>
                         </div>
                       </div>
 
@@ -1538,7 +1649,7 @@ export function PublicPortal({
                             }));
                             document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth' });
                           }}
-                          className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-xs sm:text-sm font-semibold text-white bg-[#F58220] hover:bg-orange-600 rounded-lg transition-colors"
+                          className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-[#FF861B] hover:bg-[#E87410] rounded-lg transition-colors"
                         >
                           এই ঋণের জন্য আবেদন / তথ্য চান
                           <ArrowRight className="w-4 h-4" />
@@ -1546,19 +1657,15 @@ export function PublicPortal({
                         {!authUser && (
                           <button
                             type="button"
-                            onClick={() => {
-                              setAuthTab('register');
-                              setAuthError('');
-                              setAuthModalOpen(true);
-                            }}
-                            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-[#0B5D38] bg-white hover:bg-emerald-50 border border-slate-300 rounded-lg transition-colors"
+                            onClick={() => openAuthModal('register')}
+                            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#064B32] bg-white hover:bg-[#F5F8F6] border border-[#064B32] rounded-lg transition-colors"
                           >
-                            <UserPlus className="w-3.5 h-3.5" />
+                            <UserPlus className="w-4 h-4" />
                             সরাসরি নতুন সদস্য নিবন্ধন করুন
                           </button>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500 leading-relaxed">
+                      <p className="text-[11px] text-[#68776F] leading-relaxed">
                         * চূড়ান্ত ঋণের পরিমাণ ও কিস্তি সূচি সরেজমিন যাচাই ও সদস্যের ব্যবসার সক্ষমতার ভিত্তিতে অনুমোদিত হয়। কোনো গোপন ফি বা আবেদন ফি নেই।
                       </p>
                     </div>
@@ -1569,12 +1676,12 @@ export function PublicPortal({
 
             {/* 4-Step Loan Process & Requirements */}
             <div id="process" className="space-y-8">
-              <div className="max-w-2xl space-y-2">
-                <div className="text-xs font-semibold text-[#0B5D38]">সহজ ও স্বচ্ছ প্রক্রিয়া</div>
-                <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 text-balance">
+              <div className="max-w-2xl space-y-2.5">
+                <div className="text-xs sm:text-sm font-semibold text-[#0D7048]">সহজ ও স্বচ্ছ প্রক্রিয়া</div>
+                <h2 className="public-heading text-2xl sm:text-[34px] font-bold text-[#043B29] leading-[1.3] text-balance">
                   চারটি সহজ ধাপে ঋণ গ্রহণ ও ডিজিটাল পাসবুক সুবিধা
                 </h2>
-                <p className="text-sm sm:text-base text-slate-600">
+                <p className="text-sm sm:text-base text-[#68776F]">
                   অপ্রয়োজনীয় কাগজপত্র বা জটিলতা ছাড়াই দ্রুত সময়ে মূলধন পেতে আমাদের নির্ধারিত নিয়মাবলি অনুসরণ করুন।
                 </p>
               </div>
@@ -1602,21 +1709,21 @@ export function PublicPortal({
                     desc: 'মাঠে নগদ কিংবা ঘরে বসে বিকাশ, নগদ, রকেট বা বাংলা QR-এ কিস্তি জমা দিয়ে তাৎক্ষণিক A4 রসিদ সংগ্রহ করুন।',
                   },
                 ].map((item) => (
-                  <div key={item.step} className="bg-white border border-slate-200 rounded-xl p-5 space-y-2.5">
-                    <div className="text-xs font-mono font-bold text-[#F58220]">{item.step}.</div>
-                    <h3 className="text-base font-bold text-slate-900">{item.title}</h3>
-                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{item.desc}</p>
+                  <div key={item.step} className="bg-[#F5F8F6] border border-[#DCE5DF] rounded-xl p-5 sm:p-6 space-y-2.5">
+                    <div className="text-xs font-mono font-bold text-[#FF861B]">{item.step}.</div>
+                    <h3 className="public-heading text-base sm:text-lg font-bold text-[#043B29]">{item.title}</h3>
+                    <p className="text-xs sm:text-sm text-[#68776F] leading-relaxed">{item.desc}</p>
                   </div>
                 ))}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-                  <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                    <FileText className="w-4 h-4 text-[#0B5D38]" />
+                <div className="bg-white border border-[#DCE5DF] rounded-xl p-6 space-y-4">
+                  <div className="flex items-center gap-2 text-sm font-bold text-[#043B29]">
+                    <FileText className="w-4 h-4 text-[#064B32]" />
                     <span>ঋণের আবেদনের জন্য প্রয়োজনীয় কাগজপত্র</span>
                   </div>
-                  <ul className="space-y-2.5 text-sm text-slate-700">
+                  <ul className="space-y-2.5 text-sm text-[#24352D]">
                     {[
                       'আবেদনকারীর জাতীয় পরিচয়পত্রের (NID) ফটোকপি ও সচল মোবাইল নম্বর',
                       'সদ্য তোলা ১ কপি পাসপোর্ট সাইজের রঙিন ছবি',
@@ -1624,31 +1731,49 @@ export function PublicPortal({
                       'একজন স্থানীয় পরিচিত জামিনদার বা নমিনির নাম ও মোবাইল নম্বর',
                     ].map((req, idx) => (
                       <li key={idx} className="flex items-start gap-2.5">
-                        <CheckCircle2 className="w-4 h-4 text-[#0B5D38] mt-0.5 shrink-0" />
+                        <CheckCircle2 className="w-4 h-4 text-[#064B32] mt-0.5 shrink-0" />
                         <span>{req}</span>
                       </li>
                     ))}
                   </ul>
                 </div>
 
-                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-                  <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                    <ShieldCheck className="w-4 h-4 text-[#0B5D38]" />
-                    <span>আমাদের স্বচ্ছতা ও গ্রাহক-সুরক্ষা অঙ্গীকার</span>
+                <div className="bg-white border border-[#DCE5DF] rounded-xl p-6 space-y-4">
+                  <div className="flex items-center gap-2 text-sm font-bold text-[#043B29]">
+                    <ShieldCheck className="w-4 h-4 text-[#064B32]" />
+                    <span>স্বচ্ছতা, নীতিমালা ও গ্রাহক-সুরক্ষা</span>
                   </div>
-                  <ul className="space-y-2.5 text-sm text-slate-700">
+                  <ul className="space-y-2.5 text-sm text-[#24352D]">
                     {[
                       'কোনো গোপন সার্ভিস চার্জ, ফর্ম ফি বা আগাম কর্তন ছাড়াই পূর্ণ ঋণ প্রদান',
                       'প্রতিটি কিস্তি পরিশোধের পর অনলাইনে যাচাইযোগ্য রসিদ ও A4 পাসবুক',
-                      'বিকাশ, নগদ, রকেট, ব্যাংক ও বাংলা QR-এর মাধ্যমে ঘরে বসে কিস্তি পরিশোধের সুবিধা',
-                      'সদস্য যেকোনো সময় নাম বা SMP আইডি দিয়ে নিজের বকেয়া ও পরবর্তী তারিখ দেখতে পারবেন',
+                      'বিকাশ, নগদ, রকেট, ব্যাংক ও বাংলা QR-এর মাধ্যমে ঘরে বসে কিস্তি পরিশোধ',
+                      'সদস্য যেকোনো সময় নাম বা SMP আইডি দিয়ে বকেয়া ও পরবর্তী তারিখ দেখতে পারবেন',
                     ].map((pledge, idx) => (
                       <li key={idx} className="flex items-start gap-2.5">
-                        <CheckCircle2 className="w-4 h-4 text-[#F58220] mt-0.5 shrink-0" />
+                        <CheckCircle2 className="w-4 h-4 text-[#FF861B] mt-0.5 shrink-0" />
                         <span>{pledge}</span>
                       </li>
                     ))}
                   </ul>
+                  <div className="pt-2 border-t border-[#EDF2EE] flex flex-wrap items-center gap-4 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setPolicyModal('terms')}
+                      className="font-semibold text-[#064B32] hover:underline inline-flex items-center gap-1"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      ঋণের শর্তাবলি ও চার্জ নীতি
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPolicyModal('privacy')}
+                      className="font-semibold text-[#064B32] hover:underline inline-flex items-center gap-1"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      তথ্য সুরক্ষা ও গোপনীয়তা নীতি
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1656,20 +1781,20 @@ export function PublicPortal({
         </section>
 
         {/* SECTION: Frequently Asked Questions (সাধারণ প্রশ্নোত্তর) */}
-        <section id="faq" className="py-16 bg-white border-b border-slate-200">
+        <section id="faq" className="py-16 sm:py-20 bg-[#F5F8F6] border-b border-[#DCE5DF]">
           <div className="max-w-4xl mx-auto px-4 sm:px-6 space-y-8">
-            <div className="space-y-2">
-              <div className="text-xs font-semibold text-[#0B5D38]">গ্রাহকদের সাধারণ জিজ্ঞাসা</div>
-              <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 text-balance">
+            <div className="space-y-2.5">
+              <div className="text-xs sm:text-sm font-semibold text-[#0D7048]">গ্রাহকদের সাধারণ জিজ্ঞাসা</div>
+              <h2 className="public-heading text-2xl sm:text-[34px] font-bold text-[#043B29] leading-[1.3] text-balance">
                 প্রায়শই জিজ্ঞাসিত প্রশ্ন ও উত্তর
               </h2>
             </div>
 
-            <div className="divide-y divide-slate-200 border border-slate-200 rounded-xl overflow-hidden bg-white">
+            <div className="divide-y divide-[#DCE5DF] border border-[#DCE5DF] rounded-2xl overflow-hidden bg-white">
               {[
                 {
                   q: 'নতুন সদস্য হয়ে ঋণ নিতে কতদিন সময় লাগে এবং কীভাবে শুরু করব?',
-                  a: 'আপনি এই ওয়েবসাইটের "নতুন গ্রাহক নিবন্ধন" বাটনে ক্লিক করে প্রাথমিক অ্যাকাউন্ট খুলতে পারেন অথবা সরাসরি যোগাযোগ ফর্মে আপনার নাম, মোবাইল নম্বর ও ব্যবসার তথ্য পাঠাতে পারেন। মাঠ কর্মকর্তার সরেজমিন যাচাই ও কাগজপত্র নিশ্চিত হওয়ার ২৪ থেকে ৪৮ ঘণ্টার মধ্যেই ঋণ অনুমোদন ও প্রদান করা হয়।',
+                  a: 'আপনি এই ওয়েবসাইটের "সদস্য নিবন্ধন" বাটনে ক্লিক করে প্রাথমিক অ্যাকাউন্ট খুলতে পারেন অথবা সরাসরি যোগাযোগ ফর্মে আপনার নাম, মোবাইল নম্বর ও ব্যবসার তথ্য পাঠাতে পারেন। মাঠ কর্মকর্তার সরেজমিন যাচাই ও কাগজপত্র নিশ্চিত হওয়ার ২৪ থেকে ৪৮ ঘণ্টার মধ্যেই ঋণ অনুমোদন ও প্রদান করা হয়।',
                 },
                 {
                   q: 'আমার SMP আইডি মনে না থাকলে কিস্তি ও বকেয়া কীভাবে যাচাই করব?',
@@ -1677,7 +1802,7 @@ export function PublicPortal({
                 },
                 {
                   q: 'ঘরে বসে বিকাশ, নগদ, রকেট বা বাংলা QR-এ কিস্তি জমা দিলে কীভাবে বুঝব জমা হয়েছে?',
-                  a: 'আপনার হিসাব খোলার পর "অনলাইনে কিস্তি দিন" বাটনে ক্লিক করে পেমেন্ট মাধ্যম, টাকার পরিমাণ ও ট্রানজেকশন আইডি (TrxID) সাবমিট করুন। অ্যাডমিন যাচাই করে অনুমোদন দেওয়ার সাথে সাথে আপনার ডিজিটাল পাসবুকে কিস্তি যুক্ত হয়ে যাবে এবং সাথে সাথে রসিদ প্রিন্ট করতে পারবেন।',
+                  a: 'আপনার হিসাব খোলার পর "অনলাইনে কিস্তি দিন" বাটনে ক্লিক করে পেমেন্ট মাধ্যম, টাকার পরিমাণ ও ট্রানজেকশন আইডি (TrxID) সাবমিট করুন। অ্যাডমিন যাচাই করে অনুমোদন দেওয়ার সাথে সাথে আপনার ডিজিটাল পাসবুকে কিস্তি যুক্ত হয়ে যাবে এবং সাথে সাথে রসিদ প্রিন্ট করতে পারবেন।',
                 },
                 {
                   q: 'আগে থেকেই সূর্যোদয়ে আমার ঋণ চলমান আছে—আমি কি অনলাইন প্রোফাইল পাসওয়ার্ড নিতে পারি?',
@@ -1685,7 +1810,7 @@ export function PublicPortal({
                 },
                 {
                   q: 'কোনো মাসে ব্যবসা বা পারিবারিক সমস্যার কারণে নির্ধারিত তারিখে কিস্তি দিতে না পারলে করণীয় কী?',
-                  a: 'নির্ধারিত তারিখের আগে আপনার এলাকার নির্ধারিত কিস্তি অপারেটর বা অফিস নম্বরে যোগাযোগ করে বিষয়টি জানিয়ে রাখুন। আমরা মানবিক দৃষ্টিভঙ্গিতে পরামর্শ ও সমন্বয়ের মাধ্যমে সমাধানের চেষ্টা করি; পরবর্তী কিস্তির তারিখ আপনার পাসবুকে লাল রঙে স্পষ্টভাবে প্রদর্শিত থাকে।',
+                  a: 'নির্ধারিত তারিখের আগে আপনার এলাকার নির্ধারিত কিস্তি অপারেটর বা অফিস নম্বরে যোগাযোগ করে বিষয়টি জানিয়ে রাখুন। আমরা মানবিক দৃষ্টিভঙ্গিতে পরামর্শ ও সমন্বয়ের মাধ্যমে সমাধানের চেষ্টা করি; পরবর্তী কিস্তির তারিখ আপনার পাসবুকে স্পষ্টভাবে প্রদর্শিত থাকে।',
                 },
               ].map((item, idx) => {
                 const isOpen = openFaqIdx === idx;
@@ -1695,17 +1820,17 @@ export function PublicPortal({
                       type="button"
                       aria-expanded={isOpen}
                       onClick={() => setOpenFaqIdx(isOpen ? null : idx)}
-                      className="w-full px-5 sm:px-6 py-4 text-left flex items-center justify-between gap-4 hover:bg-slate-50 transition-colors"
+                      className="w-full px-5 sm:px-6 py-4 text-left flex items-center justify-between gap-4 hover:bg-[#F5F8F6] transition-colors"
                     >
-                      <span className="text-sm sm:text-base font-semibold text-slate-900">{item.q}</span>
+                      <span className="text-sm sm:text-base font-semibold text-[#24352D]">{item.q}</span>
                       <ChevronDown
-                        className={`w-4 h-4 text-slate-500 shrink-0 transition-transform duration-200 ${
-                          isOpen ? 'rotate-180 text-[#0B5D38]' : ''
+                        className={`w-4 h-4 text-[#68776F] shrink-0 transition-transform duration-200 ${
+                          isOpen ? 'rotate-180 text-[#064B32]' : ''
                         }`}
                       />
                     </button>
                     {isOpen && (
-                      <div className="px-5 sm:px-6 pb-5 text-sm text-slate-600 leading-relaxed">
+                      <div className="px-5 sm:px-6 pb-5 text-sm sm:text-[15px] text-[#68776F] leading-relaxed">
                         {item.a}
                       </div>
                     )}
@@ -1717,46 +1842,46 @@ export function PublicPortal({
         </section>
 
         {/* SECTION: Contact Us & Inquiry Form (যোগাযোগ) */}
-        <section id="contact" className="py-16 bg-slate-50">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-10">
+        <section id="contact" className="py-16 sm:py-20 bg-white">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12">
             <div className="lg:col-span-5 space-y-6">
               <div className="space-y-2.5">
-                <div className="text-xs font-semibold text-[#0B5D38]">{siteContent.contact.kicker}</div>
-                <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 text-balance">
+                <div className="text-xs sm:text-sm font-semibold text-[#0D7048]">{siteContent.contact.kicker}</div>
+                <h2 className="public-heading text-2xl sm:text-[34px] font-bold text-[#043B29] leading-[1.3] text-balance">
                   {siteContent.contact.title}
                 </h2>
-                <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                <p className="text-sm sm:text-base text-[#68776F] leading-relaxed">
                   {siteContent.contact.description}
                 </p>
               </div>
 
-              <div className="space-y-4 text-sm text-slate-700">
+              <div className="space-y-4 text-sm text-[#24352D] bg-[#F5F8F6] border border-[#DCE5DF] rounded-2xl p-5 sm:p-6">
                 <div className="flex items-start gap-3">
-                  <MapPin className="w-4 h-4 text-[#0B5D38] mt-1 shrink-0" />
+                  <MapPin className="w-4 h-4 text-[#064B32] mt-1 shrink-0" />
                   <div>
-                    <div className="text-xs text-slate-500">প্রধান কার্যালয়</div>
-                    <div className="font-medium text-slate-900">{siteContent.contact.address}</div>
+                    <div className="text-xs text-[#68776F]">প্রধান কার্যালয় ও শাখা অফিস</div>
+                    <div className="font-medium text-[#043B29]">{siteContent.contact.address}</div>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
-                  <Phone className="w-4 h-4 text-[#0B5D38] mt-1 shrink-0" />
+                  <Phone className="w-4 h-4 text-[#064B32] mt-1 shrink-0" />
                   <div>
-                    <div className="text-xs text-slate-500">হটলাইন ও হোয়াটসঅ্যাপ</div>
-                    <div className="font-mono font-medium text-slate-900">{siteContent.contact.phone}</div>
+                    <div className="text-xs text-[#68776F]">হটলাইন ও হোয়াটসঅ্যাপ সহায়তা</div>
+                    <div className="font-mono font-medium text-[#043B29]">{siteContent.contact.phone}</div>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
-                  <Mail className="w-4 h-4 text-[#0B5D38] mt-1 shrink-0" />
+                  <Mail className="w-4 h-4 text-[#064B32] mt-1 shrink-0" />
                   <div>
-                    <div className="text-xs text-slate-500">ইমেইল</div>
-                    <div className="font-mono font-medium text-slate-900">{siteContent.contact.email}</div>
+                    <div className="text-xs text-[#68776F]">ইমেইল</div>
+                    <div className="font-mono font-medium text-[#043B29]">{siteContent.contact.email}</div>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
-                  <Clock className="w-4 h-4 text-[#0B5D38] mt-1 shrink-0" />
+                  <Clock className="w-4 h-4 text-[#064B32] mt-1 shrink-0" />
                   <div>
-                    <div className="text-xs text-slate-500">অফিস সময়</div>
-                    <div className="font-medium text-slate-900">{siteContent.contact.hours}</div>
+                    <div className="text-xs text-[#68776F]">অফিস সময়</div>
+                    <div className="font-medium text-[#043B29]">{siteContent.contact.hours}</div>
                   </div>
                 </div>
               </div>
@@ -1765,59 +1890,59 @@ export function PublicPortal({
             <div className="lg:col-span-7">
               <form
                 onSubmit={handleContactSubmit}
-                className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 space-y-4"
+                className="bg-[#F5F8F6] border border-[#DCE5DF] rounded-2xl p-6 sm:p-8 space-y-4"
               >
-                <h3 className="text-lg font-bold text-slate-900">সরাসরি বার্তা পাঠান</h3>
+                <h3 className="public-heading text-xl font-bold text-[#043B29]">সরাসরি বার্তা ও অভিযোগ সহায়তা</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">আপনার নাম *</label>
+                    <label className="block text-xs font-medium text-[#24352D] mb-1">আপনার নাম *</label>
                     <input
                       type="text"
                       required
                       value={contactForm.name}
                       onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })}
                       placeholder="পূর্ণ নাম লিখুন"
-                      className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">মোবাইল নম্বর *</label>
+                    <label className="block text-xs font-medium text-[#24352D] mb-1">মোবাইল নম্বর *</label>
                     <input
                       type="text"
                       required
                       value={contactForm.phone}
                       onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })}
                       placeholder="017XXXXXXXX"
-                      className="w-full px-3.5 py-2.5 text-sm font-mono bg-slate-50 border border-slate-300 rounded-lg"
+                      className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">বিষয়</label>
+                  <label className="block text-xs font-medium text-[#24352D] mb-1">বিষয়</label>
                   <input
                     type="text"
                     value={contactForm.subject}
                     onChange={(e) => setContactForm({ ...contactForm, subject: e.target.value })}
-                    placeholder="যেমন: নতুন ঋণ আবেদন / কিস্তি সংক্রান্ত তথ্য"
-                    className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                    placeholder="যেমন: নতুন ঋণ আবেদন / কিস্তি সংক্রান্ত তথ্য / সহায়তা"
+                    className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">আপনার বার্তা *</label>
+                  <label className="block text-xs font-medium text-[#24352D] mb-1">আপনার বার্তা *</label>
                   <textarea
                     rows={4}
                     required
                     value={contactForm.message}
                     onChange={(e) => setContactForm({ ...contactForm, message: e.target.value })}
                     placeholder="বিস্তারিত লিখুন..."
-                    className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                    className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
                   />
                 </div>
                 {contactReply && (
                   <div
                     className={`p-3 rounded-lg text-xs border ${
                       contactReply.ok
-                        ? 'bg-emerald-50 border-emerald-200 text-[#0B5D38]'
+                        ? 'bg-emerald-50 border-emerald-200 text-[#064B32]'
                         : 'bg-red-50 border-red-200 text-red-700'
                     }`}
                   >
@@ -1827,7 +1952,7 @@ export function PublicPortal({
                 <button
                   type="submit"
                   disabled={contactSending}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors"
+                  className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-[#064B32] hover:bg-[#043B29] rounded-lg transition-colors"
                 >
                   <Send className="w-4 h-4" />
                   {contactSending ? 'পাঠানো হচ্ছে...' : 'বার্তা পাঠান'}
@@ -1838,71 +1963,104 @@ export function PublicPortal({
         </section>
       </main>
 
-      {/* Quiet Institutional Footer (Zero Admin/Staff Links on Front Page) */}
-      <footer className="bg-white border-t border-slate-200 py-8">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <div className="flex items-center gap-2.5">
-            <img
-              src="/assets/aistudio/app-icon-favicon_77865b28.svg"
-              alt="সূর্যোদয়"
-              className="w-6 h-6 rounded object-contain"
-            />
-            <span>
-              © {toBanglaDigits(2026)} {siteContent.siteTitle} · {siteContent.motto}
-            </span>
+      {/* Deep Green Institutional Footer */}
+      <footer className="bg-[#043B29] text-white border-t border-[#064B32]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 md:grid-cols-12 gap-8">
+          <div className="md:col-span-5 space-y-3">
+            <div className="flex items-center gap-2.5">
+              <img
+                src="/assets/aistudio/app-icon-favicon_77865b28.svg"
+                alt="সূর্যোদয়"
+                className="w-8 h-8 rounded-lg bg-white p-1 object-contain"
+              />
+              <div>
+                <div className="public-heading text-lg font-bold text-white">{siteContent.siteTitle}</div>
+                <div className="text-xs text-emerald-200">{siteContent.motto}</div>
+              </div>
+            </div>
+            <p className="text-xs sm:text-sm text-emerald-100/80 leading-relaxed max-w-md">
+              বন্দর, নারায়ণগঞ্জ-১৪০০ অঞ্চলের ক্ষুদ্র ব্যবসায়ী, নারী উদ্যোক্তা ও শ্রমজীবী পরিবারের জন্য স্বচ্ছ ডিজিটাল পাসবুক ও সহজ শর্তে মূলধন সহায়তা।
+            </p>
           </div>
-          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-4 sm:gap-5">
-            <a href="#about" className="hover:text-[#0B5D38]">
-              আমাদের সম্পর্কে
-            </a>
-            <a href="#what-we-do" className="hover:text-[#0B5D38]">
-              সেবাসমূহ
-            </a>
-            <a href="#calculator" className="hover:text-[#0B5D38]">
-              কিস্তি ক্যালকুলেটর
-            </a>
-            <a href="#process" className="hover:text-[#0B5D38]">
-              ঋণ প্রক্রিয়া
-            </a>
-            <a href="#faq" className="hover:text-[#0B5D38]">
-              জিজ্ঞাসা
-            </a>
-            <a href="#contact" className="hover:text-[#0B5D38]">
-              যোগাযোগ
-            </a>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthTab('register');
-                setAuthModalOpen(true);
-              }}
-              className="text-[#0B5D38] font-semibold hover:underline"
-            >
-              নতুন গ্রাহক নিবন্ধন
-            </button>
+
+          <div className="md:col-span-3 space-y-2.5 text-xs sm:text-sm">
+            <div className="font-semibold text-white">গুরুত্বপূর্ণ লিংক</div>
+            <div className="flex flex-col gap-2 text-emerald-100/85">
+              <a href="#lookup" className="hover:text-[#FF861B] transition-colors">তাৎক্ষণিক কিস্তি যাচাই</a>
+              <a href="#about" className="hover:text-[#FF861B] transition-colors">আমাদের সম্পর্কে</a>
+              <a href="#what-we-do" className="hover:text-[#FF861B] transition-colors">ঋণ কর্মসূচি ও সেবা</a>
+              <a href="#calculator" className="hover:text-[#FF861B] transition-colors">কিস্তি ক্যালকুলেটর</a>
+              <a href="#faq" className="hover:text-[#FF861B] transition-colors">সাধারণ জিজ্ঞাসা</a>
+            </div>
+          </div>
+
+          <div className="md:col-span-4 space-y-2.5 text-xs sm:text-sm">
+            <div className="font-semibold text-white">শাখা অফিস ও নীতিমালা</div>
+            <div className="space-y-1.5 text-emerald-100/85">
+              <div>{siteContent.contact.address}</div>
+              <div className="font-mono">{siteContent.contact.phone} · {siteContent.contact.email}</div>
+              <div>{siteContent.contact.hours}</div>
+            </div>
+            <div className="pt-2 flex flex-wrap items-center gap-3 text-xs">
+              <button
+                type="button"
+                onClick={() => setPolicyModal('privacy')}
+                className="text-emerald-200 hover:text-white underline underline-offset-4"
+              >
+                গোপনীয়তা নীতি (Privacy Policy)
+              </button>
+              <button
+                type="button"
+                onClick={() => setPolicyModal('terms')}
+                className="text-emerald-200 hover:text-white underline underline-offset-4"
+              >
+                শর্তাবলি (Terms)
+              </button>
+              {!authUser && (
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('register')}
+                  className="text-[#FF861B] font-semibold hover:underline"
+                >
+                  সদস্য নিবন্ধন
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="border-t border-white/10">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-emerald-100/75">
+            <span>© {toBanglaDigits(2026)} {siteContent.siteTitle} — সর্বস্বত্ব সংরক্ষিত</span>
+            <span>স্থাপিত: {siteContent.about.established} · বন্দর, নারায়ণগঞ্জ-১৪০০</span>
           </div>
         </div>
       </footer>
 
       {/* Online Payment Gateway Modal */}
       {payLoan && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden shadow-xl">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-slate-50 shrink-0">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPayLoan(null);
+          }}
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+        >
+          <div className="bg-white rounded-2xl border border-[#DCE5DF] w-full max-w-md max-h-[86dvh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="shrink-0 flex items-center justify-between px-5 py-3.5 border-b border-[#DCE5DF] bg-[#F5F8F6]">
               <div>
-                <h3 className="text-base font-bold text-slate-900">অনলাইন কিস্তি পেমেন্ট গেটওয়ে</h3>
-                <p className="text-xs text-slate-500">ঋণ কোড: {payLoan.loan_code}</p>
+                <h3 className="public-heading text-base font-bold text-[#043B29]">অনলাইন কিস্তি পেমেন্ট গেটওয়ে</h3>
+                <p className="text-xs text-[#68776F]">ঋণ কোড: {payLoan.loan_code}</p>
               </div>
               <button
                 type="button"
+                aria-label="বন্ধ করুন"
                 onClick={() => setPayLoan(null)}
-                className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg"
+                className="p-2 text-red-700 hover:bg-red-50 border border-red-200 rounded-lg transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handlePaymentSubmit} className="p-5 space-y-4 text-sm overflow-y-auto">
+            <form onSubmit={handlePaymentSubmit} className="p-5 space-y-4 text-sm overflow-y-auto flex-1">
               {paySuccessMsg ? (
                 <div className="space-y-4">
                   <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm">
@@ -1911,7 +2069,7 @@ export function PublicPortal({
                   <button
                     type="button"
                     onClick={() => setPayLoan(null)}
-                    className="w-full py-2.5 bg-[#0B5D38] text-white font-semibold rounded-lg"
+                    className="w-full py-2.5 bg-[#064B32] hover:bg-[#043B29] text-white font-semibold rounded-lg"
                   >
                     ঠিক আছে
                   </button>
@@ -1919,7 +2077,7 @@ export function PublicPortal({
               ) : (
                 <>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1.5">পেমেন্ট মাধ্যম নির্বাচন করুন</label>
+                    <label className="block text-xs font-medium text-[#24352D] mb-1.5">পেমেন্ট মাধ্যম নির্বাচন করুন</label>
                     <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
                       {(
                         [
@@ -1936,8 +2094,8 @@ export function PublicPortal({
                           onClick={() => setPayMethod(m.id)}
                           className={`py-2 px-1 text-xs font-semibold rounded-lg border whitespace-nowrap transition-colors ${
                             payMethod === m.id
-                              ? 'bg-[#0B5D38] text-white border-[#0B5D38]'
-                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                              ? 'bg-[#064B32] text-white border-[#064B32]'
+                              : 'bg-[#F5F8F6] text-[#24352D] border-[#DCE5DF] hover:bg-[#E7EFEA]'
                           }`}
                         >
                           {m.label}
@@ -1955,7 +2113,7 @@ export function PublicPortal({
                       loanCode={payLoan.loan_code}
                     />
                   ) : (
-                    <div className="p-3 bg-orange-50 border border-orange-200 rounded-lg text-xs text-orange-900">
+                    <div className="p-3 bg-orange-50 border border-orange-200 rounded-lg text-xs text-orange-950">
                       {payMethod === 'bkash' &&
                         `বিকাশ মার্চেন্ট / সেন্ড মানি নম্বর: ${siteContent.contact.bkashMerchant} (সূর্যোদয়)`}
                       {payMethod === 'nagad' &&
@@ -1968,63 +2126,72 @@ export function PublicPortal({
                     </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">টাকার পরিমাণ (৳)</label>
+                      <label className="block text-xs font-medium text-[#24352D] mb-1">টাকার পরিমাণ (৳)</label>
                       <input
                         type="number"
                         required
                         min={10}
                         value={payAmount}
                         onChange={(e) => setPayAmount(e.target.value)}
-                        className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-300 rounded-lg"
+                        className="w-full px-3 py-2 text-sm font-mono bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">প্রেরকের নম্বর</label>
+                      <label className="block text-xs font-medium text-[#24352D] mb-1">প্রেরকের নম্বর</label>
                       <input
                         type="text"
                         required
                         value={paySenderPhone}
                         onChange={(e) => setPaySenderPhone(e.target.value)}
                         placeholder="017XXXXXXXX"
-                        className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-300 rounded-lg"
+                        className="w-full px-3 py-2 text-sm font-mono bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">ট্রানজেকশন আইডি (TrxID)</label>
+                    <label className="block text-xs font-medium text-[#24352D] mb-1">ট্রানজেকশন আইডি (TrxID)</label>
                     <input
                       type="text"
                       required
                       value={payTrxId}
                       onChange={(e) => setPayTrxId(e.target.value)}
                       placeholder="যেমন: BKS889120A"
-                      className="w-full px-3 py-2 text-sm font-mono uppercase bg-slate-50 border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-sm font-mono uppercase bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">মন্তব্য (ঐচ্ছিক)</label>
+                    <label className="block text-xs font-medium text-[#24352D] mb-1">মন্তব্য (ঐচ্ছিক)</label>
                     <input
                       type="text"
                       value={payNotes}
                       onChange={(e) => setPayNotes(e.target.value)}
                       placeholder="কিস্তি সংক্রান্ত তথ্য"
-                      className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg"
                     />
                   </div>
 
                   {payError && <div className="text-xs text-red-600">{payError}</div>}
 
-                  <button
-                    type="submit"
-                    disabled={paySubmitting}
-                    className="w-full py-2.5 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors disabled:opacity-60"
-                  >
-                    {paySubmitting ? 'জমা হচ্ছে...' : 'পেমেন্ট নিশ্চিত করুন'}
-                  </button>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="submit"
+                      disabled={paySubmitting}
+                      className="flex-1 py-2.5 text-sm font-semibold text-white bg-[#064B32] hover:bg-[#043B29] rounded-lg transition-colors disabled:opacity-60"
+                    >
+                      {paySubmitting ? 'জমা হচ্ছে...' : 'পেমেন্ট নিশ্চিত করুন'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPayLoan(null)}
+                      className="px-4 py-2.5 text-xs font-semibold text-[#24352D] bg-[#F5F8F6] hover:bg-[#E7EFEA] border border-[#DCE5DF] rounded-lg"
+                    >
+                      বন্ধ করুন
+                    </button>
+                  </div>
                 </>
               )}
             </form>
@@ -2032,20 +2199,60 @@ export function PublicPortal({
         </div>
       )}
 
-      {/* Customer Auth Modal (Customer Login / Member Self-Registration ONLY) */}
-      {authModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92vh] overflow-y-auto shadow-xl">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-slate-50">
-              <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
+      {/* Minimized Floating Customer Auth Bar (PC, PWA App & Phone Friendly) */}
+      {authModalOpen && authModalMinimized && (
+        <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 bg-[#043B29] text-white px-3.5 py-2.5 rounded-xl shadow-xl border border-white/15">
+          <span className="text-xs font-semibold whitespace-nowrap">
+            {authTab === 'login' ? 'গ্রাহক সাইন-ইন' : authTab === 'activate' ? 'পুরোনো সক্রিয়' : 'সদস্য নিবন্ধন'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setAuthModalMinimized(false)}
+            aria-label="বড় করুন"
+            title="বড় করুন"
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold bg-[#FF861B] hover:bg-[#E87410] text-white rounded-md transition-colors"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+            খুলুন
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAuthModalOpen(false);
+              setAuthModalMinimized(false);
+            }}
+            aria-label="বন্ধ করুন"
+            title="বন্ধ করুন"
+            className="p-1.5 text-emerald-100 hover:text-white hover:bg-white/10 rounded-md transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Customer Auth Modal (Easy Minimize & Close on PC, PWA App & Phone) */}
+      {authModalOpen && !authModalMinimized && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setAuthModalOpen(false);
+              setAuthModalMinimized(false);
+            }
+          }}
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+        >
+          <div className="bg-white rounded-2xl border border-[#DCE5DF] w-full max-w-md max-h-[82dvh] sm:max-h-[86dvh] flex flex-col overflow-hidden shadow-2xl">
+            {/* Sticky Header: Never scrolls away on phone or PWA app */}
+            <div className="shrink-0 flex items-center justify-between gap-2 px-3.5 sm:px-5 py-3 border-b border-[#DCE5DF] bg-[#F5F8F6]">
+              <div className="flex items-center gap-1 p-1 bg-white border border-[#DCE5DF] rounded-lg overflow-x-auto">
                 <button
                   type="button"
                   onClick={() => {
                     setAuthTab('login');
                     setAuthError('');
                   }}
-                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                    authTab === 'login' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap transition-colors ${
+                    authTab === 'login' ? 'bg-[#064B32] text-white' : 'text-[#68776F] hover:text-[#24352D]'
                   }`}
                 >
                   সাইন-ইন
@@ -2056,8 +2263,8 @@ export function PublicPortal({
                     setAuthTab('activate');
                     setAuthError('');
                   }}
-                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                    authTab === 'activate' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap transition-colors ${
+                    authTab === 'activate' ? 'bg-[#064B32] text-white' : 'text-[#68776F] hover:text-[#24352D]'
                   }`}
                 >
                   পুরোনো সক্রিয়
@@ -2068,198 +2275,307 @@ export function PublicPortal({
                     setAuthTab('register');
                     setAuthError('');
                   }}
-                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                    authTab === 'register' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap transition-colors ${
+                    authTab === 'register' ? 'bg-[#FF861B] text-white' : 'text-[#68776F] hover:text-[#24352D]'
                   }`}
                 >
                   নতুন নিবন্ধন
                 </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setAuthModalOpen(false)}
-                className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setAuthModalMinimized(true)}
+                  aria-label="সংক্ষিপ্ত করুন"
+                  title="সংক্ষিপ্ত করুন"
+                  className="p-2 text-[#24352D] bg-white hover:bg-[#EDF3EF] border border-[#DCE5DF] rounded-lg transition-colors"
+                >
+                  <Minus className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthModalOpen(false);
+                    setAuthModalMinimized(false);
+                  }}
+                  aria-label="বন্ধ করুন"
+                  title="বন্ধ করুন"
+                  className="p-2 text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
-            {authTab === 'login' ? (
-              <form onSubmit={handleLogin} className="p-5 space-y-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    মোবাইল নম্বর / সদস্য নং / ইমেইল
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={loginId}
-                    onChange={(e) => setLoginId(e.target.value)}
-                    placeholder="017XXXXXXXX বা SMP-01"
-                    className="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">পাসওয়ার্ড</label>
-                  <input
-                    type="password"
-                    required
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="আপনার পাসওয়ার্ড"
-                    className="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                {authError && <div className="text-xs text-red-600">{authError}</div>}
-                <button
-                  type="submit"
-                  disabled={authLoading}
-                  className="w-full py-2.5 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors"
-                >
-                  {authLoading ? 'যাচাই হচ্ছে...' : 'আমার প্রোফাইলে প্রবেশ করুন'}
-                </button>
-                <div className="pt-2 border-t border-slate-100 text-center text-xs text-slate-500">
-                  আগে থেকে ঋণ চলমান থাকলে{' '}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthTab('activate');
-                      setAuthError('');
-                    }}
-                    className="text-[#0B5D38] font-semibold hover:underline"
-                  >
-                    সদস্য নং ও মোবাইল দিয়ে পাসওয়ার্ড সেট করুন
-                  </button>
-                </div>
-              </form>
-            ) : authTab === 'activate' ? (
-              <form onSubmit={handleActivateMember} className="p-5 space-y-3.5">
-                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900">
-                  আগে থেকেই ঋণ নেওয়া সকল গ্রাহক আপনার <strong>SMP আইডি (যেমন SMP-01)</strong> এবং নিবন্ধিত মোবাইল নম্বর যাচাই করে নিজস্ব লগইন পাসওয়ার্ড তৈরি করতে পারবেন।
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">সদস্য / ঋণ কোড (SMP) *</label>
-                  <input
-                    type="text"
-                    required
-                    value={actLookup}
-                    onChange={(e) => setActLookup(e.target.value)}
-                    placeholder="যেমন: SMP-01 অথবা SMP-58"
-                    className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">নিবন্ধিত মোবাইল নম্বর *</label>
-                  <input
-                    type="text"
-                    required
-                    value={actPhone}
-                    onChange={(e) => setActPhone(e.target.value)}
-                    placeholder="01XXXXXXXXX"
-                    className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">নতুন পাসওয়ার্ড সেট করুন *</label>
-                  <input
-                    type="password"
-                    required
-                    minLength={4}
-                    value={actPassword}
-                    onChange={(e) => setActPassword(e.target.value)}
-                    placeholder="কমপক্ষে ৪ অক্ষর"
-                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                {authError && <div className="text-xs text-red-600">{authError}</div>}
-                <button
-                  type="submit"
-                  disabled={authLoading}
-                  className="w-full py-2.5 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors"
-                >
-                  {authLoading ? 'সক্রিয় হচ্ছে...' : 'পাসওয়ার্ড সেট ও লগইন করুন'}
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={handleRegister} className="p-5 space-y-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">পূর্ণ নাম *</label>
-                  <input
-                    type="text"
-                    required
-                    value={regName}
-                    onChange={(e) => setRegName(e.target.value)}
-                    placeholder="যেমন: মোছাঃ আমেনা বেগম"
-                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-3">
+            <div className="flex-1 overflow-y-auto">
+              {authTab === 'login' ? (
+                <form onSubmit={handleLogin} className="p-4 sm:p-5 space-y-4">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">মোবাইল নম্বর *</label>
+                    <label className="block text-xs font-medium text-[#24352D] mb-1">
+                      মোবাইল নম্বর / সদস্য নং / ইমেইল
+                    </label>
                     <input
                       type="text"
                       required
-                      value={regPhone}
-                      onChange={(e) => setRegPhone(e.target.value)}
-                      placeholder="017XXXXXXXX"
-                      className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-300 rounded-lg"
+                      value={loginId}
+                      onChange={(e) => setLoginId(e.target.value)}
+                      placeholder="017XXXXXXXX বা SMP-01"
+                      className="w-full px-3 py-2.5 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">পাসওয়ার্ড *</label>
+                    <label className="block text-xs font-medium text-[#24352D] mb-1">পাসওয়ার্ড</label>
+                    <input
+                      type="password"
+                      required
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      placeholder="আপনার পাসওয়ার্ড"
+                      className="w-full px-3 py-2.5 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
+                    />
+                  </div>
+                  {authError && <div className="text-xs text-red-600">{authError}</div>}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="submit"
+                      disabled={authLoading}
+                      className="flex-1 py-2.5 text-sm font-semibold text-white bg-[#064B32] hover:bg-[#043B29] rounded-lg transition-colors"
+                    >
+                      {authLoading ? 'যাচাই হচ্ছে...' : 'আমার প্রোফাইলে প্রবেশ করুন'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAuthModalOpen(false)}
+                      className="px-3.5 py-2.5 text-xs font-semibold text-[#24352D] bg-[#F5F8F6] hover:bg-[#E7EFEA] border border-[#DCE5DF] rounded-lg"
+                    >
+                      বন্ধ করুন
+                    </button>
+                  </div>
+                  <div className="pt-2 border-t border-[#EDF2EE] text-center text-xs text-[#68776F]">
+                    আগে থেকে ঋণ চলমান থাকলে{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthTab('activate');
+                        setAuthError('');
+                      }}
+                      className="text-[#064B32] font-semibold hover:underline"
+                    >
+                      সদস্য নং ও মোবাইল দিয়ে পাসওয়ার্ড সেট করুন
+                    </button>
+                  </div>
+                </form>
+              ) : authTab === 'activate' ? (
+                <form onSubmit={handleActivateMember} className="p-4 sm:p-5 space-y-3.5">
+                  <div className="p-3 bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg text-xs text-[#043B29]">
+                    আগে থেকেই ঋণ নেওয়া সকল গ্রাহক আপনার <strong>SMP আইডি (যেমন SMP-01)</strong> এবং নিবন্ধিত মোবাইল নম্বর যাচাই করে নিজস্ব লগইন পাসওয়ার্ড তৈরি করতে পারবেন।
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#24352D] mb-1">সদস্য / ঋণ কোড (SMP) *</label>
+                    <input
+                      type="text"
+                      required
+                      value={actLookup}
+                      onChange={(e) => setActLookup(e.target.value)}
+                      placeholder="যেমন: SMP-01 অথবা SMP-58"
+                      className="w-full px-3 py-2 text-sm font-mono bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#24352D] mb-1">নিবন্ধিত মোবাইল নম্বর *</label>
+                    <input
+                      type="text"
+                      required
+                      value={actPhone}
+                      onChange={(e) => setActPhone(e.target.value)}
+                      placeholder="01XXXXXXXXX"
+                      className="w-full px-3 py-2 text-sm font-mono bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#24352D] mb-1">নতুন পাসওয়ার্ড সেট করুন *</label>
                     <input
                       type="password"
                       required
                       minLength={4}
-                      value={regPassword}
-                      onChange={(e) => setRegPassword(e.target.value)}
+                      value={actPassword}
+                      onChange={(e) => setActPassword(e.target.value)}
                       placeholder="কমপক্ষে ৪ অক্ষর"
-                      className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
                     />
                   </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
+                  {authError && <div className="text-xs text-red-600">{authError}</div>}
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="submit"
+                      disabled={authLoading}
+                      className="flex-1 py-2.5 text-sm font-semibold text-white bg-[#064B32] hover:bg-[#043B29] rounded-lg transition-colors"
+                    >
+                      {authLoading ? 'সক্রিয় হচ্ছে...' : 'পাসওয়ার্ড সেট ও লগইন করুন'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAuthModalOpen(false)}
+                      className="px-3.5 py-2.5 text-xs font-semibold text-[#24352D] bg-[#F5F8F6] hover:bg-[#E7EFEA] border border-[#DCE5DF] rounded-lg"
+                    >
+                      বন্ধ করুন
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={handleRegister} className="p-4 sm:p-5 space-y-3">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">পেশা / ব্যবসা</label>
+                    <label className="block text-xs font-medium text-[#24352D] mb-1">পূর্ণ নাম *</label>
                     <input
                       type="text"
-                      value={regOccupation}
-                      onChange={(e) => setRegOccupation(e.target.value)}
-                      placeholder="মুদি দোকান / দর্জি"
-                      className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                      required
+                      value={regName}
+                      onChange={(e) => setRegName(e.target.value)}
+                      placeholder="যেমন: মোছাঃ আমেনা বেগম"
+                      className="w-full px-3 py-2 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
                     />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-[#24352D] mb-1">মোবাইল নম্বর *</label>
+                      <input
+                        type="text"
+                        required
+                        value={regPhone}
+                        onChange={(e) => setRegPhone(e.target.value)}
+                        placeholder="017XXXXXXXX"
+                        className="w-full px-3 py-2 text-sm font-mono bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#24352D] mb-1">পাসওয়ার্ড *</label>
+                      <input
+                        type="password"
+                        required
+                        minLength={4}
+                        value={regPassword}
+                        onChange={(e) => setRegPassword(e.target.value)}
+                        placeholder="কমপক্ষে ৪ অক্ষর"
+                        className="w-full px-3 py-2 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-[#24352D] mb-1">পেশা / ব্যবসা</label>
+                      <input
+                        type="text"
+                        value={regOccupation}
+                        onChange={(e) => setRegOccupation(e.target.value)}
+                        placeholder="মুদি দোকান / দর্জি"
+                        className="w-full px-3 py-2 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-[#24352D] mb-1">ইমেইল (ঐচ্ছিক)</label>
+                      <input
+                        type="email"
+                        value={regEmail}
+                        onChange={(e) => setRegEmail(e.target.value)}
+                        placeholder="mail@example.com"
+                        className="w-full px-3 py-2 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
+                      />
+                    </div>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">ইমেইল (ঐচ্ছিক)</label>
+                    <label className="block text-xs font-medium text-[#24352D] mb-1">ঠিকানা</label>
                     <input
-                      type="email"
-                      value={regEmail}
-                      onChange={(e) => setRegEmail(e.target.value)}
-                      placeholder="mail@example.com"
-                      className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                      type="text"
+                      value={regAddress}
+                      onChange={(e) => setRegAddress(e.target.value)}
+                      placeholder="গ্রাম/মহল্লা, থানা, জেলা"
+                      className="w-full px-3 py-2 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
                     />
                   </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">ঠিকানা</label>
-                  <input
-                    type="text"
-                    value={regAddress}
-                    onChange={(e) => setRegAddress(e.target.value)}
-                    placeholder="গ্রাম/মহল্লা, থানা, জেলা"
-                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                {authError && <div className="text-xs text-red-600">{authError}</div>}
+                  {authError && <div className="text-xs text-red-600">{authError}</div>}
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="submit"
+                      disabled={authLoading}
+                      className="flex-1 py-2.5 text-sm font-semibold text-white bg-[#FF861B] hover:bg-[#E87410] rounded-lg transition-colors"
+                    >
+                      {authLoading ? 'নিবন্ধন হচ্ছে...' : 'অ্যাকাউন্ট তৈরি করুন'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAuthModalOpen(false)}
+                      className="px-3.5 py-2.5 text-xs font-semibold text-[#24352D] bg-[#F5F8F6] hover:bg-[#E7EFEA] border border-[#DCE5DF] rounded-lg"
+                    >
+                      বন্ধ করুন
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Transparency, Terms & Privacy Policy Modal */}
+      {policyModal && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPolicyModal(null);
+          }}
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+        >
+          <div className="bg-white rounded-2xl border border-[#DCE5DF] w-full max-w-lg max-h-[82dvh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="shrink-0 flex items-center justify-between px-5 py-3.5 border-b border-[#DCE5DF] bg-[#F5F8F6]">
+              <h3 className="public-heading text-base font-bold text-[#043B29]">
+                {policyModal === 'privacy'
+                  ? 'তথ্য সুরক্ষা ও গোপনীয়তা নীতি (Privacy Policy)'
+                  : 'ঋণের শর্তাবলি ও কিস্তির নিয়মাবলি (Terms)'}
+              </h3>
+              <button
+                type="button"
+                aria-label="বন্ধ করুন"
+                onClick={() => setPolicyModal(null)}
+                className="p-2 text-red-700 hover:bg-red-50 border border-red-200 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-sm text-[#24352D] leading-relaxed overflow-y-auto">
+              {policyModal === 'privacy' ? (
+                <>
+                  <p>
+                    সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প সদস্যদের জাতীয় পরিচয়পত্র (NID), মোবাইল নম্বর, ঠিকানা ও লেনদেনের তথ্য কেবল ঋণ যাচাই, ডিজিটাল পাসবুক পরিচালনা এবং কিস্তি রসিদ সংরক্ষণের উদ্দেশ্যে ব্যবহার করে।
+                  </p>
+                  <p>
+                    কোনো সদস্যের ব্যক্তিগত তথ্য তৃতীয় পক্ষ বা বাণিজ্যিক প্রতিষ্ঠানের সাথে শেয়ার করা হয় না। আপনি যেকোনো সময় লগইন করে নিজের প্রোফাইল ও পাসবুক তথ্য দেখতে পারেন।
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p>
+                    ১. ঋণের আবেদন অনুমোদনের আগে মাঠ কর্মকর্তা সরেজমিনে দোকান/ব্যবসাস্থল, জাতীয় পরিচয়পত্র ও স্থানীয় নমিনির তথ্য যাচাই করেন।
+                  </p>
+                  <p>
+                    ২. প্রকল্পের সার্ভিস চার্জ বার্ষিক ২০% হারে পূর্বনির্ধারিত ও স্বচ্ছ—কোনো গোপন ফি বা আবেদন ফি নেওয়া হয় না।
+                  </p>
+                  <p>
+                    ৩. অনলাইনে বিকাশ, নগদ, রকেট, ব্যাংক বা বাংলা QR-এর মাধ্যমে পাঠানো প্রতিটি কিস্তির জন্য অ্যাডমিন যাচাই শেষে ডিজিটাল পাসবুক আপডেট ও A4/থার্মাল রসিদ প্রদান করা হয়।
+                  </p>
+                  <p>
+                    ৪. কোনো মাসে বিশেষ অসুবিধা হলে নির্ধারিত তারিখের আগে কিস্তি অপারেটর বা প্রধান কার্যালয়ে যোগাযোগ করে সমন্বয় করা যায়।
+                  </p>
+                </>
+              )}
+              <div className="pt-2">
                 <button
-                  type="submit"
-                  disabled={authLoading}
-                  className="w-full py-2.5 text-sm font-semibold text-white bg-[#F58220] hover:bg-orange-600 rounded-lg transition-colors"
+                  type="button"
+                  onClick={() => setPolicyModal(null)}
+                  className="w-full py-2.5 text-sm font-semibold text-white bg-[#064B32] hover:bg-[#043B29] rounded-lg"
                 >
-                  {authLoading ? 'নিবন্ধন হচ্ছে...' : 'অ্যাকাউন্ট তৈরি করুন'}
+                  বুঝেছি ও বন্ধ করুন
                 </button>
-              </form>
-            )}
+              </div>
+            </div>
           </div>
         </div>
       )}

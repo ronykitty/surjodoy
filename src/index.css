@@ -4,9 +4,13 @@
   --font-sans: var(--app-font-sans, "Noto Sans Bengali", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif);
   --font-display: var(--app-font-sans, "Noto Sans Bengali", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif);
   --font-mono: "JetBrains Mono", "Noto Sans Bengali", ui-monospace, SFMono-Regular, monospace;
-  --color-brand-emerald: #0B5D38;
-  --color-brand-emerald-dark: #074227;
-  --color-brand-sunrise: #F58220;
+  --color-brand-emerald: #064B32;
+  --color-brand-emerald-dark: #043B29;
+  --color-brand-emerald-mid: #0D7048;
+  --color-brand-sunrise: #FF861B;
+  --color-surface-tint: #F5F8F6;
+  --color-ink-main: #24352D;
+  --color-ink-muted: #68776F;
 }
 
 :root,
@@ -20,10 +24,6 @@
 
 [data-font-preset="anek"] {
   --app-font-sans: "Anek Bangla", "Noto Sans Bengali", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-}
-
-[data-font-preset="noto"] {
-  --app-font-sans: "Noto Sans Bengali", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
 }
 
 @layer base {
@@ -44,6 +44,24 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+}
+
+.public-heading,
+.font-editorial-serif {
+  font-family: "Anek Bangla", "Hind Siliguri", "Noto Sans Bengali", system-ui, -apple-system, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.public-portal-shell {
+  font-family: "Hind Siliguri", "Noto Sans Bengali", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  color: #24352D;
+  font-weight: 400;
+}
+
+.public-portal-shell strong,
+.public-portal-shell .font-bold {
+  font-weight: 600;
 }
 
 .font-num {
