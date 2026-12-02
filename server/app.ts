@@ -1450,12 +1450,16 @@ export function createApiApp(): express.Express {
         '12': 'ডিসে',
       };
       const toBnDigits = (s: string) => s.replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+      // ঢাকা সময় (UTC+6) অনুযায়ী চলতি মাস — এই মাসটি এখনো আংশিক, তাই চার্টে আলাদাভাবে দেখানো হয়
+      const currentYm = new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 7);
       const monthlySeries = allMonths.map((ym) => {
         const [y, m] = ym.split('-');
         return {
+          ym,
           month: `${bnMonths[m] || m} '${toBnDigits((y || '').slice(-2))}`,
           collected: cMap.get(ym) || 0,
           disbursed: dMap.get(ym) || 0,
+          partial: ym === currentYm,
         };
       });
 

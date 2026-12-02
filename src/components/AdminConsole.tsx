@@ -65,6 +65,8 @@ import {
   PaymentMethodAndLedgerChart,
   PortfolioDonutChart,
   RunningMonthDonutChart,
+  currentYmDhaka,
+  formatBanglaMonthYm,
 } from './Charts';
 import { PaidDueSeal, SurjodoyAutoSeal } from './OfficialSeal';
 import { PrintModal, PrintableReceiptData } from './PrintModal';
@@ -140,7 +142,7 @@ export function AdminConsole({
     otherLedgerMonthlySeries?: Array<{ month: string; income: number; expense: number }>;
     recentInstallments: InstallmentRecord[];
     pendingRequests: PaymentRequestRecord[];
-    monthlySeries: Array<{ month: string; collected: number; disbursed: number }>;
+    monthlySeries: Array<{ ym?: string; month: string; collected: number; disbursed: number; partial?: boolean }>;
   } | null>(null);
   const [members, setMembers] = useState<MemberRecord[]>([]);
   const [investors, setInvestors] = useState<InvestorRecord[]>([]);
@@ -158,7 +160,7 @@ export function AdminConsole({
   const [memberFilter, setMemberFilter] = useState<
     'all' | 'active' | 'repeat' | 'overdue' | 'completed' | 'paid_month' | 'unpaid_month'
   >('all');
-  const [runningMonth, setRunningMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [runningMonth, setRunningMonth] = useState(() => currentYmDhaka());
   const [memberPage, setMemberPage] = useState(1);
   const [detailMember, setDetailMember] = useState<MemberRecord | null>(null);
   const [profileLoanFilter, setProfileLoanFilter] = useState<'all' | number>('all');
@@ -2080,31 +2082,53 @@ export function AdminConsole({
                   </div>
                 </div>
 
-                <div className="live-red-glow bg-gradient-to-br from-white via-white to-red-50/70 border-2 border-red-400 rounded-xl p-5 flex flex-col justify-between relative">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="relative flex h-2.5 w-2.5 shrink-0">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75" />
-                          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-600" />
-                        </span>
-                        <span className="text-xs sm:text-sm text-red-600 font-bold">মাঠে অবশিষ্ট বকেয়া পাওনা</span>
+                {(() => {
+                  // লাল সতর্কতা শুধু তখনই, যখন সত্যিই মেয়াদোত্তীর্ণ ঋণ আছে।
+                  // স্বাভাবিক অনাদায়ী স্থিতি (কিস্তি এখনো ঠিক সময়ে আছে) নিরপেক্ষ রঙে দেখানো হয়।
+                  const overdueN = Number(overview.summary.overdueLoans || 0);
+                  const alert = overdueN > 0;
+                  return (
+                    <div
+                      className={`rounded-xl p-5 flex flex-col justify-between relative border-2 bg-gradient-to-br from-white via-white ${
+                        alert ? 'live-red-glow to-red-50/70 border-red-400' : 'to-amber-50/60 border-amber-300'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="relative flex h-2.5 w-2.5 shrink-0">
+                              {alert && <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75" />}
+                              <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${alert ? 'bg-red-600' : 'bg-amber-500'}`} />
+                            </span>
+                            <span className={`text-xs sm:text-sm font-bold ${alert ? 'text-red-600' : 'text-amber-700'}`}>
+                              মাঠে অনাদায়ী স্থিতি (Outstanding)
+                            </span>
+                          </div>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-md whitespace-nowrap ${
+                              alert ? 'text-red-700 bg-red-100' : 'text-amber-800 bg-amber-100'
+                            }`}
+                          >
+                            {alert ? `মেয়াদোত্তীর্ণ ${toBanglaDigits(overdueN)}টি` : 'মেয়াদোত্তীর্ণ নেই'}
+                          </span>
+                        </div>
+                        <div className={`text-2xl sm:text-3xl font-bold font-mono tabular-nums mt-2 ${alert ? 'text-red-600' : 'text-slate-900'}`}>
+                          {formatBDT(overview.summary.totalDue)}
+                        </div>
                       </div>
-                      <span className="text-[10px] font-bold text-red-700 bg-red-100 px-2 py-0.5 rounded-md whitespace-nowrap">
-                        বকেয়া সতর্কতা
-                      </span>
+                      <div
+                        className={`text-[11px] text-slate-600 mt-3 pt-3 border-t flex flex-wrap items-center justify-between gap-1 font-mono tabular-nums ${
+                          alert ? 'border-red-200/70' : 'border-amber-200/70'
+                        }`}
+                      >
+                        <span>
+                          {dashPeriod === 'all' ? 'মোট বিতরণ' : 'এই সময়ের বিতরণ'}: {formatBDT(periodDisbursed)}
+                        </span>
+                        <span>মুনাফাসহ: {formatBDT(overview.summary.totalPayable)}</span>
+                      </div>
                     </div>
-                    <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-red-600 mt-2">
-                      {formatBDT(overview.summary.totalDue)}
-                    </div>
-                  </div>
-                  <div className="text-[11px] text-slate-600 mt-3 pt-3 border-t border-red-200/70 flex flex-wrap items-center justify-between gap-1 font-mono tabular-nums">
-                    <span>
-                      {dashPeriod === 'all' ? 'মোট বিতরণ' : 'এই সময়ের বিতরণ'}: {formatBDT(periodDisbursed)}
-                    </span>
-                    <span>মুনাফাসহ: {formatBDT(overview.summary.totalPayable)}</span>
-                  </div>
-                </div>
+                  );
+                })()}
               </div>
 
               {/* Running Month Active Loan Collection Tracker (Paid vs Unpaid) */}
@@ -2112,7 +2136,7 @@ export function AdminConsole({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">
-                      চলমান কিস্তি — রানিং মাসের আদায় অবস্থান ({runningMonth})
+                      চলমান কিস্তি — রানিং মাসের আদায় অবস্থান ({formatBanglaMonthYm(runningMonth)})
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
                       মোট {toBanglaDigits(runningMonthStats.totalRunningLoans)}টি চলমান কিস্তি ({toBanglaDigits(runningMonthStats.totalRunningMembers)} জন গ্রাহক) এর মধ্যে রানিং মাসে কারা জমা করেছে ও কারা এখনো জমা করেনি
