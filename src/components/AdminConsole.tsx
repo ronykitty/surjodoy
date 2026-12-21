@@ -320,6 +320,26 @@ export function AdminConsole({
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [auditSearch, setAuditSearch] = useState('');
   const [auditActionFilter, setAuditActionFilter] = useState('all');
+  const [auditActorFilter, setAuditActorFilter] = useState('all');
+  const [auditMonthFilter, setAuditMonthFilter] = useState('all');
+  const [auditDateFrom, setAuditDateFrom] = useState('');
+  const [auditDateTo, setAuditDateTo] = useState('');
+  const [auditLoadedLimit, setAuditLoadedLimit] = useState(500);
+  const [auditLoadingAll, setAuditLoadingAll] = useState(false);
+  const [lastBackupAt, setLastBackupAt] = useState<string>(() => {
+    try {
+      return localStorage.getItem('surjodoy_last_backup_at') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [backupReminderDismissedYm, setBackupReminderDismissedYm] = useState<string>(() => {
+    try {
+      return localStorage.getItem('surjodoy_backup_reminder_dismissed_ym') || '';
+    } catch {
+      return '';
+    }
+  });
   const [teamUsers, setTeamUsers] = useState<TeamUserRecord[]>([]);
 
   // Search, Filters & Pagination
@@ -917,7 +937,7 @@ export function AdminConsole({
         fetch('/api/admin/overview', fetchOpts),
         fetch('/api/admin/members', fetchOpts),
         fetch('/api/admin/investors', fetchOpts),
-        fetch('/api/admin/audit-logs', fetchOpts),
+        fetch(`/api/admin/audit-logs?limit=${auditLoadedLimit}`, fetchOpts),
         fetch('/api/admin/other-ledger', fetchOpts),
         fetch('/api/public/site-content', { cache: 'no-store' }),
         fetch('/api/admin/month-locks', fetchOpts),
@@ -2517,15 +2537,31 @@ export function AdminConsole({
   };
 
   const handleDownloadBackup = async () => {
-    const res = await fetch('/api/superadmin/backup', { headers: authHeaders });
-    const data = await res.json();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `surjodoy-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    try {
+      const res = await fetch('/api/superadmin/backup', { headers: authHeaders });
+      if (!res.ok) {
+        setGlobalActionMsg('ব্যাকআপ ডাউনলোড করা যায়নি। অনুগ্রহ করে পুনরায় চেষ্টা করুন।');
+        return;
+      }
+      const data = await res.json();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `surjodoy-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      const nowIso = new Date().toISOString();
+      setLastBackupAt(nowIso);
+      try {
+        localStorage.setItem('surjodoy_last_backup_at', nowIso);
+      } catch {
+        // Ignore storage quota errors
+      }
+      setGlobalActionMsg('পূর্ণাঙ্গ JSON ব্যাকআপ সফলভাবে ডাউনলোড হয়েছে।');
+    } catch {
+      setGlobalActionMsg('সার্ভারের সাথে সংযোগ বিচ্ছিন্ন থাকায় ব্যাকআপ ডাউনলোড হয়নি।');
+    }
   };
 
   const handleAddOtherLedger = async (e: React.FormEvent) => {
@@ -2917,6 +2953,53 @@ export function AdminConsole({
               </button>
             </div>
           )}
+          {isSuperadmin && (() => {
+            const currentYm = new Date().toISOString().slice(0, 7);
+            const lastMs = lastBackupAt ? new Date(lastBackupAt).getTime() : 0;
+            const daysSince = lastMs > 0 ? Math.floor((Date.now() - lastMs) / (1000 * 60 * 60 * 24)) : null;
+            const needsBackup = daysSince === null || daysSince >= 30;
+            if (!needsBackup || backupReminderDismissedYm === currentYm) return null;
+            return (
+              <div className="no-print bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Database className="w-4 h-4 text-amber-700 shrink-0" />
+                  <span>
+                    <strong>মাসিক ব্যাকআপ রিমাইন্ডার:</strong>{' '}
+                    {daysSince === null
+                      ? 'এই ব্রাউজারে এখনো কোনো ডেটাবেজ ব্যাকআপ নেওয়া হয়নি।'
+                      : `সর্বশেষ ব্যাকআপ নেওয়া হয়েছিল ${toBanglaDigits(daysSince)} দিন আগে (${formatBanglaDate(lastBackupAt)})।`}{' '}
+                    সুরক্ষার জন্য অফলাইনে একটি কপি সংরক্ষণ করুন।
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleDownloadBackup}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    ব্যাকআপ ডাউনলোড
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBackupReminderDismissedYm(currentYm);
+                      try {
+                        localStorage.setItem('surjodoy_backup_reminder_dismissed_ym', currentYm);
+                      } catch {
+                        // Ignore storage errors
+                      }
+                    }}
+                    className="p-1.5 text-amber-800 hover:bg-amber-100 rounded-lg"
+                    title="এই মাসের জন্য বন্ধ করুন"
+                    aria-label="রিমাইন্ডার বন্ধ করুন"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
           {loadingData && !overview ? (
             <div className="p-10 text-center text-sm text-slate-500">তথ্য লোড হচ্ছে...</div>
           ) : null}
@@ -6660,10 +6743,54 @@ export function AdminConsole({
 
           {/* TAB 7: TEAM AUDIT LOGS */}
           {activeTab === 'audit' && (() => {
+            const getDhakaDateParts = (raw?: string) => {
+              if (!raw) return { ymd: '', ym: '' };
+              const normalized = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`;
+              const dt = new Date(normalized);
+              if (Number.isNaN(dt.getTime())) {
+                const fallbackYmd = String(raw).slice(0, 10);
+                return { ymd: /^\d{4}-\d{2}-\d{2}$/.test(fallbackYmd) ? fallbackYmd : '', ym: /^\d{4}-\d{2}/.test(fallbackYmd) ? fallbackYmd.slice(0, 7) : '' };
+              }
+              const fmt = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Asia/Dhaka',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+              }).format(dt);
+              return { ymd: fmt, ym: fmt.slice(0, 7) };
+            };
+
+            const formatMonthLabelBn = (ym: string) => {
+              if (!/^\d{4}-\d{2}$/.test(ym)) return ym;
+              const [y, m] = ym.split('-');
+              const dt = new Date(Date.UTC(Number(y), Number(m) - 1, 1));
+              return new Intl.DateTimeFormat('bn-BD', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(dt);
+            };
+
             const distinctActions = Array.from(new Set(auditLogs.map((l) => l.action))).sort();
+            const distinctMonths = Array.from(
+              new Set(auditLogs.map((l) => getDhakaDateParts(l.created_at).ym).filter(Boolean))
+            ).sort((a, b) => b.localeCompare(a));
+            const actorMap = new Map<string, string>();
+            auditLogs.forEach((l) => {
+              const key = (l.actor_email || l.actor_name || '').trim().toLowerCase();
+              if (key && !actorMap.has(key)) {
+                actorMap.set(key, l.actor_name || l.actor_email);
+              }
+            });
+            const distinctActors = Array.from(actorMap.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+
             const q = normalizeBanglaSearchText(auditSearch);
             const filteredAuditLogs = auditLogs.filter((log) => {
+              const parts = getDhakaDateParts(log.created_at);
               if (auditActionFilter !== 'all' && log.action !== auditActionFilter) return false;
+              if (auditMonthFilter !== 'all' && parts.ym !== auditMonthFilter) return false;
+              if (auditActorFilter !== 'all') {
+                const actorKey = (log.actor_email || log.actor_name || '').trim().toLowerCase();
+                if (actorKey !== auditActorFilter) return false;
+              }
+              if (auditDateFrom && (!parts.ymd || parts.ymd < auditDateFrom)) return false;
+              if (auditDateTo && (!parts.ymd || parts.ymd > auditDateTo)) return false;
               if (!q) return true;
               return (
                 normalizeBanglaSearchText(log.actor_name).includes(q) ||
@@ -6672,30 +6799,166 @@ export function AdminConsole({
                 normalizeBanglaSearchText(log.details).includes(q)
               );
             });
+
+            const actorCounts = new Map<string, { name: string; count: number }>();
+            filteredAuditLogs.forEach((log) => {
+              const key = (log.actor_email || log.actor_name || '').trim().toLowerCase();
+              const existing = actorCounts.get(key);
+              if (existing) {
+                existing.count += 1;
+              } else {
+                actorCounts.set(key, { name: log.actor_name || log.actor_email, count: 1 });
+              }
+            });
+            const topActors = Array.from(actorCounts.values()).sort((a, b) => b.count - a.count);
+
+            const hasActiveAuditFilter =
+              auditSearch.trim() !== '' ||
+              auditActionFilter !== 'all' ||
+              auditActorFilter !== 'all' ||
+              auditMonthFilter !== 'all' ||
+              auditDateFrom !== '' ||
+              auditDateTo !== '';
+
+            const loadAllAuditHistory = async () => {
+              setAuditLoadingAll(true);
+              try {
+                const res = await fetch('/api/admin/audit-logs?limit=5000', {
+                  headers: authHeaders,
+                  cache: 'no-store',
+                });
+                if (res.ok) {
+                  const fullRows: AuditLogRecord[] = await res.json();
+                  setAuditLogs(fullRows);
+                  setAuditLoadedLimit(5000);
+                }
+              } finally {
+                setAuditLoadingAll(false);
+              }
+            };
+
+            const periodSummaryText =
+              auditDateFrom || auditDateTo
+                ? `${auditDateFrom ? formatBanglaDate(auditDateFrom) : 'শুরু'} থেকে ${
+                    auditDateTo ? formatBanglaDate(auditDateTo) : 'আজ পর্যন্ত'
+                  }`
+                : auditMonthFilter !== 'all'
+                ? formatMonthLabelBn(auditMonthFilter)
+                : 'সকল সময় (লোডকৃত রেকর্ড)';
+
+            const selectedActorLabel =
+              auditActorFilter === 'all' ? 'সকল ব্যবহারকারী' : actorMap.get(auditActorFilter) || auditActorFilter;
+
+            const handleExportAuditCsv = () => {
+              const header = ['ক্রম', 'তারিখ ও সময় (বাংলাদেশ)', 'ব্যবহারকারী', 'ইমেইল/ইউজারনেম', 'রোল', 'কার্যক্রম', 'বিস্তারিত বিবরণ'];
+              const rows = filteredAuditLogs.map((log, idx) => [
+                String(idx + 1),
+                formatBanglaDateTime(log.created_at),
+                log.actor_name || '',
+                log.actor_email || '',
+                log.actor_role || '',
+                log.action || '',
+                log.details || '',
+              ]);
+              const csv =
+                '\uFEFF' +
+                [header, ...rows]
+                  .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
+                  .join('\n');
+              const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              const tag = auditMonthFilter !== 'all' ? auditMonthFilter : 'all';
+              a.download = `surjodoy-audit-log-${tag}-${new Date().toISOString().slice(0, 10)}.csv`;
+              a.click();
+              URL.revokeObjectURL(url);
+            };
+
             return (
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-base font-semibold text-slate-900">স্বচ্ছ কার্যবিবরণী লগ (Audit Trail)</h2>
-                    <p className="text-xs text-slate-500">
-                      সিস্টেমে যেকোনো সদস্য যোগ, কিস্তি আদায় বা তথ্য পরিবর্তনের পূর্ণাঙ্গ রেকর্ড তারিখ ও সময়সহ সংরক্ষিত।
-                    </p>
+              <div className="space-y-4">
+                {/* Print / PDF Controls & Filter Bar (hidden during print) */}
+                <div className="no-print bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-base font-bold text-slate-900">স্বচ্ছ কার্যবিবরণী লগ (Audit Trail)</h2>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        মাস, ব্যক্তি বা তারিখ অনুযায়ী যাচাই করুন এবং এক ক্লিকে প্রিন্ট, PDF বা এক্সেল (CSV) সংরক্ষণ করুন।
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {auditLoadedLimit < 5000 && auditLogs.length >= 500 && (
+                        <button
+                          type="button"
+                          disabled={auditLoadingAll}
+                          onClick={loadAllAuditHistory}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg whitespace-nowrap disabled:opacity-60"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${auditLoadingAll ? 'animate-spin' : ''}`} />
+                          {auditLoadingAll ? 'লোড হচ্ছে...' : 'সম্পূর্ণ হিস্ট্রি লোড'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleExportAuditCsv}
+                        disabled={filteredAuditLogs.length === 0}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg whitespace-nowrap disabled:opacity-50"
+                        title="বর্তমানে ফিল্টারকৃত রেকর্ড এক্সেল/CSV ফাইলে ডাউনলোড করুন"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[#0B5D38]" />
+                        Excel / CSV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg shadow-xs whitespace-nowrap"
+                        title="প্রিন্ট করুন অথবা Print ডায়ালগ থেকে Save as PDF নির্বাচন করুন"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        প্রিন্ট / PDF সেভ করুন
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <div className="relative">
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs pt-2 border-t border-slate-100">
+                    <div className="relative sm:col-span-2 lg:col-span-2">
                       <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         value={auditSearch}
                         onChange={(e) => setAuditSearch(e.target.value)}
                         placeholder="নাম, বিবরণ বা কার্যক্রম খুঁজুন..."
-                        className="pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg min-w-[200px]"
+                        className="w-full pl-8 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
                       />
                     </div>
                     <select
+                      value={auditMonthFilter}
+                      onChange={(e) => setAuditMonthFilter(e.target.value)}
+                      className="px-2.5 py-2 bg-slate-50 border border-slate-300 rounded-lg font-medium text-slate-700"
+                    >
+                      <option value="all">সকল মাস</option>
+                      {distinctMonths.map((ym) => (
+                        <option key={ym} value={ym}>
+                          {formatMonthLabelBn(ym)}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={auditActorFilter}
+                      onChange={(e) => setAuditActorFilter(e.target.value)}
+                      className="px-2.5 py-2 bg-slate-50 border border-slate-300 rounded-lg font-medium text-slate-700"
+                    >
+                      <option value="all">সকল ব্যবহারকারী ({toBanglaDigits(distinctActors.length)})</option>
+                      {distinctActors.map(([key, name]) => (
+                        <option key={key} value={key}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
                       value={auditActionFilter}
                       onChange={(e) => setAuditActionFilter(e.target.value)}
-                      className="px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-medium text-slate-700"
+                      className="px-2.5 py-2 bg-slate-50 border border-slate-300 rounded-lg font-medium text-slate-700"
                     >
                       <option value="all">সকল কার্যক্রম ({toBanglaDigits(auditLogs.length)})</option>
                       {distinctActions.map((act) => (
@@ -6704,44 +6967,159 @@ export function AdminConsole({
                         </option>
                       ))}
                     </select>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="date"
+                        value={auditDateFrom}
+                        onChange={(e) => setAuditDateFrom(e.target.value)}
+                        title="শুরুর তারিখ"
+                        className="w-full min-w-0 px-2 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-[11px]"
+                      />
+                      <span className="text-slate-400">—</span>
+                      <input
+                        type="date"
+                        value={auditDateTo}
+                        onChange={(e) => setAuditDateTo(e.target.value)}
+                        title="শেষ তারিখ"
+                        className="w-full min-w-0 px-2 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-[11px]"
+                      />
+                    </div>
                   </div>
+
+                  {hasActiveAuditFilter && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-1">
+                      <span className="text-slate-600">
+                        ফিল্টার অনুযায়ী <strong>{toBanglaDigits(filteredAuditLogs.length)}টি</strong> রেকর্ড দেখানো হচ্ছে (মোট লোডকৃত: {toBanglaDigits(auditLogs.length)}টি)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAuditSearch('');
+                          setAuditActionFilter('all');
+                          setAuditActorFilter('all');
+                          setAuditMonthFilter('all');
+                          setAuditDateFrom('');
+                          setAuditDateTo('');
+                        }}
+                        className="inline-flex items-center gap-1 text-red-700 hover:underline font-semibold"
+                      >
+                        <X className="w-3 h-3" />
+                        সব ফিল্টার রিসেট করুন
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left">
-                    <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                      <tr>
-                        <th className="px-4 py-3">তারিখ ও সময় (বাংলাদেশ)</th>
-                        <th className="px-4 py-3">ব্যবহারকারী</th>
-                        <th className="px-4 py-3">রোল</th>
-                        <th className="px-4 py-3">কার্যক্রম</th>
-                        <th className="px-4 py-3">বিস্তারিত বিবরণ</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {filteredAuditLogs.length === 0 ? (
+
+                {/* Printable A4 Audit Log Surface */}
+                <div
+                  id={!printData && !detailInvestor ? 'print-surface' : undefined}
+                  className="print-a4 bg-white border border-slate-200 rounded-xl overflow-hidden"
+                >
+                  {/* Print-Only Official Header */}
+                  <div className="hidden print:flex items-start justify-between border-b-2 border-[#0B5D38] pb-3.5 mb-4">
+                    <div>
+                      <img
+                        src="/assets/aistudio/logo-horizontal-color_0a22b5ab.svg"
+                        alt="সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প"
+                        className="h-11 object-contain mb-1"
+                      />
+                      <div className="text-[11px] text-slate-600">
+                        নতুন দিনের স্বপ্ন, আপনার পাশে আমরা · বন্দর, নারায়ণগঞ্জ-১৪০০
+                      </div>
+                    </div>
+                    <div className="text-right text-[11px] text-slate-700 space-y-0.5">
+                      <div className="text-sm font-bold text-slate-900">কার্যবিবরণী লগ প্রতিবেদন (Audit Trail)</div>
+                      <div>সময়কাল: {periodSummaryText}</div>
+                      <div>ব্যবহারকারী: {selectedActorLabel}</div>
+                      <div>প্রিন্টের তারিখ: {formatBanglaDateTime(new Date().toISOString())}</div>
+                      <div>প্রস্তুতকারী: {authUser?.fullName || authUser?.username}</div>
+                    </div>
+                  </div>
+
+                  {/* Summary Strip (visible on both screen & PDF) */}
+                  <div className="px-4 sm:px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-700">
+                      <span>
+                        মোট রেকর্ড: <strong className="text-[#0B5D38] font-num">{toBanglaDigits(filteredAuditLogs.length)}টি</strong>
+                      </span>
+                      <span>
+                        সক্রিয় ব্যবহারকারী: <strong className="font-num">{toBanglaDigits(topActors.length)} জন</strong>
+                      </span>
+                      <span>সময়কাল: <strong>{periodSummaryText}</strong></span>
+                    </div>
+                    {topActors.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        {topActors.slice(0, 6).map((act) => (
+                          <span
+                            key={act.name}
+                            className="px-2 py-0.5 bg-white border border-slate-200 rounded text-slate-700 font-medium"
+                          >
+                            {act.name}: <strong className="text-[#0B5D38] font-num">{toBanglaDigits(act.count)}</strong>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs text-left print:text-[10.5px]">
+                      <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                         <tr>
-                          <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
-                            কোনো কার্যবিবরণী লগ পাওয়া যায়নি।
-                          </td>
+                          <th className="px-3.5 py-2.5 w-10 text-center print:py-2">#</th>
+                          <th className="px-4 py-2.5 print:py-2">তারিখ ও সময় (বাংলাদেশ)</th>
+                          <th className="px-4 py-2.5 print:py-2">ব্যবহারকারী</th>
+                          <th className="px-4 py-2.5 print:py-2">রোল</th>
+                          <th className="px-4 py-2.5 print:py-2">কার্যক্রম</th>
+                          <th className="px-4 py-2.5 print:py-2">বিস্তারিত বিবরণ</th>
                         </tr>
-                      ) : (
-                        filteredAuditLogs.map((log) => (
-                          <tr key={log.id} className="hover:bg-slate-50">
-                            <td className="px-4 py-2.5 font-num tabular-nums text-[11px] text-slate-600 whitespace-nowrap">
-                              {formatBanglaDateTime(log.created_at)}
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {filteredAuditLogs.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                              কোনো কার্যবিবরণী লগ পাওয়া যায়নি।
                             </td>
-                            <td className="px-4 py-2.5">
-                              <div className="font-semibold text-slate-900">{log.actor_name}</div>
-                              <div className="text-[11px] text-slate-500 font-mono">{log.actor_email}</div>
-                            </td>
-                            <td className="px-4 py-2.5 uppercase font-mono text-[11px]">{log.actor_role}</td>
-                            <td className="px-4 py-2.5 font-mono text-[11px] text-[#0B5D38]">{log.action}</td>
-                            <td className="px-4 py-2.5 text-slate-700">{log.details}</td>
                           </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
+                        ) : (
+                          filteredAuditLogs.map((log, idx) => (
+                            <tr key={log.id} className="hover:bg-slate-50">
+                              <td className="px-3.5 py-2.5 text-center font-num text-slate-400 print:py-1.5">
+                                {toBanglaDigits(idx + 1)}
+                              </td>
+                              <td className="px-4 py-2.5 font-num tabular-nums text-[11px] text-slate-600 whitespace-nowrap print:py-1.5 print:text-[10px]">
+                                {formatBanglaDateTime(log.created_at)}
+                              </td>
+                              <td className="px-4 py-2.5 print:py-1.5">
+                                <div className="font-semibold text-slate-900">{log.actor_name}</div>
+                                <div className="text-[11px] text-slate-500 font-mono print:text-[9.5px]">{log.actor_email}</div>
+                              </td>
+                              <td className="px-4 py-2.5 uppercase font-mono text-[11px] print:py-1.5 print:text-[9.5px]">
+                                {log.actor_role}
+                              </td>
+                              <td className="px-4 py-2.5 font-mono text-[11px] text-[#0B5D38] whitespace-nowrap print:py-1.5 print:text-[9.5px]">
+                                {log.action}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-700 print:py-1.5">{log.details}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Print-Only Signature Footer */}
+                  <div className="hidden print:grid grid-cols-2 gap-12 pt-10 mt-6 border-t border-slate-200 text-xs text-slate-700">
+                    <div className="text-center">
+                      <div className="border-t border-slate-400 pt-1.5 inline-block min-w-[180px]">
+                        প্রস্তুতকারীর স্বাক্ষর ও তারিখ
+                      </div>
+                    </div>
+                    <div className="text-center">
+                      <div className="border-t border-slate-400 pt-1.5 inline-block min-w-[180px]">
+                        ব্যবস্থাপক / অনুমোদনকারীর স্বাক্ষর
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             );
@@ -8123,16 +8501,33 @@ export function AdminConsole({
                   </div>
                 </div>
 
-                <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
-                  <div className="text-xs font-semibold text-slate-500">পূর্ণাঙ্গ ডাটাবেজ ব্যাকআপ</div>
-                  <button
-                    type="button"
-                    onClick={handleDownloadBackup}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#F58220] hover:bg-orange-600 rounded-lg mt-2"
-                  >
-                    <Download className="w-4 h-4" />
-                    JSON ব্যাকআপ ডাউনলোড
-                  </button>
+                <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-500">পূর্ণাঙ্গ ডাটাবেজ ব্যাকআপ</div>
+                    <div className="text-[11px] text-slate-600 mt-1">
+                      {lastBackupAt
+                        ? `সর্বশেষ ব্যাকআপ: ${formatBanglaDateTime(lastBackupAt)}`
+                        : 'এখনো এই ব্রাউজারে ব্যাকআপ নেওয়া হয়নি'}
+                    </div>
+                  </div>
+                  <div className="flex flex-col gap-1.5 mt-1">
+                    <button
+                      type="button"
+                      onClick={handleDownloadBackup}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#F58220] hover:bg-orange-600 rounded-lg"
+                    >
+                      <Download className="w-4 h-4" />
+                      JSON ব্যাকআপ ডাউনলোড
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportCsvReport}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+                    >
+                      <Download className="w-3.5 h-3.5 text-[#0B5D38]" />
+                      সদস্য ও ঋণ CSV
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -10552,7 +10947,7 @@ export function AdminConsole({
             }}
           >
             <div
-              id={!printData && activeTab !== 'reports' ? 'print-surface' : undefined}
+              id={!printData && activeTab !== 'reports' && activeTab !== 'audit' && activeTab !== 'collection' ? 'print-surface' : undefined}
               className="print-a4 bg-white rounded-2xl border border-slate-200 w-full max-w-3xl overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col"
             >
               <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-start justify-between gap-3 shrink-0">

@@ -4629,7 +4629,8 @@ export function createApiApp(): express.Express {
     '/api/admin/audit-logs',
     requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
     wrap(async (req: AuthedRequest, res) => {
-      const limit = Math.min(200, Number(req.query.limit || 80));
+      const requestedLimit = Number(req.query.limit || 500);
+      const limit = Math.min(5000, Math.max(1, Number.isFinite(requestedLimit) ? requestedLimit : 500));
       const isSuper = req.auth!.role === 'superadmin';
       const logs = isSuper
         ? await dbAll('SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?', [limit])

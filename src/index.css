@@ -142,6 +142,15 @@
     padding: 12mm !important;
   }
 
+  #print-surface table thead {
+    display: table-header-group;
+  }
+
+  #print-surface table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
   .no-print {
     display: none !important;
   }
