@@ -657,22 +657,14 @@ export function PublicPortal({
               ))}
             </div>
             {!authUser && (
-              <div className="pt-2 border-t border-[#EDF2EE] flex flex-wrap gap-2">
+              <div className="pt-2 border-t border-[#EDF2EE]">
                 <button
                   type="button"
-                  onClick={() => openAuthModal('register')}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-white bg-[#FF861B] hover:bg-[#E87410] rounded-lg transition-colors"
+                  onClick={() => openAuthModal('login')}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-white bg-[#064B32] hover:bg-[#043B29] rounded-lg transition-colors"
                 >
-                  <UserPlus className="w-4 h-4" />
-                  সদস্য নিবন্ধন
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openAuthModal('activate')}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-semibold text-[#064B32] bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg transition-colors"
-                >
-                  <KeyRound className="w-4 h-4" />
-                  পুরোনো সক্রিয়
+                  <LogIn className="w-4 h-4" />
+                  গ্রাহক লগইন
                 </button>
               </div>
             )}
@@ -724,24 +716,14 @@ export function PublicPortal({
                   </a>
 
                   {!authUser ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => openAuthModal('register')}
-                        className="inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-3 text-[15px] font-semibold text-[#064B32] bg-white hover:bg-[#064B32] hover:text-white border border-[#064B32] rounded-lg transition-colors whitespace-nowrap"
-                      >
-                        <UserPlus className="w-4 h-4" />
-                        সদস্য নিবন্ধন
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openAuthModal('activate')}
-                        className="inline-flex items-center gap-1.5 px-1.5 py-2 text-sm font-medium text-[#0D7048] hover:text-[#043B29] underline underline-offset-4 transition-colors whitespace-nowrap"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        পুরোনো গ্রাহক সক্রিয় করুন
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => openAuthModal('login')}
+                      className="inline-flex items-center justify-center gap-2 px-5 py-3 text-[15px] font-semibold text-[#064B32] bg-white hover:bg-[#064B32] hover:text-white border border-[#064B32] rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      সদস্য লগইন
+                    </button>
                   ) : authUser.role === 'member' ? (
                     <button
                       type="button"
@@ -915,21 +897,10 @@ export function PublicPortal({
                           <LogIn className="w-4 h-4" />
                           {trackAuthLoading ? 'যাচাই হচ্ছে...' : 'লগইন করে হিসাব দেখুন'}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (trackLoginId.trim()) setActLookup(trackLoginId.trim());
-                            openAuthModal('activate');
-                          }}
-                          className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#0B5D38] bg-emerald-50 hover:bg-emerald-100 border border-[#0B5D38]/25 rounded-lg transition-colors whitespace-nowrap"
-                        >
-                          <KeyRound className="w-3.5 h-3.5" />
-                          প্রোফাইল সক্রিয় করুন
-                        </button>
                       </div>
                       <p className="text-[11px] text-slate-600 flex items-start gap-1.5">
                         <ShieldCheck className="w-3.5 h-3.5 text-[#0B5D38] shrink-0 mt-0.5" />
-                        <span>পাসওয়ার্ড সেট না থাকলে “প্রোফাইল সক্রিয় করুন” বাটনে ক্লিক করে SMP আইডি ও মোবাইল নম্বর দিয়ে নতুন পাসওয়ার্ড তৈরি করুন।</span>
+                        <span>পাসওয়ার্ড না থাকলে বা ভুলে গেলে অফিস অথবা মাঠ কর্মকর্তার কাছ থেকে আপনার <strong>৬ সংখ্যার লগইন পাসওয়ার্ড</strong> সংগ্রহ করুন। পরপর ৫ বার ভুল দিলে অ্যাকাউন্টটি ১৫ মিনিটের জন্য বন্ধ থাকবে।</span>
                       </p>
                       {trackAuthErr && (
                         <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs sm:text-sm text-red-700">
@@ -1103,15 +1074,13 @@ export function PublicPortal({
                       <button
                         type="button"
                         onClick={() => {
-                          setActLookup(activeLedger.member.member_no);
-                          setActPhone(activeLedger.member.phone || '');
-                          setActPassword('');
-                          openAuthModal('activate');
+                          setLoginId(activeLedger.member.member_no);
+                          openAuthModal('login');
                         }}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg transition-colors whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
                       >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        A–Z প্রোফাইল সক্রিয় করুন
+                        <LogIn className="w-3.5 h-3.5" />
+                        সদস্য লগইন করুন
                       </button>
                     )}
                     {authUser?.role === 'member' && (
@@ -1815,11 +1784,11 @@ export function PublicPortal({
                         {!authUser && (
                           <button
                             type="button"
-                            onClick={() => openAuthModal('register')}
+                            onClick={() => openAuthModal('login')}
                             className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#064B32] bg-white hover:bg-[#F5F8F6] border border-[#064B32] rounded-lg transition-colors"
                           >
-                            <UserPlus className="w-4 h-4" />
-                            সরাসরি নতুন সদস্য নিবন্ধন করুন
+                            <LogIn className="w-4 h-4" />
+                            বিদ্যমান সদস্য লগইন করুন
                           </button>
                         )}
                       </div>
@@ -1952,19 +1921,19 @@ export function PublicPortal({
               {[
                 {
                   q: 'নতুন সদস্য হয়ে ঋণ নিতে কতদিন সময় লাগে এবং কীভাবে শুরু করব?',
-                  a: 'আপনি এই ওয়েবসাইটের "সদস্য নিবন্ধন" বাটনে ক্লিক করে প্রাথমিক অ্যাকাউন্ট খুলতে পারেন অথবা সরাসরি যোগাযোগ ফর্মে আপনার নাম, মোবাইল নম্বর ও ব্যবসার তথ্য পাঠাতে পারেন। মাঠ কর্মকর্তার সরেজমিন যাচাই ও কাগজপত্র নিশ্চিত হওয়ার ২৪ থেকে ৪৮ ঘণ্টার মধ্যেই ঋণ অনুমোদন ও প্রদান করা হয়।',
+                  a: 'সরাসরি শাখা অফিসে এসে অথবা নিচের যোগাযোগ ফর্মে আপনার নাম, মোবাইল নম্বর ও ব্যবসার তথ্য পাঠিয়ে আবেদন করুন। মাঠ কর্মকর্তার সরেজমিন যাচাই ও কাগজপত্র নিশ্চিত হওয়ার ২৪ থেকে ৪৮ ঘণ্টার মধ্যেই ঋণ অনুমোদন ও প্রদান করা হয় এবং অফিস থেকে ৬ সংখ্যার লগইন পাসওয়ার্ড স্লিপ দেওয়া হয়।',
                 },
                 {
                   q: 'আমার SMP আইডি মনে না থাকলে কিস্তি ও বকেয়া কীভাবে যাচাই করব?',
-                  a: 'উপরের "কিস্তি যাচাই" সার্চ বক্সে শুধু আপনার নাম (যেমন: রনি বা করিম), পিতার/স্বামীর নাম, এলাকার নাম অথবা নিবন্ধিত মোবাইল নম্বর লিখে খুঁজুন। একই নামে একাধিক সদস্য থাকলে পিতার নাম ও ঠিকানা দেখে সহজেই নিজের হিসাব নির্বাচন করতে পারবেন।',
+                  a: 'তথ্য সুরক্ষার জন্য উপরের "কিস্তি যাচাই" অংশে আপনার SMP আইডি বা নিবন্ধিত মোবাইল নম্বর এবং অফিস থেকে প্রাপ্ত ৬ সংখ্যার পাসওয়ার্ড দিয়ে লগইন করুন। পাসওয়ার্ড ভুলে গেলে অফিসে যোগাযোগ করুন।',
                 },
                 {
                   q: 'ঘরে বসে বিকাশ, নগদ, রকেট বা বাংলা QR-এ কিস্তি জমা দিলে কীভাবে বুঝব জমা হয়েছে?',
-                  a: 'আপনার হিসাব খোলার পর "অনলাইনে কিস্তি দিন" বাটনে ক্লিক করে পেমেন্ট মাধ্যম, টাকার পরিমাণ ও ট্রানজেকশন আইডি (TrxID) সাবমিট করুন। অ্যাডমিন যাচাই করে অনুমোদন দেওয়ার সাথে সাথে আপনার ডিজিটাল পাসবুকে কিস্তি যুক্ত হয়ে যাবে এবং সাথে সাথে রসিদ প্রিন্ট করতে পারবেন।',
+                  a: 'আপনার লগইন পাসওয়ার্ড দিয়ে প্রবেশ করার পর "অনলাইনে কিস্তি দিন" বাটনে ক্লিক করে পেমেন্ট মাধ্যম, টাকার পরিমাণ ও ট্রানজেকশন আইডি (TrxID) সাবমিট করুন। অ্যাডমিন যাচাই করে অনুমোদন দেওয়ার সাথে সাথে আপনার ডিজিটাল পাসবুকে কিস্তি যুক্ত হয়ে যাবে এবং সাথে সাথে রসিদ প্রিন্ট করতে পারবেন।',
                 },
                 {
                   q: 'আগে থেকেই সূর্যোদয়ে আমার ঋণ চলমান আছে—আমি কি অনলাইন প্রোফাইল পাসওয়ার্ড নিতে পারি?',
-                  a: 'হ্যাঁ! "গ্রাহক লগইন" বাটনে ক্লিক করে "পুরোনো সক্রিয়" ট্যাবে যান। সেখানে আপনার SMP সদস্য কোড ও নিবন্ধিত মোবাইল নম্বর দিয়ে যাচাই করলেই তাৎক্ষণিক আপনার নিজস্ব লগইন পাসওয়ার্ড তৈরি হয়ে যাবে এবং সম্পূর্ণ A–Z প্রোফাইল দেখতে পারবেন।',
+                  a: 'হ্যাঁ! সদস্যদের তথ্যের নিরাপত্তার জন্য পাসওয়ার্ড নিজে তৈরি করা যায় না। অনুগ্রহ করে অফিস অথবা আপনার মাঠ কর্মকর্তার কাছ থেকে আপনার SMP আইডি ও ৬ সংখ্যার অটো-জেনারেটেড লগইন পাসওয়ার্ড স্লিপ সংগ্রহ করুন।',
                 },
                 {
                   q: 'কোনো মাসে ব্যবসা বা পারিবারিক সমস্যার কারণে নির্ধারিত তারিখে কিস্তি দিতে না পারলে করণীয় কী?',
@@ -2177,10 +2146,10 @@ export function PublicPortal({
               {!authUser && (
                 <button
                   type="button"
-                  onClick={() => openAuthModal('register')}
+                  onClick={() => openAuthModal('login')}
                   className="text-[#FF861B] font-semibold hover:underline"
                 >
-                  সদস্য নিবন্ধন
+                  সদস্য লগইন
                 </button>
               )}
             </div>
@@ -2360,9 +2329,7 @@ export function PublicPortal({
       {/* Minimized Floating Customer Auth Bar (PC, PWA App & Phone Friendly) */}
       {authModalOpen && authModalMinimized && (
         <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 bg-[#043B29] text-white px-3.5 py-2.5 rounded-xl shadow-xl border border-white/15">
-          <span className="text-xs font-semibold whitespace-nowrap">
-            {authTab === 'login' ? 'গ্রাহক সাইন-ইন' : authTab === 'activate' ? 'পুরোনো সক্রিয়' : 'সদস্য নিবন্ধন'}
-          </span>
+          <span className="text-xs font-semibold whitespace-nowrap">গ্রাহক সাইন-ইন</span>
           <button
             type="button"
             onClick={() => setAuthModalMinimized(false)}
@@ -2388,7 +2355,7 @@ export function PublicPortal({
         </div>
       )}
 
-      {/* Customer Auth Modal (Easy Minimize & Close on PC, PWA App & Phone) */}
+      {/* Customer Auth Modal (Login Only — PINs issued exclusively by office/admin) */}
       {authModalOpen && !authModalMinimized && (
         <div
           onClick={(e) => {
@@ -2400,45 +2367,10 @@ export function PublicPortal({
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
         >
           <div className="bg-white rounded-2xl border border-[#DCE5DF] w-full max-w-md max-h-[82dvh] sm:max-h-[86dvh] flex flex-col overflow-hidden shadow-2xl">
-            {/* Sticky Header: Never scrolls away on phone or PWA app */}
-            <div className="shrink-0 flex items-center justify-between gap-2 px-3.5 sm:px-5 py-3 border-b border-[#DCE5DF] bg-[#F5F8F6]">
-              <div className="flex items-center gap-1 p-1 bg-white border border-[#DCE5DF] rounded-lg overflow-x-auto">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthTab('login');
-                    setAuthError('');
-                  }}
-                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap transition-colors ${
-                    authTab === 'login' ? 'bg-[#064B32] text-white' : 'text-[#68776F] hover:text-[#24352D]'
-                  }`}
-                >
-                  সাইন-ইন
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthTab('activate');
-                    setAuthError('');
-                  }}
-                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap transition-colors ${
-                    authTab === 'activate' ? 'bg-[#064B32] text-white' : 'text-[#68776F] hover:text-[#24352D]'
-                  }`}
-                >
-                  পুরোনো সক্রিয়
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthTab('register');
-                    setAuthError('');
-                  }}
-                  className={`px-2.5 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap transition-colors ${
-                    authTab === 'register' ? 'bg-[#FF861B] text-white' : 'text-[#68776F] hover:text-[#24352D]'
-                  }`}
-                >
-                  নতুন নিবন্ধন
-                </button>
+            <div className="shrink-0 flex items-center justify-between gap-2 px-4 sm:px-5 py-3 border-b border-[#DCE5DF] bg-[#F5F8F6]">
+              <div className="flex items-center gap-2 text-sm font-bold text-[#043B29]">
+                <Lock className="w-4 h-4 text-[#064B32]" />
+                গ্রাহক সাইন-ইন
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
@@ -2466,209 +2398,59 @@ export function PublicPortal({
             </div>
 
             <div className="flex-1 overflow-y-auto">
-              {authTab === 'login' ? (
-                <form onSubmit={handleLogin} className="p-4 sm:p-5 space-y-4">
-                  <div>
-                    <label className="block text-xs font-medium text-[#24352D] mb-1">
-                      মোবাইল নম্বর / সদস্য নং / ইমেইল
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={loginId}
-                      onChange={(e) => setLoginId(e.target.value)}
-                      placeholder="017XXXXXXXX বা SMP-01"
-                      className="w-full px-3 py-2.5 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
-                    />
+              <form onSubmit={handleLogin} className="p-4 sm:p-5 space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-[#24352D] mb-1">
+                    মোবাইল নম্বর / সদস্য নং / ইমেইল
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={loginId}
+                    onChange={(e) => setLoginId(e.target.value)}
+                    placeholder="017XXXXXXXX বা SMP-01"
+                    className="w-full px-3 py-2.5 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#24352D] mb-1">পাসওয়ার্ড (৬ সংখ্যার পিন)</label>
+                  <input
+                    type="password"
+                    required
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="অফিস থেকে প্রাপ্ত পাসওয়ার্ড"
+                    className="w-full px-3 py-2.5 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
+                  />
+                </div>
+                {authError && (
+                  <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 leading-relaxed">
+                    {authError}
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#24352D] mb-1">পাসওয়ার্ড</label>
-                    <input
-                      type="password"
-                      required
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      placeholder="আপনার পাসওয়ার্ড"
-                      className="w-full px-3 py-2.5 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
-                    />
-                  </div>
-                  {authError && <div className="text-xs text-red-600">{authError}</div>}
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="submit"
-                      disabled={authLoading}
-                      className="flex-1 py-2.5 text-sm font-semibold text-white bg-[#064B32] hover:bg-[#043B29] rounded-lg transition-colors"
-                    >
-                      {authLoading ? 'যাচাই হচ্ছে...' : 'আমার প্রোফাইলে প্রবেশ করুন'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAuthModalOpen(false)}
-                      className="px-3.5 py-2.5 text-xs font-semibold text-[#24352D] bg-[#F5F8F6] hover:bg-[#E7EFEA] border border-[#DCE5DF] rounded-lg"
-                    >
-                      বন্ধ করুন
-                    </button>
-                  </div>
-                  <div className="pt-2 border-t border-[#EDF2EE] text-center text-xs text-[#68776F]">
-                    আগে থেকে ঋণ চলমান থাকলে{' '}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAuthTab('activate');
-                        setAuthError('');
-                      }}
-                      className="text-[#064B32] font-semibold hover:underline"
-                    >
-                      সদস্য নং ও মোবাইল দিয়ে পাসওয়ার্ড সেট করুন
-                    </button>
-                  </div>
-                </form>
-              ) : authTab === 'activate' ? (
-                <form onSubmit={handleActivateMember} className="p-4 sm:p-5 space-y-3.5">
-                  <div className="p-3 bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg text-xs text-[#043B29]">
-                    আগে থেকেই ঋণ নেওয়া সকল গ্রাহক আপনার <strong>SMP আইডি (যেমন SMP-01)</strong> এবং নিবন্ধিত মোবাইল নম্বর যাচাই করে নিজস্ব লগইন পাসওয়ার্ড তৈরি করতে পারবেন।
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#24352D] mb-1">সদস্য / ঋণ কোড (SMP) *</label>
-                    <input
-                      type="text"
-                      required
-                      value={actLookup}
-                      onChange={(e) => setActLookup(e.target.value)}
-                      placeholder="যেমন: SMP-01 অথবা SMP-58"
-                      className="w-full px-3 py-2 text-sm font-mono bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#24352D] mb-1">নিবন্ধিত মোবাইল নম্বর *</label>
-                    <input
-                      type="text"
-                      required
-                      value={actPhone}
-                      onChange={(e) => setActPhone(e.target.value)}
-                      placeholder="01XXXXXXXXX"
-                      className="w-full px-3 py-2 text-sm font-mono bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#24352D] mb-1">নতুন পাসওয়ার্ড সেট করুন *</label>
-                    <input
-                      type="password"
-                      required
-                      minLength={4}
-                      value={actPassword}
-                      onChange={(e) => setActPassword(e.target.value)}
-                      placeholder="কমপক্ষে ৪ অক্ষর"
-                      className="w-full px-3 py-2 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
-                    />
-                  </div>
-                  {authError && <div className="text-xs text-red-600">{authError}</div>}
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      type="submit"
-                      disabled={authLoading}
-                      className="flex-1 py-2.5 text-sm font-semibold text-white bg-[#064B32] hover:bg-[#043B29] rounded-lg transition-colors"
-                    >
-                      {authLoading ? 'সক্রিয় হচ্ছে...' : 'পাসওয়ার্ড সেট ও লগইন করুন'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAuthModalOpen(false)}
-                      className="px-3.5 py-2.5 text-xs font-semibold text-[#24352D] bg-[#F5F8F6] hover:bg-[#E7EFEA] border border-[#DCE5DF] rounded-lg"
-                    >
-                      বন্ধ করুন
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                <form onSubmit={handleRegister} className="p-4 sm:p-5 space-y-3">
-                  <div>
-                    <label className="block text-xs font-medium text-[#24352D] mb-1">পূর্ণ নাম *</label>
-                    <input
-                      type="text"
-                      required
-                      value={regName}
-                      onChange={(e) => setRegName(e.target.value)}
-                      placeholder="যেমন: মোছাঃ আমেনা বেগম"
-                      className="w-full px-3 py-2 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-[#24352D] mb-1">মোবাইল নম্বর *</label>
-                      <input
-                        type="text"
-                        required
-                        value={regPhone}
-                        onChange={(e) => setRegPhone(e.target.value)}
-                        placeholder="017XXXXXXXX"
-                        className="w-full px-3 py-2 text-sm font-mono bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-[#24352D] mb-1">পাসওয়ার্ড *</label>
-                      <input
-                        type="password"
-                        required
-                        minLength={4}
-                        value={regPassword}
-                        onChange={(e) => setRegPassword(e.target.value)}
-                        placeholder="কমপক্ষে ৪ অক্ষর"
-                        className="w-full px-3 py-2 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
-                      />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-[#24352D] mb-1">পেশা / ব্যবসা</label>
-                      <input
-                        type="text"
-                        value={regOccupation}
-                        onChange={(e) => setRegOccupation(e.target.value)}
-                        placeholder="মুদি দোকান / দর্জি"
-                        className="w-full px-3 py-2 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-[#24352D] mb-1">ইমেইল (ঐচ্ছিক)</label>
-                      <input
-                        type="email"
-                        value={regEmail}
-                        onChange={(e) => setRegEmail(e.target.value)}
-                        placeholder="mail@example.com"
-                        className="w-full px-3 py-2 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#24352D] mb-1">ঠিকানা</label>
-                    <input
-                      type="text"
-                      value={regAddress}
-                      onChange={(e) => setRegAddress(e.target.value)}
-                      placeholder="গ্রাম/মহল্লা, থানা, জেলা"
-                      className="w-full px-3 py-2 text-sm bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg focus:outline-none focus:border-[#064B32]"
-                    />
-                  </div>
-                  {authError && <div className="text-xs text-red-600">{authError}</div>}
-                  <div className="flex items-center gap-2 pt-1">
-                    <button
-                      type="submit"
-                      disabled={authLoading}
-                      className="flex-1 py-2.5 text-sm font-semibold text-white bg-[#FF861B] hover:bg-[#E87410] rounded-lg transition-colors"
-                    >
-                      {authLoading ? 'নিবন্ধন হচ্ছে...' : 'অ্যাকাউন্ট তৈরি করুন'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAuthModalOpen(false)}
-                      className="px-3.5 py-2.5 text-xs font-semibold text-[#24352D] bg-[#F5F8F6] hover:bg-[#E7EFEA] border border-[#DCE5DF] rounded-lg"
-                    >
-                      বন্ধ করুন
-                    </button>
-                  </div>
-                </form>
-              )}
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={authLoading}
+                    className="flex-1 py-2.5 text-sm font-semibold text-white bg-[#064B32] hover:bg-[#043B29] rounded-lg transition-colors"
+                  >
+                    {authLoading ? 'যাচাই হচ্ছে...' : 'আমার প্রোফাইলে প্রবেশ করুন'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAuthModalOpen(false)}
+                    className="px-3.5 py-2.5 text-xs font-semibold text-[#24352D] bg-[#F5F8F6] hover:bg-[#E7EFEA] border border-[#DCE5DF] rounded-lg"
+                  >
+                    বন্ধ করুন
+                  </button>
+                </div>
+                <div className="p-3 bg-[#F5F8F6] border border-[#DCE5DF] rounded-lg text-[11px] text-[#24352D] leading-relaxed flex items-start gap-2">
+                  <ShieldCheck className="w-4 h-4 text-[#064B32] shrink-0 mt-0.5" />
+                  <span>
+                    সদস্যের নিরাপত্তার জন্য পাসওয়ার্ড নিজে তৈরি করা যায় না। লগইন পাসওয়ার্ড না থাকলে বা ভুলে গেলে অফিস অথবা মাঠ কর্মকর্তার কাছ থেকে নতুন <strong>৬ সংখ্যার পাসওয়ার্ড স্লিপ</strong> সংগ্রহ করুন। পরপর ৫ বার ভুল পাসওয়ার্ড দিলে অ্যাকাউন্টটি ১৫ মিনিটের জন্য বন্ধ থাকবে।
+                  </span>
+                </div>
+              </form>
             </div>
           </div>
         </div>

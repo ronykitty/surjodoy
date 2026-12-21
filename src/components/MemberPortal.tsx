@@ -862,43 +862,18 @@ export function MemberPortal({
                 </button>
               </form>
 
-              <form
-                onSubmit={handleChangePassword}
-                className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4 text-xs"
-              >
+              <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-3 text-xs">
                 <div className="flex items-center gap-2">
                   <KeyRound className="w-4 h-4 text-[#0B5D38]" />
-                  <h3 className="text-base font-bold text-slate-900">পাসওয়ার্ড পরিবর্তন</h3>
+                  <h3 className="text-base font-bold text-slate-900">লগইন পাসওয়ার্ড নিরাপত্তা</h3>
                 </div>
-                <div>
-                  <label className="block text-slate-600 mb-1">বর্তমান পাসওয়ার্ড</label>
-                  <input
-                    type="password"
-                    required
-                    value={pwForm.currentPassword}
-                    onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
-                  />
+                <p className="text-slate-600 leading-relaxed">
+                  গ্রাহক অ্যাকাউন্টের নিরাপত্তার স্বার্থে আপনার <strong>৬ সংখ্যার লগইন পাসওয়ার্ড (PIN)</strong> শুধুমাত্র প্রকল্প অফিস বা অ্যাডমিন থেকে অটো-জেনারেট করে দেওয়া হয়।
+                </p>
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-900 leading-relaxed">
+                  পাসওয়ার্ড ভুলে গেলে বা পরিবর্তন করতে চাইলে আপনার এলাকার মাঠ কর্মকর্তা বা অফিসে যোগাযোগ করে নতুন ৬ সংখ্যার পাসওয়ার্ড স্লিপ সংগ্রহ করুন। পরপর ৫ বার ভুল পাসওয়ার্ড দিলে অ্যাকাউন্টটি ১৫ মিনিটের জন্য সাময়িকভাবে বন্ধ থাকবে।
                 </div>
-                <div>
-                  <label className="block text-slate-600 mb-1">নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)</label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={pwForm.newPassword}
-                    onChange={(e) => setPwForm({ ...pwForm, newPassword: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                {pwMsg && <div className="text-xs font-medium text-[#0B5D38]">{pwMsg}</div>}
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-slate-800 hover:bg-slate-900 rounded-lg"
-                >
-                  পাসওয়ার্ড পরিবর্তন করুন
-                </button>
-              </form>
+              </div>
             </div>
           </>
         )}

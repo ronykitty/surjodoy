@@ -680,6 +680,42 @@ export function AdminConsole({
   const [pwMsg, setPwMsg] = useState('');
   const [profilePwModalOpen, setProfilePwModalOpen] = useState(false);
 
+  // Superadmin Admin-Preview & Hidden Test ID State
+  const [savedSuperSession, setSavedSuperSession] = useState<{
+    token: string;
+    user: AuthUser;
+  } | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [shadowLoading, setShadowLoading] = useState(false);
+  const [shadowCreds, setShadowCreds] = useState<{
+    identifier: string;
+    email: string;
+    password: string;
+    note: string;
+  } | null>(null);
+
+  // Bulk 6-Digit PIN Generator & Printable Slip State
+  const [bulkPinModalOpen, setBulkPinModalOpen] = useState(false);
+  const [bulkPinMode, setBulkPinMode] = useState<'missing' | 'all'>('missing');
+  const [bulkPinLoading, setBulkPinLoading] = useState(false);
+  const [bulkPinError, setBulkPinError] = useState('');
+  const [bulkPinResult, setBulkPinResult] = useState<{
+    mode: string;
+    generatedCount: number;
+    skippedExistingCount: number;
+    skippedConflictCount: number;
+    slips: Array<{
+      memberId: number;
+      memberNo: string;
+      name: string;
+      phone: string;
+      address: string;
+      operatorName: string;
+      pin: string;
+    }>;
+  } | null>(null);
+  const isBulkPinPrinting = Boolean(bulkPinModalOpen && bulkPinResult?.slips.length);
+
   const isStaffAccess =
     authUser && ['superadmin', 'admin', 'staff', 'viewer'].includes(authUser.role);
   const isSuperadmin = authUser?.role === 'superadmin';
@@ -1055,6 +1091,10 @@ export function AdminConsole({
       if (!deletingMember) setConfirmDeleteMemberTarget(null);
       return true;
     }
+    if (bulkPinModalOpen) {
+      if (!bulkPinLoading) setBulkPinModalOpen(false);
+      return true;
+    }
     if (settleTargetLoan) {
       setSettleTargetLoan(null);
       return true;
@@ -1118,6 +1158,7 @@ export function AdminConsole({
     docPreview ||
       printData ||
       confirmDeleteMemberTarget ||
+      bulkPinModalOpen ||
       settleTargetLoan ||
       collectTarget ||
       issueLoanMember ||
@@ -1138,6 +1179,7 @@ export function AdminConsole({
     Number(Boolean(docPreview)) +
     Number(Boolean(printData)) +
     Number(Boolean(confirmDeleteMemberTarget)) +
+    Number(Boolean(bulkPinModalOpen)) +
     Number(Boolean(settleTargetLoan)) +
     Number(Boolean(collectTarget)) +
     Number(Boolean(issueLoanMember)) +
@@ -1707,10 +1749,124 @@ export function AdminConsole({
         phone: data.phone || member.phone,
         password: data.generatedPassword,
       });
-      setProfileActionMsg('গ্রাহক পোর্টালের লগইন পাসওয়ার্ড তৈরি হয়েছে।');
+      setProfileActionMsg('গ্রাহকের জন্য নতুন ৬ সংখ্যার লগইন পিন (PIN) তৈরি হয়েছে এবং লক রিসেট হয়েছে।');
     } else {
-      setProfileActionMsg(data.error || 'পাসওয়ার্ড তৈরি করা যায়নি।');
+      setProfileActionMsg(data.error || 'পিন তৈরি করা যায়নি।');
     }
+  };
+
+  const handleEnterAdminPreview = async () => {
+    if (!authToken || !authUser || !isSuperadmin || authUser.isPreview) return;
+    setPreviewLoading(true);
+    setGlobalActionMsg('');
+    try {
+      const res = await fetch('/api/admin/superadmin/preview-admin', {
+        method: 'POST',
+        headers: authHeaders,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.token || !data.user) {
+        setGlobalActionMsg(data.error || 'অ্যাডমিন প্রিভিউ মোড চালু করা যায়নি।');
+        return;
+      }
+      setSavedSuperSession({ token: authToken, user: authUser });
+      if (activeTab === 'sql') setActiveTab('overview');
+      onAuthSuccess(data.token, data.user);
+      setGlobalActionMsg('অ্যাডমিন প্রিভিউ মোড চালু হয়েছে — এখন একজন সাধারণ অ্যাডমিন ঠিক যা দেখেন, আপনিও তা-ই দেখছেন।');
+    } catch {
+      setGlobalActionMsg('সার্ভারে সংযোগ করা যায়নি।');
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const handleExitAdminPreview = () => {
+    if (savedSuperSession) {
+      const { token, user } = savedSuperSession;
+      setSavedSuperSession(null);
+      onAuthSuccess(token, user);
+      setGlobalActionMsg('সুপার অ্যাডমিন মোডে ফিরে এসেছেন।');
+    } else {
+      onLogout();
+    }
+  };
+
+  const handleGenerateShadowAdmin = async () => {
+    if (!isSuperadmin || authUser?.isPreview) return;
+    setShadowLoading(true);
+    setTeamActionMsg('');
+    try {
+      const res = await fetch('/api/admin/superadmin/shadow-admin', {
+        method: 'POST',
+        headers: authHeaders,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setTeamActionMsg(data.error || 'গোপন টেস্ট আইডি তৈরি করা যায়নি।');
+        return;
+      }
+      setShadowCreds({
+        identifier: data.identifier,
+        email: data.email,
+        password: data.password,
+        note: data.note,
+      });
+      setTeamActionMsg('গোপন অ্যাডমিন টেস্ট আইডির নতুন পাসওয়ার্ড তৈরি হয়েছে (এটি অন্য কোনো অ্যাডমিন দেখতে পারবে না)।');
+      await refreshAll();
+    } catch {
+      setTeamActionMsg('সার্ভারে সংযোগ করা যায়নি।');
+    } finally {
+      setShadowLoading(false);
+    }
+  };
+
+  const handleBulkGeneratePins = async () => {
+    if (!isAdminAccess) return;
+    setBulkPinLoading(true);
+    setBulkPinError('');
+    try {
+      const res = await fetch('/api/admin/members/bulk-generate-credentials', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ mode: bulkPinMode }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setBulkPinError(data.error || 'পাসওয়ার্ড তৈরি করা যায়নি।');
+        return;
+      }
+      setBulkPinResult(data);
+      if (data.generatedCount > 0) {
+        setGlobalActionMsg(`${toBanglaDigits(data.generatedCount)} জন সদস্যের ৬ সংখ্যার লগইন পিন তৈরি হয়েছে।`);
+        await refreshAll();
+      }
+    } catch {
+      setBulkPinError('সার্ভারে সংযোগ করা যায়নি।');
+    } finally {
+      setBulkPinLoading(false);
+    }
+  };
+
+  const handleExportBulkPinsCsv = () => {
+    if (!bulkPinResult?.slips.length) return;
+    const escapeCell = (val: string | number) => {
+      const s = String(val ?? '').replace(/"/g, '""');
+      return `"${s}"`;
+    };
+    const header = ['সদস্য নং', 'সদস্যের নাম', 'মোবাইল নম্বর', '৬ সংখ্যার লগইন পিন', 'মাঠ তত্ত্বাবধায়ক', 'ঠিকানা'];
+    const rows = bulkPinResult.slips.map((s) =>
+      [s.memberNo, s.name, s.phone, s.pin, s.operatorName, s.address].map(escapeCell).join(',')
+    );
+    const csv = '\uFEFF' + [header.map(escapeCell).join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `surjodoy-member-pins-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   };
 
   const handleSyncLoanPaid = async (loanId: number) => {
@@ -2839,17 +2995,19 @@ export function AdminConsole({
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setPwMsg('');
-              setProfilePwModalOpen(true);
-            }}
-            className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-semibold text-[#0B5D38] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
-          >
-            <KeyRound className="w-3 h-3" />
-            পাসওয়ার্ড পরিবর্তন
-          </button>
+          {!authUser?.isPreview && (
+            <button
+              type="button"
+              onClick={() => {
+                setPwMsg('');
+                setProfilePwModalOpen(true);
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-semibold text-[#0B5D38] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
+            >
+              <KeyRound className="w-3 h-3" />
+              পাসওয়ার্ড পরিবর্তন
+            </button>
+          )}
           <div className="flex gap-2">
             <button
               type="button"
@@ -2917,6 +3075,18 @@ export function AdminConsole({
               রিপোর্ট
             </button>
             <PWAInstallButton compact />
+            {isSuperadmin && !authUser?.isPreview && (
+              <button
+                type="button"
+                disabled={previewLoading}
+                onClick={handleEnterAdminPreview}
+                title="সাধারণ অ্যাডমিন ঠিক কী দেখেন তা যাচাই করুন"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-300 hover:bg-amber-100 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                {previewLoading ? 'চালু হচ্ছে...' : 'অ্যাডমিন ভিউ'}
+              </button>
+            )}
             {canMutate && (
               <button
                 type="button"
@@ -2935,6 +3105,24 @@ export function AdminConsole({
         </header>
 
         <main className="flex-1 p-3.5 sm:p-6 pb-20 lg:pb-6 max-w-7xl w-full mx-auto space-y-5 sm:space-y-6">
+          {authUser?.isPreview && (
+            <div className="no-print bg-amber-50 border-2 border-amber-400 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950">
+              <div className="flex items-center gap-2 min-w-0">
+                <Eye className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>
+                  <strong>অ্যাডমিন প্রিভিউ মোড চালু:</strong> এখন একজন সাধারণ অ্যাডমিন ঠিক যা দেখেন (যেমন অডিট লগে আপনার নাম গোপন থাকে ও সুপার অ্যাডমিন মেনু বন্ধ থাকে), আপনিও তা-ই দেখছেন।
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleExitAdminPreview}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-amber-700 hover:bg-amber-800 text-white rounded-lg font-semibold whitespace-nowrap shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                {savedSuperSession ? 'সুপার অ্যাডমিনে ফিরুন' : 'লগআউট করে ফিরুন'}
+              </button>
+            </div>
+          )}
           {dataLoadError && (
             <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-red-800">
               <span>{dataLoadError}</span>
@@ -4522,7 +4710,7 @@ export function AdminConsole({
 
                 {/* Printable Collection Table */}
                 <div
-                  id={!printData && !detailInvestor && activeTab === 'collection' ? 'print-surface' : undefined}
+                  id={!printData && !detailInvestor && !isBulkPinPrinting && activeTab === 'collection' ? 'print-surface' : undefined}
                   className="print-a4 bg-white border border-slate-200 rounded-xl overflow-hidden"
                 >
                   <div className="hidden print:flex items-center justify-between p-4 border-b-2 border-[#0B5D38]">
@@ -4933,14 +5121,29 @@ export function AdminConsole({
                   <div className="text-xs font-bold text-slate-900">
                     চলমান কিস্তির রানিং মাস ({runningMonth}) আদায় আলাদা তালিকা:
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-slate-500">রানিং মাস:</span>
-                    <input
-                      type="month"
-                      value={runningMonth}
-                      onChange={(e) => e.target.value && setRunningMonth(e.target.value)}
-                      className="px-2 py-1 text-xs bg-slate-50 border border-slate-300 rounded-md font-mono"
-                    />
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isAdminAccess && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBulkPinError('');
+                          setBulkPinModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0B5D38] bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        সবার পাসওয়ার্ড ও স্লিপ
+                      </button>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-slate-500">রানিং মাস:</span>
+                      <input
+                        type="month"
+                        value={runningMonth}
+                        onChange={(e) => e.target.value && setRunningMonth(e.target.value)}
+                        className="px-2 py-1 text-xs bg-slate-50 border border-slate-300 rounded-md font-mono"
+                      />
+                    </div>
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -6874,7 +7077,7 @@ export function AdminConsole({
                 )}
               </div>
 
-              <div id="print-surface" className="print-a4 bg-white border border-slate-200 rounded-xl p-8 space-y-6">
+              <div id={!printData && !detailInvestor && !isBulkPinPrinting ? 'print-surface' : undefined} className="print-a4 bg-white border border-slate-200 rounded-xl p-8 space-y-6">
                 <div className="flex items-start justify-between border-b-2 border-[#0B5D38] pb-4">
                   <div>
                     <img
@@ -7488,7 +7691,7 @@ export function AdminConsole({
 
                 {/* Printable A4 Audit Log Surface */}
                 <div
-                  id={!printData && !detailInvestor ? 'print-surface' : undefined}
+                  id={!printData && !detailInvestor && !isBulkPinPrinting ? 'print-surface' : undefined}
                   className="print-a4 bg-white border border-slate-200 rounded-xl overflow-hidden"
                 >
                   {/* Print-Only Official Header */}
@@ -8656,6 +8859,81 @@ export function AdminConsole({
                 </div>
               )}
 
+              {isSuperadmin && !authUser?.isPreview && (
+                <div className="bg-amber-50/70 border border-amber-300 rounded-xl p-5 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1 max-w-2xl">
+                      <div className="inline-flex items-center gap-1.5 text-sm font-bold text-amber-950">
+                        <ShieldCheck className="w-4 h-4 text-amber-700" />
+                        অ্যাডমিন ভিউ ও গোপন টেস্ট আইডি (শুধু সুপার অ্যাডমিনের জন্য)
+                      </div>
+                      <p className="text-xs text-amber-900 leading-relaxed">
+                        অন্য কোনো অ্যাডমিন ঠিক যা দেখেন (এবং অডিট লগে আপনার নাম/কাজ লুকানো থাকে কি না) তা দুইভাবে যাচাই করতে পারবেন। কোনো গোপন তথ্য অন্য অ্যাডমিন, স্টাফ বা ভিউয়ার তালিকা বা অডিট লগে দেখতে পারবে না।
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={previewLoading}
+                        onClick={handleEnterAdminPreview}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg disabled:opacity-60 whitespace-nowrap"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        {previewLoading ? 'চালু হচ্ছে...' : 'এখনই অ্যাডমিন হিসেবে দেখুন'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={shadowLoading}
+                        onClick={handleGenerateShadowAdmin}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-amber-950 bg-white border border-amber-400 hover:bg-amber-100 rounded-lg disabled:opacity-60 whitespace-nowrap"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        {shadowLoading ? 'তৈরি হচ্ছে...' : 'গোপন টেস্ট আইডি তৈরি / রিসেট'}
+                      </button>
+                    </div>
+                  </div>
+                  {shadowCreds && (
+                    <div className="p-3.5 bg-white border border-amber-300 rounded-lg space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900">গোপন অ্যাডমিন টেস্ট লগইন তথ্য (শুধু এখন একবার দেখাচ্ছে)</span>
+                        <button
+                          type="button"
+                          onClick={() => setShadowCreds(null)}
+                          className="text-slate-500 hover:text-slate-900"
+                          aria-label="বন্ধ করুন"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span>
+                          ইউজারনেম: <strong className="font-mono">{shadowCreds.identifier}</strong>
+                        </span>
+                        <span>
+                          পাসওয়ার্ড:{' '}
+                          <strong className="font-mono px-2 py-0.5 bg-amber-50 border border-amber-200 rounded text-slate-900">
+                            {shadowCreds.password}
+                          </strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigator.clipboard.writeText(
+                              `ইউজারনেম: ${shadowCreds.identifier} | পাসওয়ার্ড: ${shadowCreds.password}`
+                            )
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B5D38] text-white rounded font-semibold"
+                        >
+                          <Copy className="w-3 h-3" />
+                          কপি করুন
+                        </button>
+                      </div>
+                      <div className="text-[11px] text-amber-800">{shadowCreds.note}</div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <form onSubmit={handleCreateTeamUser} className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">নতুন অ্যাডমিন / স্টাফ / ভিউয়ার যুক্ত করুন</h2>
@@ -8767,7 +9045,14 @@ export function AdminConsole({
                                   />
                                 </div>
                               ) : (
-                                u.full_name
+                                <span className="inline-flex flex-wrap items-center gap-1.5">
+                                  <span>{u.full_name}</span>
+                                  {isSuperadmin && u.is_hidden === 1 && (
+                                    <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-900 border border-amber-300 rounded">
+                                      গোপন · শুধু আপনি দেখেন
+                                    </span>
+                                  )}
+                                </span>
                               )}
                             </td>
                             <td className="px-4 py-3 font-mono text-slate-600">
@@ -10337,18 +10622,21 @@ export function AdminConsole({
                 {memberCredReveal && (
                   <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex flex-wrap items-center justify-between gap-3">
                     <div className="space-y-0.5 text-xs text-amber-950">
-                      <div className="font-bold">গ্রাহক পোর্টাল (/member) লগইন তথ্য</div>
+                      <div className="font-bold">গ্রাহক পোর্টাল (/member) লগইন পিন</div>
                       <div className="font-mono">
                         ইউজার আইডি: <strong>{memberCredReveal.memberNo}</strong> অথবা মোবাইল:{' '}
-                        <strong>{memberCredReveal.phone}</strong> · পাসওয়ার্ড:{' '}
-                        <strong>{memberCredReveal.password}</strong>
+                        <strong>{memberCredReveal.phone}</strong> · ৬ সংখ্যার পিন:{' '}
+                        <strong className="text-base tracking-wider">{memberCredReveal.password}</strong>
+                      </div>
+                      <div className="text-[11px] text-amber-800">
+                        পরপর ৫ বার ভুল পিন দিলে অ্যাকাউন্টটি ১৫ মিনিটের জন্য সাময়িকভাবে বন্ধ থাকবে।
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => {
                         navigator.clipboard.writeText(
-                          `আইডি: ${memberCredReveal.memberNo} / মোবাইল: ${memberCredReveal.phone} / পাসওয়ার্ড: ${memberCredReveal.password}`
+                          `আইডি: ${memberCredReveal.memberNo} / মোবাইল: ${memberCredReveal.phone} / ৬ সংখ্যার পিন: ${memberCredReveal.password}`
                         );
                       }}
                       className="px-2.5 py-1 bg-white border border-amber-300 rounded-md text-amber-900 font-semibold"
@@ -11423,7 +11711,7 @@ export function AdminConsole({
             }}
           >
             <div
-              id={!printData && activeTab !== 'reports' && activeTab !== 'audit' && activeTab !== 'collection' ? 'print-surface' : undefined}
+              id={!printData && !isBulkPinPrinting && activeTab !== 'reports' && activeTab !== 'audit' && activeTab !== 'collection' ? 'print-surface' : undefined}
               className="print-a4 bg-white rounded-2xl border border-slate-200 w-full max-w-3xl overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col"
             >
               <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-start justify-between gap-3 shrink-0">
@@ -12412,6 +12700,221 @@ export function AdminConsole({
           </div>
         );
       })()}
+      {/* Bulk 6-Digit Member PIN Generator & Printable A4 Slips Modal */}
+      {bulkPinModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !bulkPinLoading) setBulkPinModalOpen(false);
+          }}
+        >
+          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-4xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="no-print px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <KeyRound className="w-4 h-4 text-[#0B5D38] shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-slate-900 truncate">
+                    সকল সদস্যের ৬ সংখ্যার পাসওয়ার্ড ও স্লিপ প্রিন্ট
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    পিন শুধু অ্যাডমিন থেকে তৈরি হবে · ৫ বার ভুল দিলে ১৫ মিনিট লক থাকবে
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={bulkPinLoading}
+                onClick={() => setBulkPinModalOpen(false)}
+                className="p-1.5 text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded-lg shrink-0 disabled:opacity-50"
+                aria-label="বন্ধ করুন"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
+              <div className="no-print bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                <div className="text-xs font-bold text-slate-900">কোন সদস্যদের জন্য ৬ সংখ্যার পিন তৈরি করবেন?</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                  <label
+                    className={`flex items-start gap-2.5 p-3 rounded-lg border cursor-pointer transition-colors ${
+                      bulkPinMode === 'missing'
+                        ? 'bg-emerald-50 border-[#0B5D38] text-slate-900'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="bulkPinMode"
+                      checked={bulkPinMode === 'missing'}
+                      onChange={() => setBulkPinMode('missing')}
+                      className="mt-0.5 accent-[#0B5D38]"
+                    />
+                    <span>
+                      <strong className="block">শুধু বাকি সদস্য (নিরাপদ)</strong>
+                      <span className="text-[11px] text-slate-500">
+                        যাদের আগে কোনো পাসওয়ার্ড তৈরি হয়নি, শুধু তাদের জন্য নতুন পিন বানাবে।
+                      </span>
+                    </span>
+                  </label>
+                  <label
+                    className={`flex items-start gap-2.5 p-3 rounded-lg border cursor-pointer transition-colors ${
+                      bulkPinMode === 'all'
+                        ? 'bg-amber-50 border-amber-500 text-slate-900'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="bulkPinMode"
+                      checked={bulkPinMode === 'all'}
+                      onChange={() => setBulkPinMode('all')}
+                      className="mt-0.5 accent-amber-600"
+                    />
+                    <span>
+                      <strong className="block">সকল সদস্য (রিসেটসহ)</strong>
+                      <span className="text-[11px] text-slate-500">
+                        সবার পুরোনো পিন বদলে নতুন ৬ সংখ্যার পিন তৈরি করবে ও লক খুলে দেবে।
+                      </span>
+                    </span>
+                  </label>
+                </div>
+
+                {bulkPinError && (
+                  <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 font-medium">
+                    {bulkPinError}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={bulkPinLoading}
+                    onClick={handleBulkGeneratePins}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-60"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    {bulkPinLoading ? 'তৈরি হচ্ছে...' : '৬ সংখ্যার পিন তৈরি করুন'}
+                  </button>
+
+                  {bulkPinResult && bulkPinResult.slips.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleExportBulkPinsCsv}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[#0B5D38]" />
+                        CSV ডাউনলোড
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        স্লিপ প্রিন্ট করুন (A4)
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {bulkPinResult && (
+                <div className="space-y-3">
+                  <div className="no-print flex flex-wrap items-center gap-2 text-xs">
+                    <span className="px-2.5 py-1 bg-emerald-50 border border-emerald-200 text-[#0B5D38] font-semibold rounded-md">
+                      তৈরি হয়েছে: {toBanglaDigits(bulkPinResult.generatedCount)} জন
+                    </span>
+                    <span className="px-2.5 py-1 bg-slate-100 border border-slate-200 text-slate-700 font-medium rounded-md">
+                      আগেই ছিল (বাদ): {toBanglaDigits(bulkPinResult.skippedExistingCount)} জন
+                    </span>
+                    {bulkPinResult.skippedConflictCount > 0 && (
+                      <span className="px-2.5 py-1 bg-amber-50 border border-amber-200 text-amber-800 font-medium rounded-md">
+                        অ্যাডমিন/স্টাফ নম্বর মেলায় বাদ: {toBanglaDigits(bulkPinResult.skippedConflictCount)} জন
+                      </span>
+                    )}
+                  </div>
+
+                  {bulkPinResult.slips.length === 0 ? (
+                    <div className="p-6 text-center bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600">
+                      নতুন কোনো পিন তৈরি করার মতো বাকি সদস্য পাওয়া যায়নি। সবার পিন নতুন করে বানাতে চাইলে &quot;সকল সদস্য (রিসেটসহ)&quot; নির্বাচন করুন।
+                    </div>
+                  ) : (
+                    <div
+                      id={isBulkPinPrinting ? 'print-surface' : undefined}
+                      className="print-a4 space-y-3"
+                    >
+                      <div className="hidden print:flex items-center justify-between border-b-2 border-[#0B5D38] pb-2 mb-3">
+                        <div>
+                          <div className="text-sm font-bold text-[#0B5D38]">
+                            সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — সদস্য লগইন পিন স্লিপ
+                          </div>
+                          <div className="text-[10px] text-slate-600">
+                            বন্দর, নারায়ণগঞ্জ-১৪০০ · কেটে সদস্যদের হাতে দিন (গোপনীয়)
+                          </div>
+                        </div>
+                        <div className="text-right text-[10px] text-slate-600">
+                          <div>তারিখ: {formatBanglaDateTime(new Date().toISOString())}</div>
+                          <div>মোট স্লিপ: {toBanglaDigits(bulkPinResult.slips.length)}টি</div>
+                        </div>
+                      </div>
+
+                      <div className="no-print text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                        গুরুত্বপূর্ণ: নিরাপত্তার কারণে এই পিনগুলো ডাটাবেজে এনক্রিপ্টেড থাকে, তাই এই উইন্ডো বন্ধ করার আগে স্লিপ প্রিন্ট বা CSV ডাউনলোড করে নিন।
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-3">
+                        {bulkPinResult.slips.map((slip) => (
+                          <div
+                            key={slip.memberId}
+                            className="border border-dashed border-slate-400 rounded-lg p-3.5 bg-white break-inside-avoid space-y-2"
+                          >
+                            <div className="flex items-start justify-between border-b border-slate-200 pb-1.5">
+                              <div>
+                                <div className="text-xs font-bold text-[#0B5D38]">সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প</div>
+                                <div className="text-[10px] text-slate-500">সদস্য লগইন স্লিপ (গোপনীয়)</div>
+                              </div>
+                              <div className="text-[11px] font-mono font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded">
+                                {slip.memberNo}
+                              </div>
+                            </div>
+                            <div className="text-xs space-y-0.5 text-slate-800">
+                              <div className="font-bold text-slate-900">{slip.name}</div>
+                              <div className="font-mono text-[11px]">মোবাইল: {slip.phone || '—'}</div>
+                              <div className="text-[11px] text-slate-600">তত্ত্বাবধায়ক: {slip.operatorName}</div>
+                            </div>
+                            <div className="flex items-center justify-between bg-emerald-50 border border-emerald-300 rounded-md px-3 py-2">
+                              <span className="text-[11px] font-semibold text-emerald-900">৬ সংখ্যার পিন:</span>
+                              <span className="text-lg font-mono font-bold tracking-[0.2em] text-[#0B5D38]">
+                                {slip.pin}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-slate-600 leading-snug">
+                              সদস্য পোর্টালে মোবাইল/সদস্য নং ও এই পিন দিয়ে কিস্তির হিসাব দেখুন। পরপর ৫ বার ভুল দিলে ১৫ মিনিট বন্ধ থাকবে।
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="no-print px-4 sm:px-5 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-end shrink-0">
+              <button
+                type="button"
+                disabled={bulkPinLoading}
+                onClick={() => setBulkPinModalOpen(false)}
+                className="px-4 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg disabled:opacity-50"
+              >
+                বন্ধ করুন
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

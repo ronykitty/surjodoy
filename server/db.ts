@@ -542,6 +542,9 @@ async function initPostgresSchemaAndSeed(): Promise<boolean> {
       photo_url TEXT DEFAULT '',
       permissions_json TEXT DEFAULT '{}',
       is_active INTEGER NOT NULL DEFAULT 1,
+      failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+      locked_until TEXT,
+      is_hidden INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -719,6 +722,9 @@ async function initPostgresSchemaAndSeed(): Promise<boolean> {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT UNIQUE;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_url TEXT DEFAULT '';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS is_hidden INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE members ADD COLUMN IF NOT EXISTS nid_doc_url TEXT DEFAULT '';
     ALTER TABLE loans ADD COLUMN IF NOT EXISTS operator_name TEXT DEFAULT '';
     ALTER TABLE loans ADD COLUMN IF NOT EXISTS guarantor_nid TEXT DEFAULT '';
@@ -1216,6 +1222,9 @@ function initSqliteSchemaAndSeed(): void {
       photo_url TEXT DEFAULT '',
       permissions_json TEXT DEFAULT '{}',
       is_active INTEGER NOT NULL DEFAULT 1,
+      failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+      locked_until TEXT,
+      is_hidden INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -1411,6 +1420,9 @@ function initSqliteSchemaAndSeed(): void {
     ).run(JSON.stringify(DEFAULT_SITE_CONTENT));
   }
 
+  ensureSqliteColumn(db, 'users', 'failed_login_attempts', 'INTEGER NOT NULL DEFAULT 0');
+  ensureSqliteColumn(db, 'users', 'locked_until', 'TEXT');
+  ensureSqliteColumn(db, 'users', 'is_hidden', 'INTEGER NOT NULL DEFAULT 0');
   ensureSqliteColumn(db, 'members', 'nid_doc_url', "TEXT DEFAULT ''");
   ensureSqliteColumn(db, 'loans', 'notes', "TEXT DEFAULT ''");
   ensureSqliteColumn(db, 'loans', 'operator_name', "TEXT DEFAULT ''");

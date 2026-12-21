@@ -9,6 +9,8 @@ export interface AuthUser {
   fullName: string;
   photoUrl: string;
   permissions?: Record<string, boolean>;
+  isPreview?: boolean;
+  is_hidden?: number;
 }
 
 export interface LoanRecord {
@@ -193,6 +195,7 @@ export interface TeamUserRecord {
   photo_url: string;
   permissions_json: string;
   is_active: number;
+  is_hidden?: number;
   created_at: string;
 }
 

@@ -44,6 +44,16 @@ interface SessionPayload {
   role: string;
   fullName: string;
   exp: number;
+  isPreview?: boolean;
+  realRole?: string;
+}
+
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
+const unknownLoginAttempts = new Map<string, { count: number; lockedUntil: number }>();
+
+function generateSixDigitPin(): string {
+  return String(crypto.randomInt(100000, 1000000));
 }
 
 interface AuthedRequest extends Request {
@@ -58,10 +68,10 @@ function wrap(
   };
 }
 
-function signToken(payload: Omit<SessionPayload, 'exp'>): string {
+function signToken(payload: Omit<SessionPayload, 'exp'>, ttlMs = 1000 * 60 * 60 * 24 * 7): string {
   const fullPayload: SessionPayload = {
     ...payload,
-    exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
+    exp: Date.now() + ttlMs,
   };
   const encoded = Buffer.from(JSON.stringify(fullPayload)).toString('base64url');
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
@@ -108,16 +118,21 @@ function requireAuth(roles?: string[]) {
       return;
     }
 
+    const isValidPreview = Boolean(session.isPreview && dbUser.role === 'superadmin');
+    const effectiveRole = isValidPreview ? 'admin' : dbUser.role;
+
     req.auth = {
       userId: Number(dbUser.id),
-      email: dbUser.email || '',
-      username: dbUser.username || '',
-      role: dbUser.role,
-      fullName: dbUser.full_name,
+      email: isValidPreview ? 'admin-preview@surjodoy.local' : dbUser.email || '',
+      username: isValidPreview ? 'admin_preview' : dbUser.username || '',
+      role: effectiveRole,
+      fullName: isValidPreview ? 'অ্যাডমিন প্রিভিউ' : dbUser.full_name,
       exp: session.exp,
+      isPreview: isValidPreview || undefined,
+      realRole: isValidPreview ? 'superadmin' : undefined,
     };
 
-    if (roles && !roles.includes(dbUser.role)) {
+    if (roles && !roles.includes(effectiveRole)) {
       res.status(403).json({ error: 'এই অংশে প্রবেশের অনুমতি আপনার নেই।' });
       return;
     }
@@ -398,6 +413,16 @@ export function createApiApp(): express.Express {
     '/api/auth/change-password',
     requireAuth(),
     wrap(async (req: AuthedRequest, res) => {
+      if (req.auth!.isPreview) {
+        res.status(403).json({ error: 'প্রিভিউ মোডে পাসওয়ার্ড পরিবর্তন করা যাবে না।' });
+        return;
+      }
+      if (req.auth!.role === 'member') {
+        res.status(403).json({
+          error: 'সদস্যের পাসওয়ার্ড শুধুমাত্র অফিস/অ্যাডমিন থেকে অটো-জেনারেট করা হয়। প্রয়োজনে অফিসে যোগাযোগ করুন।',
+        });
+        return;
+      }
       const { currentPassword, newPassword } = req.body as {
         currentPassword?: string;
         newPassword?: string;
@@ -467,17 +492,28 @@ export function createApiApp(): express.Express {
     })
   );
 
-  // Login (Email / Username / Phone + Password)
+  // Login (Email / Username / Phone + Password) with 5-attempt temporary lockout
   app.post(
     '/api/auth/login',
     wrap(async (req, res) => {
       const { identifier, password } = req.body as { identifier?: string; password?: string };
       if (!identifier || !password) {
-        res.status(400).json({ error: 'ইমেইল/ইউজারনেম/ফোন এবং পাসওয়ার্ড দিন।' });
+        res.status(400).json({ error: 'সদস্য আইডি/মোবাইল/ইমেইল এবং পাসওয়ার্ড দিন।' });
         return;
       }
 
       const cleanId = identifier.trim();
+      const throttleKey = `${req.ip || 'ip'}:${cleanId.toLowerCase()}`;
+      const nowMs = Date.now();
+      const memAttempt = unknownLoginAttempts.get(throttleKey);
+      if (memAttempt && memAttempt.lockedUntil > nowMs) {
+        const minsLeft = Math.max(1, Math.ceil((memAttempt.lockedUntil - nowMs) / 60000));
+        res.status(429).json({
+          error: `বারবার ভুল চেষ্টার কারণে লগইন সাময়িকভাবে বন্ধ আছে। ${minsLeft} মিনিট পর আবার চেষ্টা করুন।`,
+        });
+        return;
+      }
+
       const user = await dbGet<{
         id: number;
         email: string | null;
@@ -489,20 +525,46 @@ export function createApiApp(): express.Express {
         photo_url: string;
         permissions_json: string;
         is_active: number;
+        failed_login_attempts?: number;
+        locked_until?: string | null;
       }>(
-        `SELECT id, email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active
+        `SELECT id, email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active,
+                failed_login_attempts, locked_until
          FROM users
          WHERE LOWER(COALESCE(email, '')) = LOWER(?) OR LOWER(COALESCE(username, '')) = LOWER(?) OR phone = ?`,
         [cleanId, cleanId, cleanId]
       );
 
       if (!user) {
-        res.status(401).json({ error: 'সঠিক ইউজার তথ্য বা পাসওয়ার্ড পাওয়া যায়নি।' });
+        const nextCount = (memAttempt?.count || 0) + 1;
+        if (nextCount >= MAX_LOGIN_ATTEMPTS) {
+          unknownLoginAttempts.set(throttleKey, { count: nextCount, lockedUntil: nowMs + LOCKOUT_DURATION_MS });
+          res.status(429).json({
+            error: 'পরপর ৫ বার ভুল তথ্য দেওয়ার কারণে লগইন ১৫ মিনিটের জন্য বন্ধ করা হয়েছে।',
+          });
+          return;
+        }
+        unknownLoginAttempts.set(throttleKey, { count: nextCount, lockedUntil: 0 });
+        res.status(401).json({
+          error: `সঠিক ইউজার তথ্য বা পাসওয়ার্ড পাওয়া যায়নি। (আরও ${MAX_LOGIN_ATTEMPTS - nextCount} বার ভুল হলে ১৫ মিনিট বন্ধ হবে)`,
+        });
         return;
       }
+
       if (Number(user.is_active) !== 1) {
         res.status(403).json({ error: 'অ্যাকাউন্টটি স্থগিত করা হয়েছে।' });
         return;
+      }
+
+      if (user.locked_until) {
+        const lockMs = Date.parse(user.locked_until);
+        if (Number.isFinite(lockMs) && lockMs > nowMs) {
+          const minsLeft = Math.max(1, Math.ceil((lockMs - nowMs) / 60000));
+          res.status(429).json({
+            error: `পরপর ৫ বার ভুল পাসওয়ার্ড দেওয়ার কারণে অ্যাকাউন্টটি সাময়িকভাবে বন্ধ আছে। ${minsLeft} মিনিট পর আবার চেষ্টা করুন অথবা অফিস থেকে নতুন পাসওয়ার্ড নিন।`,
+          });
+          return;
+        }
       }
 
       let valid = false;
@@ -537,8 +599,34 @@ export function createApiApp(): express.Express {
       }
 
       if (!valid) {
-        res.status(401).json({ error: 'পাসওয়ার্ড সঠিক নয়।' });
+        const currentFailed =
+          user.locked_until && Date.parse(user.locked_until) <= nowMs
+            ? 0
+            : Number(user.failed_login_attempts || 0);
+        const nextFailed = currentFailed + 1;
+        if (nextFailed >= MAX_LOGIN_ATTEMPTS) {
+          const lockIso = new Date(nowMs + LOCKOUT_DURATION_MS).toISOString();
+          await dbRun('UPDATE users SET failed_login_attempts = ?, locked_until = ? WHERE id = ?', [
+            nextFailed,
+            lockIso,
+            user.id,
+          ]);
+          res.status(429).json({
+            error: 'পরপর ৫ বার ভুল পাসওয়ার্ড দেওয়ার কারণে অ্যাকাউন্টটি ১৫ মিনিটের জন্য বন্ধ করা হয়েছে। জরুরি প্রয়োজনে অফিস থেকে নতুন পাসওয়ার্ড নিন।',
+          });
+          return;
+        }
+        await dbRun('UPDATE users SET failed_login_attempts = ? WHERE id = ?', [nextFailed, user.id]);
+        const left = MAX_LOGIN_ATTEMPTS - nextFailed;
+        res.status(401).json({
+          error: `পাসওয়ার্ড সঠিক নয়। আরও ${left} বার ভুল হলে অ্যাকাউন্টটি ১৫ মিনিটের জন্য বন্ধ হবে।`,
+        });
         return;
+      }
+
+      unknownLoginAttempts.delete(throttleKey);
+      if (Number(user.failed_login_attempts || 0) > 0 || user.locked_until) {
+        await dbRun('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?', [user.id]);
       }
 
       const token = signToken({
@@ -565,235 +653,19 @@ export function createApiApp(): express.Express {
     })
   );
 
-  // Member Self-Registration (Phone + Name + Password)
-  app.post(
-    '/api/auth/register-member',
-    wrap(async (req, res) => {
-      const { name, phone, email, password, address, occupation } = req.body as {
-        name?: string;
-        phone?: string;
-        email?: string;
-        password?: string;
-        address?: string;
-        occupation?: string;
-      };
+  // Self-registration disabled: member accounts & 6-digit PINs are created only by Admin
+  app.post('/api/auth/register-member', (_req, res) => {
+    res.status(403).json({
+      error: 'অনলাইন স্ব-নিবন্ধন বন্ধ আছে। সদস্য অ্যাকাউন্ট ও ৬ সংখ্যার পাসওয়ার্ড শুধুমাত্র অফিস/অ্যাডমিন থেকে প্রদান করা হয়।',
+    });
+  });
 
-      if (!name?.trim() || !phone?.trim() || !password || password.length < 4) {
-        res.status(400).json({ error: 'নাম, মোবাইল নম্বর এবং কমপক্ষে ৪ অক্ষরের পাসওয়ার্ড দিন।' });
-        return;
-      }
-
-      const cleanPhone = phone.trim();
-      const existingUser = await dbGet<{ id: number }>(
-        `SELECT id FROM users WHERE phone = ? OR (email IS NOT NULL AND email != '' AND LOWER(email) = LOWER(?))`,
-        [cleanPhone, email?.trim() || '__none__']
-      );
-
-      if (existingUser) {
-        res.status(409).json({ error: 'এই মোবাইল নম্বর বা ইমেইলে ইতিমধ্যেই অ্যাকাউন্ট রয়েছে।' });
-        return;
-      }
-
-      let member = await dbGet<{ id: number; member_no: string; name: string }>(
-        'SELECT id, member_no, name FROM members WHERE phone = ?',
-        [cleanPhone]
-      );
-
-      if (!member) {
-        const memberNo = await generateMemberNo();
-        const insertedId = await dbInsert(
-          `INSERT INTO members (member_no, name, phone, email, address, occupation, status, joined_at, created_by)
-           VALUES (?, ?, ?, ?, ?, ?, 'active', ?, 'self-register')`,
-          [
-            memberNo,
-            name.trim(),
-            cleanPhone,
-            email?.trim() || '',
-            address?.trim() || '',
-            occupation?.trim() || '',
-            new Date().toISOString().slice(0, 10),
-          ]
-        );
-        member = { id: insertedId, member_no: memberNo, name: name.trim() };
-      }
-
-      const hashed = hashPassword(password);
-      const userId = await dbInsert(
-        `INSERT INTO users (email, username, phone, password_hash, full_name, role, permissions_json, is_active)
-         VALUES (?, ?, ?, ?, ?, 'member', '{}', 1)`,
-        [email?.trim() || null, member.member_no.toLowerCase(), cleanPhone, hashed, member.name]
-      );
-
-      await logAudit({
-        actorEmail: cleanPhone,
-        actorName: member.name,
-        actorRole: 'member',
-        action: 'MEMBER_REGISTER',
-        entityType: 'member',
-        entityId: member.member_no,
-        details: `নতুন গ্রাহক ${member.name} (${member.member_no}) অনলাইনে নিবন্ধন করেছেন।`,
-      });
-
-      const token = signToken({
-        userId,
-        email: email?.trim() || '',
-        username: member.member_no.toLowerCase(),
-        role: 'member',
-        fullName: member.name,
-      });
-
-      res.status(201).json({
-        token,
-        memberNo: member.member_no,
-        user: {
-          id: userId,
-          email: email?.trim() || '',
-          username: member.member_no.toLowerCase(),
-          phone: cleanPhone,
-          role: 'member',
-          fullName: member.name,
-          photoUrl: '',
-        },
-      });
-    })
-  );
-
-  // Existing Customer Self-Activation (by Member No / Loan Code + Registered Phone + Password)
-  app.post(
-    '/api/auth/activate-member',
-    wrap(async (req, res) => {
-      const { lookup, phone, password } = req.body as {
-        lookup?: string;
-        phone?: string;
-        password?: string;
-      };
-
-      if (!lookup?.trim() || !phone?.trim() || !password || password.length < 4) {
-        res.status(400).json({
-          error: 'সদস্য নং বা ঋণ কোড, নিবন্ধিত মোবাইল নম্বর এবং কমপক্ষে ৪ অক্ষরের পাসওয়ার্ড দিন।',
-        });
-        return;
-      }
-
-      const cleanLookup = lookup.trim();
-      const cleanPhoneDigits = phone.replace(/\D/g, '');
-      const last11 = cleanPhoneDigits.slice(-11);
-
-      let member = await dbGet<{
-        id: number;
-        member_no: string;
-        name: string;
-        phone: string;
-        email: string;
-        photo_url: string;
-      }>(
-        `SELECT id, member_no, name, phone, email, photo_url
-         FROM members
-         WHERE UPPER(member_no) = UPPER(?) OR phone = ?
-         LIMIT 1`,
-        [cleanLookup, cleanLookup]
-      );
-
-      if (!member) {
-        member = await dbGet<{
-          id: number;
-          member_no: string;
-          name: string;
-          phone: string;
-          email: string;
-          photo_url: string;
-        }>(
-          `SELECT m.id, m.member_no, m.name, m.phone, m.email, m.photo_url
-           FROM members m
-           JOIN loans l ON l.member_id = m.id
-           WHERE UPPER(l.loan_code) = UPPER(?)
-           LIMIT 1`,
-          [cleanLookup]
-        );
-      }
-
-      if (!member) {
-        res.status(404).json({ error: 'এই সদস্য নং বা ঋণ কোডের কোনো গ্রাহক পাওয়া যায়নি।' });
-        return;
-      }
-
-      const storedDigits = (member.phone || '').replace(/\D/g, '');
-      if (storedDigits && last11 && storedDigits.slice(-11) !== last11) {
-        res.status(403).json({
-          error: 'প্রদত্ত মোবাইল নম্বরটি আমাদের রেকর্ডের সাথে মিলছে না। অফিসে যোগাযোগ করুন।',
-        });
-        return;
-      }
-
-      const existingUser = await dbGet<{ id: number; role: string }>(
-        `SELECT id, role FROM users
-         WHERE LOWER(COALESCE(username, '')) = LOWER(?) OR (phone IS NOT NULL AND phone = ?)
-         LIMIT 1`,
-        [member.member_no, member.phone]
-      );
-
-      if (existingUser && existingUser.role !== 'member') {
-        res.status(409).json({ error: 'এই নম্বরটি অন্য অ্যাকাউন্টের সাথে যুক্ত।' });
-        return;
-      }
-
-      const hashed = hashPassword(password);
-      let userId: number;
-      if (existingUser) {
-        userId = Number(existingUser.id);
-        await dbRun('UPDATE users SET password_hash = ?, full_name = ?, photo_url = ?, is_active = 1 WHERE id = ?', [
-          hashed,
-          member.name,
-          member.photo_url || '',
-          userId,
-        ]);
-      } else {
-        userId = await dbInsert(
-          `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active)
-           VALUES (?, ?, ?, ?, ?, 'member', ?, '{}', 1)`,
-          [
-            member.email || null,
-            member.member_no.toLowerCase(),
-            member.phone || phone.trim(),
-            hashed,
-            member.name,
-            member.photo_url || '',
-          ]
-        );
-      }
-
-      await logAudit({
-        actorEmail: member.phone || member.member_no,
-        actorName: member.name,
-        actorRole: 'member',
-        action: 'MEMBER_PORTAL_ACTIVATE',
-        entityType: 'member',
-        entityId: member.member_no,
-        details: `গ্রাহক ${member.name} (${member.member_no}) অনলাইন প্রোফাইল সক্রিয় করেছেন।`,
-      });
-
-      const token = signToken({
-        userId,
-        email: member.email || '',
-        username: member.member_no.toLowerCase(),
-        role: 'member',
-        fullName: member.name,
-      });
-
-      res.status(200).json({
-        token,
-        user: {
-          id: userId,
-          email: member.email || '',
-          username: member.member_no.toLowerCase(),
-          phone: member.phone || phone.trim(),
-          role: 'member',
-          fullName: member.name,
-          photoUrl: member.photo_url || '',
-        },
-      });
-    })
-  );
+  // Self-activation disabled: members cannot set or claim passwords for existing accounts
+  app.post('/api/auth/activate-member', (_req, res) => {
+    res.status(403).json({
+      error: 'সদস্য নিজে পাসওয়ার্ড বানাতে বা পুরোনো হিসাবে যুক্ত হতে পারবেন না। অনুগ্রহ করে অফিস থেকে আপনার ৬ সংখ্যার লগইন পাসওয়ার্ড সংগ্রহ করুন।',
+    });
+  });
 
   // Current Authenticated User
   app.get(
@@ -819,13 +691,14 @@ export function createApiApp(): express.Express {
       }
       res.json({
         id: Number(u.id),
-        email: u.email || '',
-        username: u.username || '',
-        phone: u.phone || '',
-        fullName: u.full_name,
-        role: u.role,
-        photoUrl: u.photo_url || '',
-        permissions: JSON.parse(u.permissions_json || '{}'),
+        email: req.auth!.isPreview ? req.auth!.email : u.email || '',
+        username: req.auth!.isPreview ? req.auth!.username : u.username || '',
+        phone: req.auth!.isPreview ? '' : u.phone || '',
+        fullName: req.auth!.isPreview ? req.auth!.fullName : u.full_name,
+        role: req.auth!.isPreview ? 'admin' : u.role,
+        photoUrl: req.auth!.isPreview ? '' : u.photo_url || '',
+        permissions: req.auth!.isPreview ? {} : JSON.parse(u.permissions_json || '{}'),
+        isPreview: req.auth!.isPreview || undefined,
       });
     })
   );
@@ -2840,13 +2713,12 @@ export function createApiApp(): express.Express {
     })
   );
 
-  // Admin: Generate / Reset Customer Portal Login Credentials
+  // Admin: Generate / Reset Single Member 6-Digit Auto-PIN
   app.post(
     '/api/admin/members/:id/reset-credentials',
     requireAuth(['superadmin', 'admin', 'staff']),
     wrap(async (req: AuthedRequest, res) => {
       const memberId = Number(req.params.id);
-      const { customPassword } = req.body as { customPassword?: string };
       const member = await dbGet<{
         id: number;
         member_no: string;
@@ -2861,27 +2733,32 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const rawPassword = customPassword?.trim() || `SRJ#${Math.floor(100000 + Math.random() * 899999)}`;
+      const rawPassword = generateSixDigitPin();
       const hashed = hashPassword(rawPassword);
 
-      const existingUser = await dbGet<{ id: number }>(
-        `SELECT id FROM users
-         WHERE LOWER(COALESCE(username, '')) = LOWER(?) OR (phone IS NOT NULL AND phone = ?)
+      const existingUser = await dbGet<{ id: number; role: string }>(
+        `SELECT id, role FROM users
+         WHERE LOWER(COALESCE(username, '')) = LOWER(?) OR (phone IS NOT NULL AND phone != '' AND phone = ?)
          LIMIT 1`,
         [member.member_no, member.phone]
       );
 
+      if (existingUser && existingUser.role !== 'member') {
+        res.status(409).json({
+          error: 'এই মোবাইল নম্বর বা আইডিটি একটি অ্যাডমিন/স্টাফ অ্যাকাউন্টের সাথে যুক্ত, তাই সদস্য পাসওয়ার্ড ওভাররাইট করা যায়নি।',
+        });
+        return;
+      }
+
       if (existingUser) {
-        await dbRun('UPDATE users SET password_hash = ?, full_name = ?, photo_url = ?, is_active = 1 WHERE id = ?', [
-          hashed,
-          member.name,
-          member.photo_url || '',
-          existingUser.id,
-        ]);
+        await dbRun(
+          'UPDATE users SET password_hash = ?, full_name = ?, photo_url = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL WHERE id = ?',
+          [hashed, member.name, member.photo_url || '', existingUser.id]
+        );
       } else {
         await dbRun(
-          `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active)
-           VALUES (?, ?, ?, ?, ?, 'member', ?, '{}', 1)`,
+          `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until)
+           VALUES (?, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL)`,
           [
             member.email || null,
             member.member_no.toLowerCase(),
@@ -2900,13 +2777,165 @@ export function createApiApp(): express.Express {
         action: 'RESET_MEMBER_PASSWORD',
         entityType: 'member',
         entityId: member.member_no,
-        details: `গ্রাহক ${member.name} (${member.member_no}) এর অনলাইন লগইন পাসওয়ার্ড তৈরি/রিসেট করা হয়েছে।`,
+        details: `গ্রাহক ${member.name} (${member.member_no}) এর ৬ সংখ্যার অটো লগইন পাসওয়ার্ড তৈরি/রিসেট করা হয়েছে।`,
       });
 
       res.json({
         memberNo: member.member_no,
         phone: member.phone,
         generatedPassword: rawPassword,
+      });
+    })
+  );
+
+  // Admin: Bulk Generate 6-Digit PINs for Members & Return One-Time Printable Slips
+  app.post(
+    '/api/admin/members/bulk-generate-credentials',
+    requireAuth(['superadmin', 'admin']),
+    wrap(async (req: AuthedRequest, res) => {
+      const mode = req.body?.mode === 'all' ? 'all' : 'missing';
+
+      const allMembers = await dbAll<{
+        id: number;
+        member_no: string;
+        name: string;
+        phone: string;
+        email: string;
+        address: string;
+        photo_url: string;
+      }>('SELECT id, member_no, name, phone, email, address, photo_url FROM members ORDER BY id ASC');
+
+      const existingUsers = await dbAll<{
+        id: number;
+        username: string | null;
+        phone: string | null;
+        role: string;
+        password_hash: string | null;
+      }>('SELECT id, username, phone, role, password_hash FROM users');
+
+      const loanOps = await dbAll<{ member_id: number; operator_name: string | null }>(
+        'SELECT member_id, operator_name FROM loans ORDER BY id DESC'
+      );
+      const opMap = new Map<number, string>();
+      for (const l of loanOps) {
+        const mid = Number(l.member_id);
+        if (!opMap.has(mid) && l.operator_name?.trim()) {
+          opMap.set(mid, l.operator_name.trim());
+        }
+      }
+
+      const byUsername = new Map<string, typeof existingUsers[number]>();
+      const byPhone = new Map<string, typeof existingUsers[number]>();
+      for (const u of existingUsers) {
+        if (u.username) byUsername.set(u.username.toLowerCase(), u);
+        if (u.phone && u.phone.trim()) byPhone.set(u.phone.trim(), u);
+      }
+
+      const slips: Array<{
+        memberId: number;
+        memberNo: string;
+        name: string;
+        phone: string;
+        address: string;
+        operatorName: string;
+        pin: string;
+      }> = [];
+      let skippedExistingCount = 0;
+      let skippedConflictCount = 0;
+
+      for (const m of allMembers) {
+        const uByName = byUsername.get(m.member_no.toLowerCase());
+        const uByPhone = m.phone?.trim() ? byPhone.get(m.phone.trim()) : undefined;
+        const matchedUser = uByName || uByPhone;
+
+        if (matchedUser && matchedUser.role !== 'member') {
+          skippedConflictCount += 1;
+          continue;
+        }
+        if (mode === 'missing' && matchedUser && matchedUser.password_hash) {
+          skippedExistingCount += 1;
+          continue;
+        }
+
+        const pin = generateSixDigitPin();
+        const hashed = hashPassword(pin);
+
+        if (matchedUser) {
+          await dbRun(
+            'UPDATE users SET password_hash = ?, full_name = ?, photo_url = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL WHERE id = ?',
+            [hashed, m.name, m.photo_url || '', matchedUser.id]
+          );
+        } else {
+          const insertedPhone = m.phone?.trim() || null;
+          const insertedEmail = m.email?.trim() || null;
+          try {
+            const newId = await dbInsert(
+              `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until)
+               VALUES (?, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL)`,
+              [insertedEmail, m.member_no.toLowerCase(), insertedPhone, hashed, m.name, m.photo_url || '']
+            );
+            const created = {
+              id: newId,
+              username: m.member_no.toLowerCase(),
+              phone: insertedPhone,
+              role: 'member',
+              password_hash: hashed,
+            };
+            byUsername.set(m.member_no.toLowerCase(), created);
+            if (insertedPhone) byPhone.set(insertedPhone, created);
+          } catch {
+            // Retry without email in case duplicate member email collides with UNIQUE constraint
+            try {
+              const newId = await dbInsert(
+                `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until)
+                 VALUES (NULL, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL)`,
+                [m.member_no.toLowerCase(), insertedPhone, hashed, m.name, m.photo_url || '']
+              );
+              const created = {
+                id: newId,
+                username: m.member_no.toLowerCase(),
+                phone: insertedPhone,
+                role: 'member',
+                password_hash: hashed,
+              };
+              byUsername.set(m.member_no.toLowerCase(), created);
+              if (insertedPhone) byPhone.set(insertedPhone, created);
+            } catch {
+              skippedConflictCount += 1;
+              continue;
+            }
+          }
+        }
+
+        slips.push({
+          memberId: Number(m.id),
+          memberNo: m.member_no,
+          name: m.name,
+          phone: m.phone || '',
+          address: m.address || '',
+          operatorName: opMap.get(Number(m.id)) || 'প্রকল্প সরাসরি',
+          pin,
+        });
+      }
+
+      if (slips.length > 0) {
+        await logAudit({
+          actorEmail: req.auth!.email || req.auth!.username,
+          actorName: req.auth!.fullName,
+          actorRole: req.auth!.role,
+          action: 'BULK_RESET_MEMBER_PASSWORDS',
+          entityType: 'member',
+          entityId: mode,
+          details: `${slips.length} জন সদস্যের ৬ সংখ্যার অটো লগইন পাসওয়ার্ড (মোড: ${mode === 'all' ? 'সকল সদস্য' : 'শুধু বাকি সদস্য'}) তৈরি করা হয়েছে।`,
+        });
+      }
+
+      res.json({
+        mode,
+        generatedCount: slips.length,
+        skippedExistingCount,
+        skippedConflictCount,
+        slips,
       });
     })
   );
@@ -4723,7 +4752,7 @@ export function createApiApp(): express.Express {
     })
   );
 
-  // Audit Logs (Superadmin entries strictly hidden from Admin/Staff/Viewer)
+  // Audit Logs (Superadmin & hidden test accounts strictly hidden from Admin/Staff/Viewer)
   app.get(
     '/api/admin/audit-logs',
     requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
@@ -4737,6 +4766,12 @@ export function createApiApp(): express.Express {
             `SELECT * FROM audit_logs
              WHERE LOWER(COALESCE(actor_role, '')) != 'superadmin'
                AND LOWER(COALESCE(actor_email, '')) != LOWER(?)
+               AND LOWER(COALESCE(actor_email, '')) NOT IN (
+                 SELECT LOWER(COALESCE(email, '')) FROM users WHERE is_hidden = 1 AND email IS NOT NULL AND email != ''
+               )
+               AND LOWER(COALESCE(actor_email, '')) NOT IN (
+                 SELECT LOWER(COALESCE(username, '')) FROM users WHERE is_hidden = 1 AND username IS NOT NULL AND username != ''
+               )
              ORDER BY id DESC LIMIT ?`,
             [SUPERADMIN_EMAIL, limit]
           );
@@ -4744,7 +4779,85 @@ export function createApiApp(): express.Express {
     })
   );
 
-  // Manage Team Users & Role Permissions (Admins can create/edit/delete non-superadmin users; superadmin is invisible to admins)
+  // Superadmin-only: 1-Click Admin Preview Token (behaves identically to real Admin on all server routes)
+  app.post(
+    '/api/admin/superadmin/preview-admin',
+    requireAuth(['superadmin']),
+    wrap(async (req: AuthedRequest, res) => {
+      if (req.auth!.isPreview) {
+        res.status(403).json({ error: 'ইতিমধ্যেই প্রিভিউ মোডে আছেন।' });
+        return;
+      }
+      const token = signToken(
+        {
+          userId: req.auth!.userId,
+          email: 'admin-preview@surjodoy.local',
+          username: 'admin_preview',
+          role: 'admin',
+          fullName: 'অ্যাডমিন প্রিভিউ',
+          isPreview: true,
+          realRole: 'superadmin',
+        },
+        1000 * 60 * 60 * 2
+      );
+      res.json({
+        token,
+        user: {
+          id: req.auth!.userId,
+          email: 'admin-preview@surjodoy.local',
+          username: 'admin_preview',
+          phone: '',
+          role: 'admin',
+          fullName: 'অ্যাডমিন প্রিভিউ',
+          photoUrl: '',
+          permissions: {},
+          isPreview: true,
+        },
+      });
+    })
+  );
+
+  // Superadmin-only: Create or Reset Hidden Standalone Admin-Level Test Account (invisible to all other admins)
+  app.post(
+    '/api/admin/superadmin/shadow-admin',
+    requireAuth(['superadmin']),
+    wrap(async (req: AuthedRequest, res) => {
+      if (req.auth!.isPreview) {
+        res.status(403).json({ error: 'প্রিভিউ মোড থেকে এই কাজ করা যাবে না।' });
+        return;
+      }
+      const username = 'admin_check';
+      const email = 'admin_check@internal.surjodoy.local';
+      const rawPassword = `CHK-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+      const hashed = hashPassword(rawPassword);
+
+      const existing = await dbGet<{ id: number }>(
+        'SELECT id FROM users WHERE LOWER(COALESCE(username, \'\')) = LOWER(?) LIMIT 1',
+        [username]
+      );
+      if (existing) {
+        await dbRun(
+          'UPDATE users SET password_hash = ?, role = ?, is_active = 1, is_hidden = 1, failed_login_attempts = 0, locked_until = NULL WHERE id = ?',
+          [hashed, 'admin', existing.id]
+        );
+      } else {
+        await dbInsert(
+          `INSERT INTO users (email, username, phone, password_hash, full_name, role, permissions_json, is_active, is_hidden, failed_login_attempts, locked_until)
+           VALUES (?, ?, NULL, ?, 'অ্যাডমিন টেস্ট ভিউ', 'admin', '{}', 1, 1, 0, NULL)`,
+          [email, username, hashed]
+        );
+      }
+
+      res.json({
+        identifier: username,
+        email,
+        password: rawPassword,
+        note: 'এই অ্যাকাউন্টটি অন্য কোনো অ্যাডমিন, স্টাফ বা ভিউয়ার তালিকা বা অডিট লগে দেখতে পারবে না।',
+      });
+    })
+  );
+
+  // Manage Team Users & Role Permissions (Admins cannot see superadmin or hidden accounts)
   app.get(
     '/api/admin/users',
     requireAuth(['superadmin', 'admin']),
@@ -4752,13 +4865,14 @@ export function createApiApp(): express.Express {
       const isSuper = req.auth!.role === 'superadmin';
       const users = isSuper
         ? await dbAll(
-            'SELECT id, email, username, phone, full_name, role, photo_url, permissions_json, is_active, created_at FROM users ORDER BY id ASC'
+            'SELECT id, email, username, phone, full_name, role, photo_url, permissions_json, is_active, is_hidden, created_at FROM users ORDER BY id ASC'
           )
         : await dbAll(
             `SELECT id, email, username, phone, full_name, role, photo_url, permissions_json, is_active, created_at
              FROM users
              WHERE LOWER(COALESCE(role, '')) != 'superadmin'
                AND LOWER(COALESCE(email, '')) != LOWER(?)
+               AND COALESCE(is_hidden, 0) = 0
              ORDER BY id ASC`,
             [SUPERADMIN_EMAIL]
           );
@@ -4843,15 +4957,18 @@ export function createApiApp(): express.Express {
         full_name: string;
         role: string;
         is_active: number;
+        is_hidden?: number;
         permissions_json: string;
-      }>('SELECT id, email, full_name, role, is_active, permissions_json FROM users WHERE id = ?', [targetId]);
+      }>('SELECT id, email, full_name, role, is_active, is_hidden, permissions_json FROM users WHERE id = ?', [targetId]);
 
       if (!target) {
         res.status(404).json({ error: 'ইউজার পাওয়া যায়নি।' });
         return;
       }
       if (
-        (target.role === 'superadmin' || target.email?.toLowerCase() === SUPERADMIN_EMAIL) &&
+        (target.role === 'superadmin' ||
+          target.email?.toLowerCase() === SUPERADMIN_EMAIL ||
+          Number(target.is_hidden || 0) === 1) &&
         req.auth!.role !== 'superadmin'
       ) {
         res.status(404).json({ error: 'ইউজার পাওয়া যায়নি।' });
@@ -4920,9 +5037,14 @@ export function createApiApp(): express.Express {
         email: string | null;
         full_name: string;
         role: string;
-      }>('SELECT id, email, full_name, role FROM users WHERE id = ?', [targetId]);
+        is_hidden?: number;
+      }>('SELECT id, email, full_name, role, is_hidden FROM users WHERE id = ?', [targetId]);
 
       if (!target) {
+        res.status(404).json({ error: 'ইউজার পাওয়া যায়নি।' });
+        return;
+      }
+      if (Number(target.is_hidden || 0) === 1 && req.auth!.role !== 'superadmin') {
         res.status(404).json({ error: 'ইউজার পাওয়া যায়নি।' });
         return;
       }
@@ -4967,9 +5089,14 @@ export function createApiApp(): express.Express {
         phone: string | null;
         full_name: string;
         role: string;
-      }>('SELECT id, email, username, phone, full_name, role FROM users WHERE id = ?', [targetId]);
+        is_hidden?: number;
+      }>('SELECT id, email, username, phone, full_name, role, is_hidden FROM users WHERE id = ?', [targetId]);
 
       if (!target) {
+        res.status(404).json({ error: 'ইউজার পাওয়া যায়নি।' });
+        return;
+      }
+      if (Number(target.is_hidden || 0) === 1 && req.auth!.role !== 'superadmin') {
         res.status(404).json({ error: 'ইউজার পাওয়া যায়নি।' });
         return;
       }
@@ -4988,10 +5115,10 @@ export function createApiApp(): express.Express {
           ? customPassword.trim()
           : `SRJ-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
-      await dbRun('UPDATE users SET password_hash = ?, is_active = 1 WHERE id = ?', [
-        hashPassword(nextPass),
-        target.id,
-      ]);
+      await dbRun(
+        'UPDATE users SET password_hash = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL WHERE id = ?',
+        [hashPassword(nextPass), target.id]
+      );
 
       await logAudit({
         actorEmail: req.auth!.email || req.auth!.username,
