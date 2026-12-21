@@ -464,6 +464,7 @@ export function AdminConsole({
   const [collectionFilter, setCollectionFilter] = useState<'unpaid_month' | 'overdue' | 'all_active'>('unpaid_month');
   const [collectionSearch, setCollectionSearch] = useState('');
   const [collectionOperator, setCollectionOperator] = useState('all');
+  const [todayTaskTab, setTodayTaskTab] = useState<'today' | 'overdue' | 'pending'>('today');
   const [collectionRows, setCollectionRows] = useState<
     Record<number, { selected: boolean; amount: string; method: string; note: string }>
   >({});
@@ -693,10 +694,23 @@ export function AdminConsole({
     [authToken]
   );
 
+  const isLoanOverdueByDate = (loan: LoanRecord): boolean => {
+    if (loan.status === 'closed') return false;
+    const due = Math.max(0, Number(loan.total_payable || 0) - Number(loan.paid_amount || 0));
+    if (due <= 0) return false;
+    if (loan.status === 'overdue') return true;
+    return getNextDueCountdown(loan.next_due_date, loan.status).level === 'overdue';
+  };
+
+  const getDueColorClass = (loan: LoanRecord, due: number): string => {
+    if (loan.status === 'closed' || due <= 0) return 'text-[#0B5D38]';
+    return isLoanOverdueByDate(loan) ? 'text-red-600' : 'text-orange-700';
+  };
+
   const getMemberUserType = (m: MemberRecord) => {
     const loans = m.loans || [];
-    const activeCount = loans.filter((l) => l.status === 'active').length;
-    const overdueCount = loans.filter((l) => l.status === 'overdue').length;
+    const activeCount = loans.filter((l) => l.status !== 'closed').length;
+    const overdueCount = loans.filter(isLoanOverdueByDate).length;
     const closedCount = loans.filter((l) => l.status === 'closed').length;
     const isRepeat = loans.length >= 2;
 
@@ -882,6 +896,8 @@ export function AdminConsole({
           ? runningMonthStats.paidMemberIds.has(m.id)
           : memberFilter === 'unpaid_month'
           ? runningMonthStats.unpaidMemberIds.has(m.id)
+          : memberFilter === 'overdue'
+          ? (m.loans || []).some(isLoanOverdueByDate)
           : m.status === memberFilter;
       return matchesSearch && matchesFilter;
     });
@@ -1338,7 +1354,7 @@ export function AdminConsole({
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-700"
                     aria-label={showPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -3087,7 +3103,7 @@ export function AdminConsole({
 
                   {/* Font Switcher & Comparison Modal Trigger */}
                   <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg text-[11px]">
-                    <span className="px-1.5 text-slate-400" title="বাংলা ফন্ট নির্বাচন">
+                    <span className="px-1.5 text-slate-500" title="বাংলা ফন্ট নির্বাচন">
                       <Type className="w-3.5 h-3.5" />
                     </span>
                     {(
@@ -3146,6 +3162,287 @@ export function AdminConsole({
                 </div>
               </div>
 
+              {/* Today's Action Queue ("আজকের কাজ") */}
+              {(() => {
+                type DueTask = {
+                  member: MemberRecord;
+                  loan: LoanRecord;
+                  due: number;
+                  countdown: ReturnType<typeof getNextDueCountdown>;
+                };
+                const todayDues: DueTask[] = [];
+                const overdueDues: DueTask[] = [];
+                for (const m of members) {
+                  for (const l of m.loans || []) {
+                    if (l.status === 'closed') continue;
+                    const due = Math.max(0, Number(l.total_payable || 0) - Number(l.paid_amount || 0));
+                    if (due <= 0) continue;
+                    const cd = getNextDueCountdown(l.next_due_date, l.status);
+                    if (cd.level === 'today') {
+                      todayDues.push({ member: m, loan: l, due, countdown: cd });
+                    } else if (l.status === 'overdue' || cd.level === 'overdue') {
+                      overdueDues.push({ member: m, loan: l, due, countdown: cd });
+                    }
+                  }
+                }
+                overdueDues.sort((a, b) =>
+                  String(a.loan.next_due_date || '9999-12-31').localeCompare(
+                    String(b.loan.next_due_date || '9999-12-31')
+                  )
+                );
+
+                const activeDueList = todayTaskTab === 'today' ? todayDues : overdueDues;
+                const overdueFilterCount = new Set(overdueDues.map((x) => x.member.id)).size;
+
+                return (
+                  <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+                    <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-slate-900">আজকের কাজ ও অগ্রাধিকার তালিকা</h3>
+                        <p className="text-[11px] text-slate-600">
+                          আজকের কিস্তি, তারিখ পার হওয়া সদস্য ও অনুমোদন বাকি পেমেন্টে দ্রুত পদক্ষেপ নিন
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setTodayTaskTab('today')}
+                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                            todayTaskTab === 'today'
+                              ? 'bg-amber-600 text-white border-amber-600'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-amber-50'
+                          }`}
+                        >
+                          আজকের কিস্তি ({toBanglaDigits(todayDues.length)})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTodayTaskTab('overdue')}
+                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                            todayTaskTab === 'overdue'
+                              ? 'bg-red-600 text-white border-red-600'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-red-50'
+                          }`}
+                        >
+                          তারিখ পার হওয়া ({toBanglaDigits(overdueFilterCount)})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setTodayTaskTab('pending')}
+                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                            todayTaskTab === 'pending'
+                              ? 'bg-[#0B5D38] text-white border-[#0B5D38]'
+                              : 'bg-white text-slate-700 border-slate-300 hover:bg-emerald-50'
+                          }`}
+                        >
+                          অনুমোদন বাকি ({toBanglaDigits(pendingPayments.length)})
+                        </button>
+                      </div>
+                    </div>
+
+                    {todayTaskTab === 'pending' ? (
+                      <div className="divide-y divide-slate-100">
+                        {pendingPayments.length === 0 ? (
+                          <div className="px-4 py-6 text-center text-xs text-slate-600">
+                            বর্তমানে অনুমোদনের অপেক্ষায় কোনো অনলাইন পেমেন্ট নেই।
+                          </div>
+                        ) : (
+                          <>
+                            {pendingPayments.slice(0, 5).map((pr) => (
+                              <div
+                                key={pr.id}
+                                className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-slate-50"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-bold text-sm text-slate-900">{pr.member_name}</span>
+                                    <span className="font-mono text-[11px] font-semibold text-[#0B5D38]">
+                                      {pr.member_no} · {pr.loan_code}
+                                    </span>
+                                    <span className="px-1.5 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-800 rounded uppercase">
+                                      {pr.method}
+                                    </span>
+                                  </div>
+                                  <div className="text-xs text-slate-600 mt-0.5">
+                                    TrxID: <span className="font-mono font-semibold text-slate-800">{pr.trx_id}</span> · নম্বর:{' '}
+                                    <span className="font-num">{toBanglaDigits(pr.sender_phone)}</span>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <strong className="font-num tabular-nums text-sm text-[#0B5D38]">
+                                    {formatBDT(pr.amount)}
+                                  </strong>
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveTab('payments')}
+                                    className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg whitespace-nowrap"
+                                  >
+                                    যাচাই করুন
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                            <div className="px-4 py-2.5 bg-slate-50 flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => setActiveTab('payments')}
+                                className="text-xs font-semibold text-[#0B5D38] hover:underline"
+                              >
+                                সব পেমেন্ট দেখুন ({toBanglaDigits(pendingPayments.length)}) →
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100">
+                        {activeDueList.length === 0 ? (
+                          <div className="px-4 py-6 text-center text-xs text-slate-600 space-y-2">
+                            <div>
+                              {todayTaskTab === 'today'
+                                ? 'আজকের তারিখে কোনো নির্ধারিত কিস্তি বাকি নেই।'
+                                : 'তারিখ পার হওয়া কোনো বকেয়া কিস্তি নেই।'}
+                            </div>
+                            {todayTaskTab === 'today' && (overdueDues.length > 0 || pendingPayments.length > 0) && (
+                              <div className="flex flex-wrap justify-center gap-2 pt-1">
+                                {overdueDues.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setTodayTaskTab('overdue')}
+                                    className="px-3 py-1 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 rounded-md"
+                                  >
+                                    তারিখ পার হওয়া দেখুন ({toBanglaDigits(overdueFilterCount)})
+                                  </button>
+                                )}
+                                {pendingPayments.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setTodayTaskTab('pending')}
+                                    className="px-3 py-1 text-xs font-semibold text-[#0B5D38] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md"
+                                  >
+                                    অনুমোদন বাকি দেখুন ({toBanglaDigits(pendingPayments.length)})
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <>
+                            {activeDueList.slice(0, 5).map(({ member, loan, due, countdown }) => {
+                              const cleanTel = String(member.phone || '').replace(/[^\d+]/g, '');
+                              return (
+                                <div
+                                  key={loan.id}
+                                  className="px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 hover:bg-slate-50"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => openMemberProfile(member)}
+                                        className="font-bold text-sm text-slate-900 hover:text-[#0B5D38] hover:underline text-left"
+                                      >
+                                        {member.name}
+                                      </button>
+                                      <span className="font-mono text-[11px] font-semibold text-slate-600">
+                                        {member.member_no} · {loan.loan_code}
+                                      </span>
+                                      <span
+                                        className={`px-1.5 py-0.5 text-[10px] font-bold rounded ${
+                                          todayTaskTab === 'overdue'
+                                            ? 'bg-red-50 text-red-700 border border-red-200'
+                                            : 'bg-amber-50 text-amber-800 border border-amber-200'
+                                        }`}
+                                      >
+                                        {countdown.label}
+                                      </span>
+                                    </div>
+                                    <div className="text-xs text-slate-600 mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
+                                      <span>
+                                        কিস্তি:{' '}
+                                        <strong className="font-num tabular-nums text-slate-900">
+                                          {formatBDT(Math.min(due, Number(loan.installment_amount || 0)))}
+                                        </strong>
+                                      </span>
+                                      <span>
+                                        মোট বাকি:{' '}
+                                        <strong className={`font-num tabular-nums ${getDueColorClass(loan, due)}`}>
+                                          {formatBDT(due)}
+                                        </strong>
+                                      </span>
+                                      <span>তারিখ: {formatBanglaDate(loan.next_due_date)}</span>
+                                      {loan.operator_name && <span>অপারেটর: {loan.operator_name}</span>}
+                                    </div>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                    {cleanTel && (
+                                      <a
+                                        href={`tel:${cleanTel}`}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+                                      >
+                                        <Phone className="w-3.5 h-3.5" />
+                                        কল
+                                      </a>
+                                    )}
+                                    {member.phone && (
+                                      <a
+                                        href={buildInstallmentReminderWhatsAppUrl({
+                                          memberName: member.name,
+                                          memberNo: member.member_no,
+                                          phone: member.phone,
+                                          loanCode: loan.loan_code,
+                                          installmentAmount: Number(loan.installment_amount || 0),
+                                          nextDueDate: loan.next_due_date,
+                                          remainingAmount: due,
+                                          status: loan.status,
+                                        })}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
+                                      >
+                                        <MessageCircle className="w-3.5 h-3.5" />
+                                        WhatsApp
+                                      </a>
+                                    )}
+                                    {canMutate && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setModalError('');
+                                          setCollectTarget({ member, loan });
+                                          setCollectAmount(String(Math.min(due, Number(loan.installment_amount || 0))));
+                                          setCollectTrxId('');
+                                          setCollectNotes('');
+                                        }}
+                                        className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg whitespace-nowrap"
+                                      >
+                                        জমা নিন
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                            <div className="px-4 py-2.5 bg-slate-50 flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCollectionFilter(todayTaskTab === 'overdue' ? 'overdue' : 'unpaid_month');
+                                  setActiveTab('collection');
+                                }}
+                                className="text-xs font-semibold text-[#0B5D38] hover:underline"
+                              >
+                                মাঠ কালেকশনে সব দেখুন ({toBanglaDigits(activeDueList.length)}) →
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Row 0: Smart Indicators Strip */}
               {overview.smartMetrics && (
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -3201,13 +3498,13 @@ export function AdminConsole({
                     </div>
                     <div className="flex items-baseline justify-between gap-2 mt-2 text-xs font-num tabular-nums">
                       <div>
-                        <span className="text-[11px] text-slate-400 block">চলতি মাস</span>
+                        <span className="text-[11px] text-slate-600 block">চলতি মাস</span>
                         <strong className="text-sm text-slate-900">
                           {formatBDT(overview.smartMetrics.thisMonthCollected)}
                         </strong>
                       </div>
                       <div className="text-right">
-                        <span className="text-[11px] text-slate-400 block">
+                        <span className="text-[11px] text-slate-600 block">
                           পূর্বের মাস ({formatBanglaMonthYm(overview.smartMetrics.prevMonth)})
                         </span>
                         <span className="font-semibold text-slate-700">
@@ -3233,7 +3530,7 @@ export function AdminConsole({
                       <span className="font-semibold text-slate-700 inline-flex items-center gap-1.5">
                         <AlertTriangle
                           className={`w-3.5 h-3.5 ${
-                            overview.smartMetrics.anomalyExpenses.length > 0 ? 'text-amber-600' : 'text-slate-400'
+                            overview.smartMetrics.anomalyExpenses.length > 0 ? 'text-amber-600' : 'text-slate-500'
                           }`}
                         />
                         বড় ব্যয় সতর্কতা (গড়ের ২×+)
@@ -4050,7 +4347,7 @@ export function AdminConsole({
                   (ins) => Number(ins.loan_id) === Number(l.id) && String(ins.paid_at || '').slice(0, 7) === runningMonth
                 );
                 if (collectionFilter === 'unpaid_month' && isPaidThisMonth) continue;
-                if (collectionFilter === 'overdue' && l.status !== 'overdue') continue;
+                if (collectionFilter === 'overdue' && !isLoanOverdueByDate(l)) continue;
                 if (collectionOperator !== 'all') {
                   const op = (l.operator_name || l.guarantor_name || 'প্রকল্প সরাসরি').trim();
                   if (op !== collectionOperator) continue;
@@ -4199,7 +4496,7 @@ export function AdminConsole({
                   </div>
                   <div className="flex flex-col sm:flex-row gap-2.5 text-xs">
                     <div className="relative flex-1">
-                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         value={collectionSearch}
@@ -4285,7 +4582,178 @@ export function AdminConsole({
                     )}
                   </div>
 
-                  <div className="overflow-x-auto">
+                  {/* Mobile Per-Member Field Collection Cards */}
+                  <div className="md:hidden print:hidden divide-y divide-slate-200">
+                    {activeLoanRows.length === 0 ? (
+                      <div className="px-4 py-8 text-center text-xs text-slate-600">
+                        এই ফিল্টারে আদায়যোগ্য কোনো চলমান ঋণ পাওয়া যায়নি।
+                      </div>
+                    ) : (
+                      activeLoanRows.map(({ member, loan, due }) => {
+                        const defaultAmt = String(Math.min(due, Number(loan.installment_amount || 0)));
+                        const rowState = collectionRows[loan.id] || {
+                          selected: false,
+                          amount: defaultAmt,
+                          method: 'cash',
+                          note: '',
+                        };
+                        const cd = getNextDueCountdown(loan.next_due_date, loan.status);
+                        const cleanTel = String(member.phone || '').replace(/[^\d+]/g, '');
+                        return (
+                          <div
+                            key={loan.id}
+                            className={`p-3.5 space-y-2.5 ${rowState.selected ? 'bg-emerald-50/50' : 'bg-white'}`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-start gap-2.5 min-w-0">
+                                {canMutate && (
+                                  <input
+                                    type="checkbox"
+                                    checked={rowState.selected}
+                                    onChange={(e) =>
+                                      setCollectionRows((prev) => ({
+                                        ...prev,
+                                        [loan.id]: { ...rowState, selected: e.target.checked },
+                                      }))
+                                    }
+                                    className="mt-1 rounded border-slate-300 text-[#0B5D38]"
+                                  />
+                                )}
+                                <div className="min-w-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => openMemberProfile(member)}
+                                    className="font-bold text-sm text-slate-900 hover:text-[#0B5D38] text-left truncate block max-w-full"
+                                  >
+                                    {member.name}
+                                  </button>
+                                  <div className="text-[11px] font-mono text-slate-600">
+                                    {member.member_no} · {loan.loan_code}
+                                    {loan.operator_name ? ` · ${loan.operator_name}` : ''}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <div className="text-[10px] text-slate-600">অবশিষ্ট বকেয়া</div>
+                                <div className={`font-num tabular-nums text-sm font-bold ${getDueColorClass(loan, due)}`}>
+                                  {formatBDT(due)}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                                {cleanTel ? (
+                                  <a
+                                    href={`tel:${cleanTel}`}
+                                    className="inline-flex items-center gap-1 font-num font-semibold text-[#0B5D38]"
+                                  >
+                                    <Phone className="w-3 h-3" />
+                                    {toBanglaDigits(member.phone)}
+                                  </a>
+                                ) : (
+                                  <span className="font-num">{toBanglaDigits(member.phone || '—')}</span>
+                                )}
+                                <span className="text-[11px]">{member.address || '—'}</span>
+                              </div>
+                              <span className="font-num tabular-nums text-[11px] font-semibold text-slate-700">
+                                কিস্তি {toBanglaDigits(loan.paid_installments)}/{toBanglaDigits(loan.total_installments)}
+                              </span>
+                            </div>
+
+                            {cd.level !== 'none' && (
+                              <div
+                                className={`text-[11px] font-bold ${
+                                  cd.level === 'overdue'
+                                    ? 'text-red-600'
+                                    : cd.level === 'today' || cd.level === 'soon'
+                                    ? 'text-amber-700'
+                                    : 'text-slate-600'
+                                }`}
+                              >
+                                {cd.label} · তারিখ: {formatBanglaDate(loan.next_due_date)}
+                              </div>
+                            )}
+
+                            {canMutate && (
+                              <div className="grid grid-cols-2 gap-2 pt-1">
+                                <div>
+                                  <label className="block text-[10px] text-slate-600 mb-0.5">আদায়ের অঙ্ক (৳)</label>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    value={rowState.amount}
+                                    onChange={(e) =>
+                                      setCollectionRows((prev) => ({
+                                        ...prev,
+                                        [loan.id]: { ...rowState, selected: true, amount: e.target.value },
+                                      }))
+                                    }
+                                    className="w-full px-2.5 py-1.5 text-sm bg-slate-50 border border-slate-300 rounded-lg font-mono font-semibold text-right"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] text-slate-600 mb-0.5">মাধ্যম</label>
+                                  <select
+                                    value={rowState.method}
+                                    onChange={(e) =>
+                                      setCollectionRows((prev) => ({
+                                        ...prev,
+                                        [loan.id]: { ...rowState, method: e.target.value },
+                                      }))
+                                    }
+                                    className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
+                                  >
+                                    <option value="cash">নগদ</option>
+                                    <option value="bkash">বিকাশ</option>
+                                    <option value="nagad">নগদ (Nagad)</option>
+                                    <option value="rocket">রকেট</option>
+                                    <option value="bank">ব্যাংক</option>
+                                  </select>
+                                </div>
+                              </div>
+                            )}
+
+                            {canMutate && (
+                              <div className="flex items-center gap-2 pt-0.5">
+                                {member.phone && (
+                                  <a
+                                    href={buildInstallmentReminderWhatsAppUrl({
+                                      memberName: member.name,
+                                      memberNo: member.member_no,
+                                      phone: member.phone,
+                                      loanCode: loan.loan_code,
+                                      installmentAmount: Number(loan.installment_amount || 0),
+                                      nextDueDate: loan.next_due_date,
+                                      remainingAmount: due,
+                                      status: loan.status,
+                                    })}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
+                                  >
+                                    <MessageCircle className="w-3.5 h-3.5" />
+                                    রিমাইন্ডার
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={bulkCollecting}
+                                  onClick={() => handleSingleFieldCollect(loan.id, member, loan)}
+                                  className="flex-1 py-2 px-3 text-xs font-semibold bg-[#0B5D38] text-white rounded-lg hover:bg-[#074227] disabled:opacity-50"
+                                >
+                                  জমা নিন
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {/* Desktop & Print Table */}
+                  <div className="hidden md:block print:block overflow-x-auto">
                     <table className="w-full text-xs text-left">
                       <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                         <tr>
@@ -4303,7 +4771,7 @@ export function AdminConsole({
                       <tbody className="divide-y divide-slate-100">
                         {activeLoanRows.length === 0 ? (
                           <tr>
-                            <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
+                            <td colSpan={8} className="px-4 py-8 text-center text-slate-600">
                               এই ফিল্টারে আদায়যোগ্য কোনো চলমান ঋণ পাওয়া যায়নি।
                             </td>
                           </tr>
@@ -4341,14 +4809,14 @@ export function AdminConsole({
                                   >
                                     {member.name}
                                   </button>
-                                  <div className="text-[11px] font-mono text-slate-500">
+                                  <div className="text-[11px] font-mono text-slate-600">
                                     {member.member_no} · {loan.loan_code}
                                     {loan.operator_name ? ` · ${loan.operator_name}` : ''}
                                   </div>
                                 </td>
                                 <td className="px-3 py-2">
                                   <div className="font-num text-slate-700">{toBanglaDigits(member.phone)}</div>
-                                  <div className="text-[11px] text-slate-500 truncate max-w-[160px]">{member.address || '—'}</div>
+                                  <div className="text-[11px] text-slate-600 truncate max-w-[160px]">{member.address || '—'}</div>
                                   {(() => {
                                     const cd = getNextDueCountdown(loan.next_due_date, loan.status);
                                     if (cd.level === 'none') return null;
@@ -4359,7 +4827,7 @@ export function AdminConsole({
                                             ? 'text-red-600'
                                             : cd.level === 'today' || cd.level === 'soon'
                                             ? 'text-amber-700'
-                                            : 'text-slate-500'
+                                            : 'text-slate-600'
                                         }`}
                                       >
                                         {cd.label}
@@ -4370,7 +4838,7 @@ export function AdminConsole({
                                 <td className="px-3 py-2 text-right font-num tabular-nums text-slate-600">
                                   {toBanglaDigits(loan.paid_installments)}/{toBanglaDigits(loan.total_installments)}
                                 </td>
-                                <td className="px-3 py-2 text-right font-num tabular-nums font-bold text-red-600">
+                                <td className={`px-3 py-2 text-right font-num tabular-nums font-bold ${getDueColorClass(loan, due)}`}>
                                   {formatBDT(due)}
                                 </td>
                                 <td className="px-3 py-2 text-right">
@@ -4549,7 +5017,7 @@ export function AdminConsole({
               <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 space-y-3">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                   <div className="relative flex-1 min-w-0">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={memberSearch}
@@ -4702,11 +5170,13 @@ export function AdminConsole({
                                 <div className="h-full bg-[#0B5D38] rounded-full" style={{ width: `${pct}%` }} />
                               </div>
                               {activeLoan.status !== 'closed' && (
-                                <div className="text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-1">
+                                <div className="text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-1">
                                   <span>অপারেটর: {activeLoan.operator_name || activeLoan.guarantor_name || 'প্রকল্প সরাসরি'}</span>
                                   <span>
                                     পরবর্তী:{' '}
-                                    <span className="font-semibold text-red-600">{formatBanglaDate(activeLoan.next_due_date)}</span>
+                                    <span className={`font-semibold ${getDueColorClass(activeLoan, due)}`}>
+                                      {formatBanglaDate(activeLoan.next_due_date)}
+                                    </span>
                                   </span>
                                 </div>
                               )}
@@ -4714,21 +5184,23 @@ export function AdminConsole({
 
                             <div className="grid grid-cols-3 gap-2 p-2.5 bg-slate-50 border border-slate-200/80 rounded-lg text-[11px]">
                               <div>
-                                <div className="text-slate-500">মোট প্রদেয়</div>
+                                <div className="text-slate-600">মোট প্রদেয়</div>
                                 <div className="font-mono font-bold text-slate-900">{formatBDT(activeLoan.total_payable)}</div>
                               </div>
                               <div>
-                                <div className="text-slate-500">আদায়</div>
+                                <div className="text-slate-600">আদায়</div>
                                 <div className="font-mono font-bold text-[#0B5D38]">{formatBDT(activeLoan.paid_amount)}</div>
                               </div>
                               <div>
-                                <div className="text-slate-500">বকেয়া</div>
-                                <div className="font-mono font-bold text-red-600">{formatBDT(due)}</div>
+                                <div className="text-slate-600">বকেয়া</div>
+                                <div className={`font-mono font-bold ${getDueColorClass(activeLoan, due)}`}>
+                                  {formatBDT(due)}
+                                </div>
                               </div>
                             </div>
                           </>
                         ) : (
-                          <div className="text-xs text-slate-400">কোনো ঋণ হিসাব নেই</div>
+                          <div className="text-xs text-slate-600">কোনো ঋণ হিসাব নেই</div>
                         )}
 
                         <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -4885,7 +5357,7 @@ export function AdminConsole({
                                       ) : (
                                         <>
                                           পরবর্তী:{' '}
-                                          <span className="font-sans font-semibold text-red-600">
+                                          <span className={`font-sans font-semibold ${getDueColorClass(activeLoan, due)}`}>
                                             {formatBanglaDate(activeLoan.next_due_date)}
                                           </span>
                                         </>
@@ -4897,7 +5369,7 @@ export function AdminConsole({
                                   )}
                                 </div>
                               ) : (
-                                <span className="text-slate-400">কোনো ঋণ নেই</span>
+                                <span className="text-slate-600">কোনো ঋণ নেই</span>
                               )}
                             </td>
                             <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-900">
@@ -4906,7 +5378,11 @@ export function AdminConsole({
                             <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-[#0B5D38]">
                               {activeLoan ? formatBDT(activeLoan.paid_amount) : '—'}
                             </td>
-                            <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-orange-700">
+                            <td
+                              className={`px-4 py-3 text-right font-mono tabular-nums font-semibold ${
+                                activeLoan ? getDueColorClass(activeLoan, due) : 'text-slate-600'
+                              }`}
+                            >
                               {activeLoan ? formatBDT(due) : '—'}
                             </td>
                             <td className="px-4 py-3 text-right">
@@ -5108,7 +5584,7 @@ export function AdminConsole({
                             </button>
                           </div>
                         ) : (
-                          <span className="text-slate-400">{pr.reviewed_by || '—'}</span>
+                          <span className="text-slate-500">{pr.reviewed_by || '—'}</span>
                         )}
                       </div>
                     </div>
@@ -5171,7 +5647,7 @@ export function AdminConsole({
                               </button>
                             </div>
                           ) : (
-                            <span className="text-slate-400">{pr.reviewed_by || '—'}</span>
+                            <span className="text-slate-500">{pr.reviewed_by || '—'}</span>
                           )}
                         </td>
                       </tr>
@@ -5640,7 +6116,7 @@ export function AdminConsole({
                 <div className="space-y-2">
                   <h4 className="text-xs font-bold text-slate-700">পূর্ববর্তী বণ্টন ইতিহাস ({toBanglaDigits(profitDistributions.length)}টি)</h4>
                   {profitDistributions.length === 0 ? (
-                    <p className="text-xs text-slate-400 py-3">এখনো কোনো লভ্যাংশ বণ্টন রেকর্ড সংরক্ষণ করা হয়নি।</p>
+                    <p className="text-xs text-slate-500 py-3">এখনো কোনো লভ্যাংশ বণ্টন রেকর্ড সংরক্ষণ করা হয়নি।</p>
                   ) : (
                     <div className="space-y-2">
                       {profitDistributions.map((dist) => {
@@ -5655,7 +6131,7 @@ export function AdminConsole({
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div>
                                 <span className="font-bold text-slate-900">{dist.period_label}</span>
-                                <span className="mx-2 text-slate-400">·</span>
+                                <span className="mx-2 text-slate-500">·</span>
                                 <span className="font-num font-bold text-[#0B5D38]">{formatBDT(dist.total_pool)}</span>
                                 {dist.note && <span className="ml-2 text-slate-500">({dist.note})</span>}
                               </div>
@@ -5665,7 +6141,7 @@ export function AdminConsole({
                                   <button
                                     type="button"
                                     onClick={() => handleDeleteProfitDistribution(dist.id)}
-                                    className="p-1 text-slate-400 hover:text-red-600"
+                                    className="p-1 text-slate-500 hover:text-red-600"
                                     title="রেকর্ড মুছুন"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -6066,7 +6542,7 @@ export function AdminConsole({
                                       <button
                                         type="button"
                                         onClick={() => setConfirmDeleteLedgerId(item.id)}
-                                        className="p-1 text-slate-400 hover:text-red-600"
+                                        className="p-1 text-slate-500 hover:text-red-600"
                                         title="ভুল এন্ট্রি মুছুন"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
@@ -6260,7 +6736,7 @@ export function AdminConsole({
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
                   <div className="relative flex-1 min-w-[220px] max-w-sm">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={reportSearch}
@@ -6680,7 +7156,7 @@ export function AdminConsole({
                             return (
                               <tr key={m.id}>
                                 <td className="border border-slate-200 px-3 py-1.5 font-mono">
-                                  {l?.loan_code || m.member_no} <span className="text-slate-400">({m.member_no})</span>
+                                  {l?.loan_code || m.member_no} <span className="text-slate-500">({m.member_no})</span>
                                 </td>
                                 <td className="border border-slate-200 px-3 py-1.5">
                                   <button
@@ -6922,7 +7398,7 @@ export function AdminConsole({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs pt-2 border-t border-slate-100">
                     <div className="relative sm:col-span-2 lg:col-span-2">
-                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
                         value={auditSearch}
@@ -6975,7 +7451,7 @@ export function AdminConsole({
                         title="শুরুর তারিখ"
                         className="w-full min-w-0 px-2 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-[11px]"
                       />
-                      <span className="text-slate-400">—</span>
+                      <span className="text-slate-500">—</span>
                       <input
                         type="date"
                         value={auditDateTo}
@@ -7076,14 +7552,14 @@ export function AdminConsole({
                       <tbody className="divide-y divide-slate-200">
                         {filteredAuditLogs.length === 0 ? (
                           <tr>
-                            <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                            <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
                               কোনো কার্যবিবরণী লগ পাওয়া যায়নি।
                             </td>
                           </tr>
                         ) : (
                           filteredAuditLogs.map((log, idx) => (
                             <tr key={log.id} className="hover:bg-slate-50">
-                              <td className="px-3.5 py-2.5 text-center font-num text-slate-400 print:py-1.5">
+                              <td className="px-3.5 py-2.5 text-center font-num text-slate-500 print:py-1.5">
                                 {toBanglaDigits(idx + 1)}
                               </td>
                               <td className="px-4 py-2.5 font-num tabular-nums text-[11px] text-slate-600 whitespace-nowrap print:py-1.5 print:text-[10px]">
@@ -10158,14 +10634,14 @@ export function AdminConsole({
                                   className={`px-2 py-0.5 text-[11px] font-semibold rounded ${
                                     loan.status === 'closed'
                                       ? 'bg-emerald-50 text-[#0B5D38]'
-                                      : loan.status === 'overdue'
+                                      : isLoanOverdueByDate(loan)
                                       ? 'bg-red-50 text-red-700'
                                       : 'bg-sky-50 text-sky-800'
                                   }`}
                                 >
                                   {loan.status === 'closed'
                                     ? 'সম্পন্ন · Successful'
-                                    : loan.status === 'overdue'
+                                    : isLoanOverdueByDate(loan)
                                     ? 'বকেয়া / বিলম্বিত'
                                     : 'চলমান ঋণ'}
                                 </span>
@@ -10261,7 +10737,7 @@ export function AdminConsole({
                                       <button
                                         type="button"
                                         onClick={() => setConfirmDeleteLoanId(loan.id)}
-                                        className="p-1.5 text-slate-400 hover:text-red-600 bg-slate-100 rounded-md"
+                                        className="p-1.5 text-slate-500 hover:text-red-600 bg-slate-100 rounded-md"
                                         title="ভুল ঋণ এন্ট্রি মুছুন"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
@@ -10622,7 +11098,7 @@ export function AdminConsole({
                       <tbody className="divide-y divide-slate-100">
                         {filteredInsts.length === 0 ? (
                           <tr>
-                            <td colSpan={5} className="px-3 py-4 text-center text-slate-400">
+                            <td colSpan={5} className="px-3 py-4 text-center text-slate-500">
                               কোনো কিস্তি আদায় রেকর্ড পাওয়া যায়নি।
                             </td>
                           </tr>
@@ -10793,7 +11269,7 @@ export function AdminConsole({
                                           <button
                                             type="button"
                                             onClick={() => setConfirmDeleteInstallmentId(ins.id)}
-                                            className="p-1 text-slate-400 hover:text-red-600"
+                                            className="p-1 text-slate-500 hover:text-red-600"
                                             title="কিস্তি বাতিল/রিভার্স করুন"
                                           >
                                             <Trash2 className="w-3.5 h-3.5" />
@@ -11164,7 +11640,7 @@ export function AdminConsole({
                       <tbody className="divide-y divide-slate-100">
                         {txs.length === 0 ? (
                           <tr>
-                            <td colSpan={isAdminAccess ? 5 : 4} className="px-3 py-4 text-center text-slate-400">
+                            <td colSpan={isAdminAccess ? 5 : 4} className="px-3 py-4 text-center text-slate-500">
                               কোনো লেনদেন রেকর্ড পাওয়া যায়নি।
                             </td>
                           </tr>
@@ -11294,7 +11770,7 @@ export function AdminConsole({
                                         <button
                                           type="button"
                                           onClick={() => setConfirmDeleteInvTxId(tx.id)}
-                                          className="p-1 text-slate-400 hover:text-red-600"
+                                          className="p-1 text-slate-500 hover:text-red-600"
                                           title="ভুল লেনদেন বাতিল করুন"
                                         >
                                           <Trash2 className="w-3.5 h-3.5" />
@@ -11440,7 +11916,7 @@ export function AdminConsole({
             <div className="px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
               <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
                 <div className="relative flex-1 max-w-xs">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={drilldownModal.q}
@@ -11494,7 +11970,7 @@ export function AdminConsole({
               {drilldownModal.loading ? (
                 <div className="p-10 text-center text-xs text-slate-500">রসিদ লোড হচ্ছে...</div>
               ) : drilldownModal.items.length === 0 ? (
-                <div className="p-10 text-center text-xs text-slate-400">এই সময়ে কোনো কিস্তি রসিদ পাওয়া যায়নি।</div>
+                <div className="p-10 text-center text-xs text-slate-500">এই সময়ে কোনো কিস্তি রসিদ পাওয়া যায়নি।</div>
               ) : (
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 sticky top-0">
@@ -11532,7 +12008,7 @@ export function AdminConsole({
                           </td>
                           <td className="px-4 py-2 font-mono text-slate-600">
                             <div>{ins.receipt_no}</div>
-                            <div className="text-[10px] text-slate-400 uppercase">{ins.payment_method}</div>
+                            <div className="text-[10px] text-slate-500 uppercase">{ins.payment_method}</div>
                           </td>
                           <td className="px-4 py-2 font-num tabular-nums text-slate-600 whitespace-nowrap">
                             {formatBanglaDateTime(ins.paid_at)}

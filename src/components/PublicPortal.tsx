@@ -124,6 +124,10 @@ export function PublicPortal({
   const [regPassword, setRegPassword] = useState('');
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
+  const [trackLoginId, setTrackLoginId] = useState(initialTrackQuery || '');
+  const [trackLoginPw, setTrackLoginPw] = useState('');
+  const [trackAuthLoading, setTrackAuthLoading] = useState(false);
+  const [trackAuthErr, setTrackAuthErr] = useState('');
 
   const openAuthModal = (tab: 'login' | 'activate' | 'register') => {
     setAuthTab(tab);
@@ -184,9 +188,13 @@ export function PublicPortal({
 
   useEffect(() => {
     if (initialTrackQuery) {
-      handleTrackSearch(initialTrackQuery);
+      setTrackLoginId(initialTrackQuery);
+      setSearchQuery(initialTrackQuery);
+      if (authToken) {
+        handleTrackSearch(initialTrackQuery);
+      }
     }
-  }, [initialTrackQuery]);
+  }, [initialTrackQuery, authToken]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -236,18 +244,60 @@ export function PublicPortal({
     }
   }, [authToken, authUser]);
 
-  const handleTrackSearch = async (overrideQuery?: string) => {
+  const handleInlineTrackLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!trackLoginId.trim() || !trackLoginPw) {
+      setTrackAuthErr('সদস্য আইডি/মোবাইল নম্বর এবং পাসওয়ার্ড দিন।');
+      return;
+    }
+    setTrackAuthLoading(true);
+    setTrackAuthErr('');
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: trackLoginId.trim(), password: trackLoginPw }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setTrackAuthErr(data.error || 'লগইন ব্যর্থ হয়েছে। পাসওয়ার্ড না থাকলে নিচে "প্রোফাইল সক্রিয় করুন" বাটনে ক্লিক করুন।');
+      } else {
+        setTrackLoginPw('');
+        onAuthSuccess(data.token, data.user);
+        if (['superadmin', 'admin', 'staff', 'viewer'].includes(data.user.role)) {
+          handleTrackSearch(trackLoginId.trim(), data.token);
+        }
+      }
+    } catch {
+      setTrackAuthErr('সার্ভারের সাথে সংযোগ ব্যর্থ।');
+    } finally {
+      setTrackAuthLoading(false);
+    }
+  };
+
+  const handleTrackSearch = async (overrideQuery?: string, overrideToken?: string) => {
+    const token = overrideToken ?? authToken;
+    if (!token) {
+      setTrackError('তথ্য সুরক্ষার জন্য হিসাব দেখতে আগে সদস্য আইডি ও পাসওয়ার্ড দিয়ে লগইন করুন।');
+      setTrackData(null);
+      return;
+    }
     const q = (overrideQuery ?? searchQuery).trim();
-    if (!q) {
-      setTrackError('অনুগ্রহ করে SMP আইডি (যেমন SMP-01), নিজের নাম, পিতার নাম বা ঠিকানা লিখুন।');
+    if (!q && authUser?.role !== 'member') {
+      setTrackError('অনুগ্রহ করে SMP আইডি (যেমন SMP-01), নাম, পিতার নাম বা ঠিকানা লিখুন।');
       return;
     }
     setTrackLoading(true);
     setTrackError('');
     try {
-      const res = await fetch(`/api/public/track?q=${encodeURIComponent(q)}`);
+      const res = await fetch(`/api/public/track?q=${encodeURIComponent(q)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
       const data = await res.json();
-      if (!res.ok) {
+      if (res.status === 401) {
+        setTrackError('আপনার সেশনের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে আবার লগইন করুন।');
+        setTrackData(null);
+      } else if (!res.ok) {
         setTrackError(data.error || 'তথ্য পাওয়া যায়নি।');
         setTrackData(null);
       } else {
@@ -270,6 +320,11 @@ export function PublicPortal({
   };
 
   const openPaymentModal = (loan: LoanRecord, defaultPhone: string) => {
+    if (!authToken) {
+      setLoginId(trackLoginId || searchQuery || '');
+      openAuthModal('login');
+      return;
+    }
     setPayLoan(loan);
     setPayAmount(String(loan.installment_amount));
     setPaySenderPhone(defaultPhone);
@@ -283,13 +338,20 @@ export function PublicPortal({
     e.preventDefault();
     const activeData = memberDash || trackData;
     if (!payLoan || !activeData) return;
+    if (!authToken) {
+      setPayError('অনলাইন পেমেন্ট অনুরোধ পাঠাতে আগে লগইন করুন।');
+      return;
+    }
 
     setPaySubmitting(true);
     setPayError('');
     try {
       const res = await fetch('/api/public/payment-request', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
         body: JSON.stringify({
           memberId: activeData.member.id,
           loanId: payLoan.id,
@@ -811,54 +873,136 @@ export function PublicPortal({
                   <h2 className="public-heading text-2xl sm:text-[32px] font-bold text-[#043B29] leading-snug">
                     তাৎক্ষণিক কিস্তি ও বকেয়া যাচাই
                   </h2>
-                  <p className="text-sm sm:text-base text-[#68776F] leading-relaxed">
-                    সদস্যের <strong>নাম</strong>, ঋণ আইডি (<span className="font-mono">SMP-01</span>), পিতার নাম, ঠিকানা বা মোবাইল নম্বর দিয়ে নিজের হিসাব দেখুন ও অনলাইনে কিস্তি জমা দিন।
+                  <p className="text-sm sm:text-base text-[#55655E] leading-relaxed">
+                    সদস্যের ব্যক্তিগত তথ্যের সুরক্ষার জন্য কিস্তি ও বকেয়ার হিসাব দেখতে <strong>সদস্য আইডি / মোবাইল নম্বর ও লগইন পাসওয়ার্ড</strong> প্রয়োজন। এখানে কখনোই NID নম্বর প্রদর্শিত হয় না।
                   </p>
                 </div>
 
                 <div className="lg:col-span-7 space-y-3">
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      handleTrackSearch();
-                    }}
-                    className="flex flex-col sm:flex-row gap-2.5"
-                  >
-                    <div className="relative flex-1">
-                      <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="সদস্যের নাম লিখুন (যেমন: রনি, করিম) অথবা SMP আইডি / মোবাইল..."
-                        className="w-full pl-10 pr-4 py-3 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B5D38]/30 focus:border-[#0B5D38]"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={trackLoading}
-                      className="px-6 py-3 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+                  {!authToken || !authUser ? (
+                    <form
+                      onSubmit={handleInlineTrackLogin}
+                      className="bg-white border border-[#DCE5DF] rounded-xl p-4 sm:p-5 space-y-3 shadow-xs"
                     >
-                      {trackLoading ? 'খোঁজা হচ্ছে...' : 'নাম / আইডি খুঁজুন'}
-                    </button>
-                  </form>
-
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                    <span>নমুনা অনুসন্ধান:</span>
-                    {['রনি', 'SMP-01', 'SMP-58', 'মালিভিটা', '01972807001'].map((sample) => (
-                      <button
-                        key={sample}
-                        type="button"
-                        onClick={() => {
-                          setSearchQuery(sample);
-                          handleTrackSearch(sample);
+                      <div className="flex items-center gap-2 text-xs font-semibold text-[#0B5D38]">
+                        <Lock className="w-3.5 h-3.5" />
+                        নিরাপদ কিস্তি যাচাই — সদস্য লগইন
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <input
+                          type="text"
+                          value={trackLoginId}
+                          onChange={(e) => setTrackLoginId(e.target.value)}
+                          placeholder="সদস্য আইডি (SMP-01) বা মোবাইল"
+                          className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B5D38]/30 focus:border-[#0B5D38]"
+                          required
+                        />
+                        <input
+                          type="password"
+                          value={trackLoginPw}
+                          onChange={(e) => setTrackLoginPw(e.target.value)}
+                          placeholder="আপনার লগইন পাসওয়ার্ড"
+                          className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B5D38]/30 focus:border-[#0B5D38]"
+                          required
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="submit"
+                          disabled={trackAuthLoading}
+                          className="inline-flex items-center gap-1.5 px-5 py-2.5 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors whitespace-nowrap disabled:opacity-60"
+                        >
+                          <LogIn className="w-4 h-4" />
+                          {trackAuthLoading ? 'যাচাই হচ্ছে...' : 'লগইন করে হিসাব দেখুন'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (trackLoginId.trim()) setActLookup(trackLoginId.trim());
+                            openAuthModal('activate');
+                          }}
+                          className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#0B5D38] bg-emerald-50 hover:bg-emerald-100 border border-[#0B5D38]/25 rounded-lg transition-colors whitespace-nowrap"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          প্রোফাইল সক্রিয় করুন
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-slate-600 flex items-start gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5 text-[#0B5D38] shrink-0 mt-0.5" />
+                        <span>পাসওয়ার্ড সেট না থাকলে “প্রোফাইল সক্রিয় করুন” বাটনে ক্লিক করে SMP আইডি ও মোবাইল নম্বর দিয়ে নতুন পাসওয়ার্ড তৈরি করুন।</span>
+                      </p>
+                      {trackAuthErr && (
+                        <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs sm:text-sm text-red-700">
+                          {trackAuthErr}
+                        </div>
+                      )}
+                    </form>
+                  ) : authUser.role === 'member' ? (
+                    <div className="bg-white border border-[#DCE5DF] rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-0.5">
+                        <div className="text-xs font-semibold text-[#0B5D38] flex items-center gap-1.5">
+                          <ShieldCheck className="w-4 h-4" />
+                          নিরাপদ লগইন সক্রিয় — {authUser.fullName}
+                        </div>
+                        <div className="text-xs text-slate-600">
+                          সুরক্ষার কারণে আপনি শুধুমাত্র আপনার নিজের কিস্তি ও পাসবুক দেখতে পারবেন।
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={onNavigateMember}
+                          className="px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg whitespace-nowrap"
+                        >
+                          আমার পাসবুক খুলুন
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleTrackSearch();
                         }}
-                        className="font-sans text-slate-700 hover:text-[#0B5D38] underline underline-offset-2 px-1"
+                        className="flex flex-col sm:flex-row gap-2.5"
                       >
-                        {sample}
-                      </button>
-                    ))}
-                  </div>
+                        <div className="relative flex-1">
+                          <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            placeholder="সদস্যের নাম, SMP আইডি (SMP-01), পিতার নাম বা ঠিকানা..."
+                            className="w-full pl-10 pr-4 py-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0B5D38]/30 focus:border-[#0B5D38]"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={trackLoading}
+                          className="px-6 py-3 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+                        >
+                          {trackLoading ? 'খোঁজা হচ্ছে...' : 'সদস্য খুঁজুন'}
+                        </button>
+                      </form>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                        <span>দ্রুত অনুসন্ধান:</span>
+                        {['SMP-01', 'SMP-58', 'মালিভিটা'].map((sample) => (
+                          <button
+                            key={sample}
+                            type="button"
+                            onClick={() => {
+                              setSearchQuery(sample);
+                              handleTrackSearch(sample);
+                            }}
+                            className="font-sans text-slate-700 hover:text-[#0B5D38] underline underline-offset-2 px-1"
+                          >
+                            {sample}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
 
                   {trackError && (
                     <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
@@ -1156,8 +1300,16 @@ export function PublicPortal({
                               </div>
                             </div>
                             <div>
-                              <div className="text-slate-500">অবশিষ্ট বকেয়া</div>
-                              <div className="font-mono tabular-nums font-semibold text-orange-700 mt-0.5">
+                              <div className="text-slate-600">অবশিষ্ট বকেয়া</div>
+                              <div
+                                className={`font-mono tabular-nums font-semibold mt-0.5 ${
+                                  loan.status === 'closed' || due <= 0
+                                    ? 'text-[#0B5D38]'
+                                    : loan.status === 'overdue' || countdown.level === 'overdue'
+                                    ? 'text-red-600'
+                                    : 'text-orange-700'
+                                }`}
+                              >
                                 {formatBDT(due)}
                               </div>
                             </div>
@@ -1174,7 +1326,13 @@ export function PublicPortal({
                               <div className="text-xs text-slate-600 space-y-0.5">
                                 <div>
                                   পরবর্তী কিস্তি:{' '}
-                                  <span className="font-sans font-semibold text-red-600">
+                                  <span
+                                    className={`font-sans font-semibold ${
+                                      loan.status === 'overdue' || countdown.level === 'overdue'
+                                        ? 'text-red-600'
+                                        : 'text-orange-700'
+                                    }`}
+                                  >
                                     {formatBanglaDate(loan.next_due_date)}
                                   </span>{' '}
                                   (<span className="font-mono tabular-nums">{formatBDT(loan.installment_amount)}</span>)
@@ -1186,7 +1344,7 @@ export function PublicPortal({
                                         ? 'text-red-600'
                                         : countdown.level === 'today' || countdown.level === 'soon'
                                         ? 'text-amber-700'
-                                        : 'text-slate-500'
+                                        : 'text-slate-600'
                                     }`}
                                   >
                                     {countdown.label}

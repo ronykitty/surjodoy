@@ -136,6 +136,10 @@ function todayYmDhaka(): string {
   return new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 7);
 }
 
+function todayIsoDhaka(): string {
+  return new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
 async function getMonthLockStatus(ym: string): Promise<{
   ym: string;
   is_locked: number;
@@ -838,15 +842,12 @@ export function createApiApp(): express.Express {
     })
   );
 
-  // Public Member & Kisti Lookup by SMP ID, Name, Father's Name, NID, Address, or Phone (returns all matches)
+  // Protected Member & Kisti Lookup (requires login; members can only view their own account; never exposes NID)
   app.get(
     '/api/public/track',
-    wrap(async (req, res) => {
+    requireAuth(['member', 'superadmin', 'admin', 'staff', 'viewer']),
+    wrap(async (req: AuthedRequest, res) => {
       const q = String(req.query.q || '').trim();
-      if (!q) {
-        res.status(400).json({ error: 'সদস্য আইডি (যেমন SMP-01), নাম, পিতার নাম বা ঠিকানা লিখুন।' });
-        return;
-      }
 
       type MemberTrackRow = {
         id: number;
@@ -854,7 +855,6 @@ export function createApiApp(): express.Express {
         name: string;
         father_or_husband: string;
         phone: string;
-        nid: string;
         address: string;
         occupation: string;
         photo_url: string;
@@ -863,75 +863,106 @@ export function createApiApp(): express.Express {
       };
 
       const memberSelect = `
-        SELECT DISTINCT m.id, m.member_no, m.name, m.father_or_husband, m.phone, m.nid, m.address, m.occupation, m.photo_url, m.status, m.joined_at
+        SELECT DISTINCT m.id, m.member_no, m.name, m.father_or_husband, m.phone, m.address, m.occupation, m.photo_url, m.status, m.joined_at
         FROM members m
       `;
 
-      let matchedMembers = await dbAll<MemberTrackRow>(
-        `${memberSelect}
-         LEFT JOIN loans l ON l.member_id = m.id
-         WHERE UPPER(m.member_no) = UPPER(?) OR UPPER(COALESCE(l.loan_code, '')) = UPPER(?) OR m.phone = ?
-         ORDER BY m.id ASC
-         LIMIT 25`,
-        [q, q, q]
-      );
+      let matchedMembers: MemberTrackRow[] = [];
 
-      if (matchedMembers.length === 0) {
-        const likeQ = `%${q}%`;
+      if (req.auth!.role === 'member') {
+        // Strict ownership isolation: a logged-in member may ONLY view their own account
+        const u = await dbGet<{
+          phone: string | null;
+          email: string | null;
+          username: string | null;
+        }>('SELECT phone, email, username FROM users WHERE id = ?', [req.auth!.userId]);
+
+        const ownMember = await dbGet<MemberTrackRow>(
+          `SELECT id, member_no, name, father_or_husband, phone, address, occupation, photo_url, status, joined_at
+           FROM members
+           WHERE UPPER(member_no) = UPPER(?)
+              OR (phone != '' AND phone = ?)
+              OR (email != '' AND LOWER(email) = LOWER(?))
+           LIMIT 1`,
+          [u?.username || '__none__', u?.phone || '__none__', u?.email || '__none__']
+        );
+
+        if (!ownMember) {
+          res.status(404).json({ error: 'আপনার লগইন অ্যাকাউন্টের সাথে কোনো সদস্য রেকর্ড যুক্ত পাওয়া যায়নি।' });
+          return;
+        }
+        matchedMembers = [ownMember];
+      } else {
+        if (!q) {
+          res.status(400).json({ error: 'সদস্য আইডি (যেমন SMP-01), নাম, পিতার নাম বা ঠিকানা লিখুন।' });
+          return;
+        }
+
         matchedMembers = await dbAll<MemberTrackRow>(
           `${memberSelect}
            LEFT JOIN loans l ON l.member_id = m.id
-           WHERE UPPER(m.member_no) LIKE UPPER(?)
-              OR UPPER(COALESCE(l.loan_code, '')) LIKE UPPER(?)
-              OR UPPER(m.name) LIKE UPPER(?)
-              OR UPPER(COALESCE(m.father_or_husband, '')) LIKE UPPER(?)
-              OR UPPER(COALESCE(m.address, '')) LIKE UPPER(?)
-              OR COALESCE(m.nid, '') LIKE ?
-              OR m.phone LIKE ?
-              OR UPPER(COALESCE(l.operator_name, '')) LIKE UPPER(?)
+           WHERE UPPER(m.member_no) = UPPER(?) OR UPPER(COALESCE(l.loan_code, '')) = UPPER(?) OR m.phone = ?
            ORDER BY m.id ASC
            LIMIT 25`,
-          [likeQ, likeQ, likeQ, likeQ, likeQ, likeQ, likeQ, likeQ]
+          [q, q, q]
         );
-      }
 
-      if (matchedMembers.length === 0) {
-        const normalizeBn = (s: string) =>
-          String(s || '')
-            .normalize('NFC')
-            .replace(/\u09AF\u09BC/g, 'য়')
-            .replace(/\u09A1\u09BC/g, 'ড়')
-            .replace(/\u09A2\u09BC/g, 'ঢ়')
-            .replace(/:/g, 'ঃ')
-            .replace(/[.\-_]/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim()
-            .toLowerCase();
-        const normQ = normalizeBn(q);
-        const tokens = normQ.split(' ').filter(Boolean);
-        if (tokens.length > 0) {
-          const allCandidates = await dbAll<MemberTrackRow & { loan_codes: string | null; ops: string | null }>(
-            `SELECT m.id, m.member_no, m.name, m.father_or_husband, m.phone, m.nid, m.address, m.occupation, m.photo_url, m.status, m.joined_at,
-                    GROUP_CONCAT(l.loan_code) as loan_codes, GROUP_CONCAT(l.operator_name) as ops
-             FROM members m
+        if (matchedMembers.length === 0) {
+          const likeQ = `%${q}%`;
+          matchedMembers = await dbAll<MemberTrackRow>(
+            `${memberSelect}
              LEFT JOIN loans l ON l.member_id = m.id
-             GROUP BY m.id
-             ORDER BY m.id ASC`
-          ).catch(async () => {
-            const rows = await dbAll<MemberTrackRow>(
-              'SELECT id, member_no, name, father_or_husband, phone, nid, address, occupation, photo_url, status, joined_at FROM members ORDER BY id ASC'
-            );
-            return rows.map((r) => ({ ...r, loan_codes: null, ops: null }));
-          });
+             WHERE UPPER(m.member_no) LIKE UPPER(?)
+                OR UPPER(COALESCE(l.loan_code, '')) LIKE UPPER(?)
+                OR UPPER(m.name) LIKE UPPER(?)
+                OR UPPER(COALESCE(m.father_or_husband, '')) LIKE UPPER(?)
+                OR UPPER(COALESCE(m.address, '')) LIKE UPPER(?)
+                OR m.phone LIKE ?
+                OR UPPER(COALESCE(l.operator_name, '')) LIKE UPPER(?)
+             ORDER BY m.id ASC
+             LIMIT 25`,
+            [likeQ, likeQ, likeQ, likeQ, likeQ, likeQ, likeQ]
+          );
+        }
 
-          matchedMembers = allCandidates
-            .filter((row) => {
-              const hay = normalizeBn(
-                `${row.member_no} ${row.name} ${row.father_or_husband} ${row.address} ${row.phone} ${row.nid} ${row.loan_codes || ''} ${row.ops || ''}`
+        if (matchedMembers.length === 0) {
+          const normalizeBn = (s: string) =>
+            String(s || '')
+              .normalize('NFC')
+              .replace(/\u09AF\u09BC/g, 'য়')
+              .replace(/\u09A1\u09BC/g, 'ড়')
+              .replace(/\u09A2\u09BC/g, 'ঢ়')
+              .replace(/:/g, 'ঃ')
+              .replace(/[.\-_]/g, ' ')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .toLowerCase();
+          const normQ = normalizeBn(q);
+          const tokens = normQ.split(' ').filter(Boolean);
+          if (tokens.length > 0) {
+            const allCandidates = await dbAll<MemberTrackRow & { loan_codes: string | null; ops: string | null }>(
+              `SELECT m.id, m.member_no, m.name, m.father_or_husband, m.phone, m.address, m.occupation, m.photo_url, m.status, m.joined_at,
+                      GROUP_CONCAT(l.loan_code) as loan_codes, GROUP_CONCAT(l.operator_name) as ops
+               FROM members m
+               LEFT JOIN loans l ON l.member_id = m.id
+               GROUP BY m.id
+               ORDER BY m.id ASC`
+            ).catch(async () => {
+              const rows = await dbAll<MemberTrackRow>(
+                'SELECT id, member_no, name, father_or_husband, phone, address, occupation, photo_url, status, joined_at FROM members ORDER BY id ASC'
               );
-              return tokens.every((t) => hay.includes(t));
-            })
-            .slice(0, 25);
+              return rows.map((r) => ({ ...r, loan_codes: null, ops: null }));
+            });
+
+            matchedMembers = allCandidates
+              .filter((row) => {
+                const hay = normalizeBn(
+                  `${row.member_no} ${row.name} ${row.father_or_husband} ${row.address} ${row.phone} ${row.loan_codes || ''} ${row.ops || ''}`
+                );
+                return tokens.every((t) => hay.includes(t));
+              })
+              .slice(0, 25);
+          }
         }
       }
 
@@ -974,7 +1005,18 @@ export function createApiApp(): express.Express {
       const matches = matchedMembers.map((m) => {
         const mid = Number(m.id);
         return {
-          member: { ...m, id: mid },
+          member: {
+            id: mid,
+            member_no: m.member_no,
+            name: m.name,
+            father_or_husband: m.father_or_husband,
+            phone: m.phone,
+            address: m.address,
+            occupation: m.occupation,
+            photo_url: m.photo_url,
+            status: m.status,
+            joined_at: m.joined_at,
+          },
           loans: allLoans.filter((l) => Number(l.member_id) === mid).map(normalizeLoanRow),
           installments: allInstallments
             .filter((ins) => Number(ins.member_id) === mid)
@@ -1109,10 +1151,11 @@ export function createApiApp(): express.Express {
     })
   );
 
-  // Public Online Payment Request Submission
+  // Authenticated Online Payment Request Submission
   app.post(
     '/api/public/payment-request',
-    wrap(async (req, res) => {
+    requireAuth(['member', 'superadmin', 'admin', 'staff']),
+    wrap(async (req: AuthedRequest, res) => {
       const { memberId, loanId, amount, method, senderPhone, trxId, notes } = req.body as {
         memberId?: number;
         loanId?: number;
@@ -1123,14 +1166,50 @@ export function createApiApp(): express.Express {
         notes?: string;
       };
 
-      if (!memberId || !loanId || !amount || amount <= 0 || !method || !senderPhone?.trim() || !trxId?.trim()) {
+      const numMemberId = Number(memberId);
+      const numLoanId = Number(loanId);
+      const numAmount = Number(amount);
+
+      if (
+        !Number.isFinite(numMemberId) ||
+        numMemberId <= 0 ||
+        !Number.isFinite(numLoanId) ||
+        numLoanId <= 0 ||
+        !Number.isFinite(numAmount) ||
+        numAmount <= 0 ||
+        !method ||
+        !senderPhone?.trim() ||
+        !trxId?.trim()
+      ) {
         res.status(400).json({ error: 'সকল পেমেন্ট তথ্য (পরিমাণ, মাধ্যম, নম্বর ও TrxID) সঠিকভাবে পূরণ করুন।' });
         return;
       }
 
+      if (req.auth!.role === 'member') {
+        const u = await dbGet<{
+          phone: string | null;
+          email: string | null;
+          username: string | null;
+        }>('SELECT phone, email, username FROM users WHERE id = ?', [req.auth!.userId]);
+
+        const ownMember = await dbGet<{ id: number }>(
+          `SELECT id FROM members
+           WHERE UPPER(member_no) = UPPER(?)
+              OR (phone != '' AND phone = ?)
+              OR (email != '' AND LOWER(email) = LOWER(?))
+           LIMIT 1`,
+          [u?.username || '__none__', u?.phone || '__none__', u?.email || '__none__']
+        );
+
+        if (!ownMember || Number(ownMember.id) !== numMemberId) {
+          res.status(403).json({ error: 'আপনি শুধুমাত্র আপনার নিজের ঋণের বিপরীতে পেমেন্ট অনুরোধ পাঠাতে পারবেন।' });
+          return;
+        }
+      }
+
       const loan = await dbGet<{ id: number; member_id: number; loan_code: string }>(
         'SELECT id, member_id, loan_code FROM loans WHERE id = ? AND member_id = ?',
-        [loanId, memberId]
+        [numLoanId, numMemberId]
       );
       if (!loan) {
         res.status(404).json({ error: 'সংশ্লিষ্ট ঋণ অ্যাকাউন্ট পাওয়া যায়নি।' });
@@ -1140,17 +1219,17 @@ export function createApiApp(): express.Express {
       const insertedId = await dbInsert(
         `INSERT INTO payment_requests (member_id, loan_id, amount, method, sender_phone, trx_id, notes, status)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
-        [memberId, loanId, Number(amount), method, senderPhone.trim(), trxId.trim().toUpperCase(), notes?.trim() || '']
+        [numMemberId, numLoanId, numAmount, method, senderPhone.trim(), trxId.trim().toUpperCase(), notes?.trim() || '']
       );
 
       await logAudit({
-        actorEmail: senderPhone.trim(),
-        actorName: 'অনলাইন গ্রাহক',
-        actorRole: 'member',
+        actorEmail: req.auth!.email || req.auth!.username || senderPhone.trim(),
+        actorName: req.auth!.fullName || 'অনলাইন গ্রাহক',
+        actorRole: req.auth!.role,
         action: 'PAYMENT_REQUEST_SUBMITTED',
         entityType: 'payment_request',
         entityId: String(insertedId),
-        details: `${loan.loan_code} এর বিপরীতে ৳${amount} (${method.toUpperCase()}, TrxID: ${trxId.trim().toUpperCase()}) পেমেন্ট অনুরোধ জমা হয়েছে।`,
+        details: `${loan.loan_code} এর বিপরীতে ৳${numAmount} (${method.toUpperCase()}, TrxID: ${trxId.trim().toUpperCase()}) পেমেন্ট অনুরোধ জমা হয়েছে।`,
       });
 
       res.status(201).json({
@@ -1207,6 +1286,15 @@ export function createApiApp(): express.Express {
       const totalPayable = loans.reduce((s, l) => s + Number(l.total_payable || 0), 0);
       const totalPaid = loans.reduce((s, l) => s + Number(l.paid_amount || 0), 0);
 
+      const todayIso = todayIsoDhaka();
+      const isOverdueLoan = (l: Record<string, unknown>) => {
+        if (String(l.status || '') === 'closed') return false;
+        const due = Math.max(0, Number(l.total_payable || 0) - Number(l.paid_amount || 0));
+        if (due <= 0) return false;
+        const nextDue = String(l.next_due_date || '').trim().slice(0, 10);
+        return String(l.status || '') === 'overdue' || (Boolean(nextDue) && nextDue < todayIso);
+      };
+
       res.json({
         member,
         loans,
@@ -1214,9 +1302,9 @@ export function createApiApp(): express.Express {
         paymentRequests,
         summary: {
           loanCount: loans.length,
-          activeCount: loans.filter((l) => l.status === 'active').length,
+          activeCount: loans.filter((l) => l.status !== 'closed').length,
           closedCount: loans.filter((l) => l.status === 'closed').length,
-          overdueCount: loans.filter((l) => l.status === 'overdue').length,
+          overdueCount: loans.filter(isOverdueLoan).length,
           totalPrincipal,
           totalPayable,
           totalPaid,
@@ -1679,6 +1767,8 @@ export function createApiApp(): express.Express {
       let par30Amount = 0;
       let par60Amount = 0;
       let par90Amount = 0;
+      let overdueLoansByDate = 0;
+      const overdueMemberIdsByDate = new Set<number>();
 
       for (const l of allLoansForAging) {
         const due = Math.max(0, Number(l.total_payable || 0) - Number(l.paid_amount || 0));
@@ -1686,6 +1776,11 @@ export function createApiApp(): express.Express {
         totalOpenDueForAging += due;
         const dueMs = parseYmdUtcMs(l.next_due_date);
         const daysOverdue = dueMs ? Math.floor((todayMs - dueMs) / dayMs) : 0;
+
+        if (l.status === 'overdue' || daysOverdue >= 1) {
+          overdueLoansByDate += 1;
+          overdueMemberIdsByDate.add(Number(l.member_id));
+        }
 
         let bKey: keyof typeof bucketsMap = 'current';
         if (daysOverdue >= 91) {
@@ -1710,6 +1805,10 @@ export function createApiApp(): express.Express {
         bucket.memberIds.add(Number(l.member_id));
         if (bucket.loanCodes.length < 30) bucket.loanCodes.push(l.loan_code);
       }
+
+      // Sync headline overdue KPIs with actual next_due_date aging logic
+      summary.overdueLoans = overdueLoansByDate;
+      summary.overdueMembers = overdueMemberIdsByDate.size;
 
       const parBase = Math.max(1, totalOpenDueForAging);
       const agingBuckets = (['current', 'dpd1_30', 'dpd31_60', 'dpd61_90', 'dpd90_plus'] as const).map((k) => {

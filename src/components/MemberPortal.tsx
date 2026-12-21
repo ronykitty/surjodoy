@@ -228,7 +228,10 @@ export function MemberPortal({
     try {
       const res = await fetch('/api/public/payment-request', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
         body: JSON.stringify({
           memberId: data.member.id,
           loanId: payLoan.id,
@@ -570,8 +573,16 @@ export function MemberPortal({
                             </div>
                           </div>
                           <div>
-                            <div className="text-slate-500">অবশিষ্ট বকেয়া</div>
-                            <div className="font-mono tabular-nums font-bold text-orange-700 mt-0.5">
+                            <div className="text-slate-600">অবশিষ্ট বকেয়া</div>
+                            <div
+                              className={`font-mono tabular-nums font-bold mt-0.5 ${
+                                isClosed || due <= 0
+                                  ? 'text-[#0B5D38]'
+                                  : loan.status === 'overdue' || countdown.level === 'overdue'
+                                  ? 'text-red-600'
+                                  : 'text-orange-700'
+                              }`}
+                            >
                               {formatBDT(due)}
                             </div>
                           </div>
@@ -591,7 +602,13 @@ export function MemberPortal({
                               <>
                                 <div>
                                   পরবর্তী কিস্তি:{' '}
-                                  <span className="font-sans font-semibold text-red-600">
+                                  <span
+                                    className={`font-sans font-semibold ${
+                                      loan.status === 'overdue' || countdown.level === 'overdue'
+                                        ? 'text-red-600'
+                                        : 'text-orange-700'
+                                    }`}
+                                  >
                                     {formatBanglaDate(loan.next_due_date)}
                                   </span>{' '}
                                   (<span className="font-mono tabular-nums">{formatBDT(loan.installment_amount)}</span>)
@@ -603,7 +620,7 @@ export function MemberPortal({
                                         ? 'text-red-600'
                                         : countdown.level === 'today' || countdown.level === 'soon'
                                         ? 'text-amber-700'
-                                        : 'text-slate-500'
+                                        : 'text-slate-600'
                                     }`}
                                   >
                                     {countdown.label}
