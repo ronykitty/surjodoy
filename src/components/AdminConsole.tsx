@@ -26,8 +26,10 @@ import {
   LayoutDashboard,
   Lock,
   LogOut,
+  Maximize2,
   Menu,
   MessageCircle,
+  Minus,
   Paperclip,
   Phone,
   Play,
@@ -498,6 +500,7 @@ export function AdminConsole({
 
   // Modals
   const [addMemberOpen, setAddMemberOpen] = useState(false);
+  const [addMemberMinimized, setAddMemberMinimized] = useState(false);
   const [newMember, setNewMember] = useState({
     memberNo: '',
     name: '',
@@ -1003,6 +1006,67 @@ export function AdminConsole({
     };
   }, [isStaffAccess, liveAutoRefresh, authToken, authUser?.role]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (docPreview) {
+        setDocPreview(null);
+      } else if (printData) {
+        // Handled inside PrintModal
+        return;
+      } else if (confirmDeleteMemberTarget) {
+        if (!deletingMember) setConfirmDeleteMemberTarget(null);
+      } else if (settleTargetLoan) {
+        setSettleTargetLoan(null);
+      } else if (collectTarget) {
+        setCollectTarget(null);
+      } else if (issueLoanMember) {
+        setIssueLoanMember(null);
+      } else if (editInvestorTarget) {
+        setEditInvestorTarget(null);
+      } else if (invTxTarget) {
+        setInvTxTarget(null);
+      } else if (founderSavingModal) {
+        setFounderSavingModal(null);
+      } else if (addMemberOpen && !addMemberMinimized) {
+        setAddMemberMinimized(true);
+      } else if (addInvestorOpen) {
+        setAddInvestorOpen(false);
+      } else if (profilePwModalOpen) {
+        setProfilePwModalOpen(false);
+      } else if (drilldownModal) {
+        setDrilldownModal(null);
+      } else if (showFontCompare) {
+        setShowFontCompare(false);
+      } else if (detailInvestor) {
+        setDetailInvestor(null);
+      } else if (detailMember) {
+        setDetailMember(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    docPreview,
+    printData,
+    confirmDeleteMemberTarget,
+    deletingMember,
+    settleTargetLoan,
+    collectTarget,
+    issueLoanMember,
+    editInvestorTarget,
+    invTxTarget,
+    founderSavingModal,
+    addMemberOpen,
+    addMemberMinimized,
+    addInvestorOpen,
+    profilePwModalOpen,
+    drilldownModal,
+    showFontCompare,
+    detailInvestor,
+    detailMember,
+  ]);
+
   const fetchDrilldown = async (opts: {
     month?: string;
     collector?: string;
@@ -1229,6 +1293,7 @@ export function AdminConsole({
         const createdName = newMember.name;
         const principalNum = Number(newMember.principalAmount || 0);
         setAddMemberOpen(false);
+        setAddMemberMinimized(false);
         setNewMember({
           memberNo: '',
           name: '',
@@ -2686,6 +2751,7 @@ export function AdminConsole({
                 type="button"
                 onClick={() => {
                   setModalError('');
+                  setAddMemberMinimized(false);
                   setAddMemberOpen(true);
                 }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors whitespace-nowrap shrink-0"
@@ -8057,17 +8123,81 @@ export function AdminConsole({
         </main>
       </div>
 
-      {/* Add Member Modal */}
-      {addMemberOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-xl overflow-hidden shadow-xl">
-            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900">নতুন গ্রাহক ও ঋণ নিবন্ধন</h3>
-              <button type="button" onClick={() => setAddMemberOpen(false)} className="p-1 text-slate-500">
-                <X className="w-4 h-4" />
-              </button>
+      {/* Add Member Modal (Minimizable with Sticky Header & Footer) */}
+      {addMemberOpen && addMemberMinimized && (
+        <div className="no-print fixed bottom-16 lg:bottom-5 right-3 sm:right-5 z-50 bg-white border border-[#0B5D38]/30 shadow-2xl rounded-xl px-3.5 py-2.5 flex items-center gap-2.5 max-w-[calc(100vw-1.5rem)]">
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-[#0B5D38] truncate">নতুন গ্রাহক নিবন্ধন (সংক্ষিপ্ত)</div>
+            <div className="text-[10px] text-slate-500 truncate max-w-[160px]">
+              {newMember.name.trim() || 'তথ্য সংরক্ষিত আছে — আবার খুলুন'}
             </div>
-            <form onSubmit={handleCreateMember} className="p-5 space-y-3 text-xs">
+          </div>
+          <button
+            type="button"
+            onClick={() => setAddMemberMinimized(false)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg shrink-0"
+            title="ফর্মটি আবার বড় করে খুলুন"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+            <span>খুলুন</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAddMemberOpen(false);
+              setAddMemberMinimized(false);
+            }}
+            className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 border border-slate-200 rounded-lg shrink-0"
+            title="ফর্মটি বন্ধ করুন"
+            aria-label="বন্ধ করুন"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {addMemberOpen && !addMemberMinimized && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setAddMemberMinimized(true);
+          }}
+        >
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">নতুন গ্রাহক ও ঋণ নিবন্ধন</h3>
+                <p className="text-[11px] text-slate-500 hidden sm:block">
+                  সংক্ষিপ্ত (–) করলে তথ্য ঠিক রেখে ড্যাশবোর্ড দেখতে পারবেন
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setAddMemberMinimized(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors"
+                  title="মিনিমাইজ / সংক্ষিপ্ত করুন"
+                  aria-label="সংক্ষিপ্ত করুন"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">সংক্ষিপ্ত</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddMemberOpen(false);
+                    setAddMemberMinimized(false);
+                  }}
+                  className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg transition-colors"
+                  title="বন্ধ করুন (Close)"
+                  aria-label="বন্ধ করুন"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <form onSubmit={handleCreateMember} className="flex flex-col flex-1 min-h-0">
+              <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-3 text-xs">
               <div className="flex items-center gap-4 p-3 bg-slate-50 border border-slate-200 rounded-xl">
                 <AvatarImg src={newMember.photoUrl} name={newMember.name || 'নতুন গ্রাহক'} sizeClass="w-14 h-14" />
                 <div className="flex-1 space-y-1.5">
@@ -8101,7 +8231,7 @@ export function AdminConsole({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-600 mb-1">সদস্য নং (খালি রাখলে অটো তৈরি)</label>
                   <input
@@ -8160,7 +8290,7 @@ export function AdminConsole({
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
                   />
                 </div>
-                <div className="col-span-2">
+                <div className="sm:col-span-2">
                   <label className="block text-slate-600 mb-1">ঠিকানা</label>
                   <input
                     type="text"
@@ -8169,7 +8299,7 @@ export function AdminConsole({
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
                   />
                 </div>
-                <div className="col-span-2 flex flex-wrap items-center justify-between gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+                <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
                   <span className="text-slate-700 font-medium">গ্রাহকের NID / কাগজপত্রের ছবি (ঐচ্ছিক)</span>
                   <div className="flex items-center gap-2">
                     <label className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-slate-300 hover:bg-slate-100 rounded cursor-pointer font-medium">
@@ -8336,11 +8466,6 @@ export function AdminConsole({
                     )}
                   </div>
                 </div>
-                <datalist id="surjodoy-operators-list">
-                  {operatorOptions.map((op) => (
-                    <option key={op} value={op} />
-                  ))}
-                </datalist>
                 {Number(newMember.principalAmount) > 0 && Number(newMember.totalInstallments) > 0 && (() => {
                   const p = Number(newMember.principalAmount);
                   const r = Number(newMember.interestRate || 0);
@@ -8383,13 +8508,27 @@ export function AdminConsole({
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={submittingAction}
-                className="w-full py-2.5 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-60"
-              >
-                {submittingAction ? 'সংরক্ষণ হচ্ছে...' : 'গ্রাহক সংরক্ষণ করুন'}
-              </button>
+              </div>
+
+              <div className="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddMemberOpen(false);
+                    setAddMemberMinimized(false);
+                  }}
+                  className="px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg shrink-0"
+                >
+                  বাতিল করুন
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingAction}
+                  className="flex-1 sm:flex-initial sm:min-w-[180px] py-2.5 px-4 text-xs sm:text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-60"
+                >
+                  {submittingAction ? 'সংরক্ষণ হচ্ছে...' : 'গ্রাহক সংরক্ষণ করুন'}
+                </button>
+              </div>
             </form>
           </div>
         </div>
@@ -8397,20 +8536,30 @@ export function AdminConsole({
 
       {/* Collect Installment Modal */}
       {collectTarget && (
-        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden shadow-xl">
-            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
-              <div>
+        <div
+          className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCollectTarget(null);
+          }}
+        >
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
                 <h3 className="text-base font-bold text-slate-900">কিস্তি আদায় এন্ট্রি</h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 truncate">
                   {collectTarget.member.name} ({collectTarget.member.member_no}) · {collectTarget.loan.loan_code}
                 </p>
               </div>
-              <button type="button" onClick={() => setCollectTarget(null)} className="p-1 text-slate-500">
+              <button
+                type="button"
+                onClick={() => setCollectTarget(null)}
+                className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg shrink-0"
+                aria-label="বন্ধ করুন"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleCollectInstallment} className="p-5 space-y-4 text-xs overflow-y-auto">
+            <form onSubmit={handleCollectInstallment} className="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto flex-1">
               <div>
                 <label className="block text-slate-700 font-medium mb-1">আদায়কৃত টাকা (৳)</label>
                 <input
@@ -8463,13 +8612,22 @@ export function AdminConsole({
                   {modalError}
                 </div>
               )}
-              <button
-                type="submit"
-                disabled={submittingAction}
-                className="w-full py-2.5 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-60"
-              >
-                {submittingAction ? 'জমা হচ্ছে...' : 'কিস্তি জমা ও রসিদ প্রিন্ট করুন'}
-              </button>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setCollectTarget(null)}
+                  className="px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg shrink-0"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingAction}
+                  className="flex-1 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-60"
+                >
+                  {submittingAction ? 'জমা হচ্ছে...' : 'কিস্তি জমা ও রসিদ প্রিন্ট'}
+                </button>
+              </div>
             </form>
           </div>
         </div>
@@ -8477,18 +8635,28 @@ export function AdminConsole({
 
       {/* Issue Loan Modal */}
       {issueLoanMember && (
-        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden shadow-xl">
-            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">নতুন ঋণ ইস্যু — {issueLoanMember.name}</h3>
+        <div
+          className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIssueLoanMember(null);
+          }}
+        >
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-slate-900 truncate">নতুন ঋণ ইস্যু — {issueLoanMember.name}</h3>
                 <p className="text-[11px] text-slate-500">নিয়ম অনুযায়ী ১২ মাসের মাসিক কিস্তি নির্ধারিত</p>
               </div>
-              <button type="button" onClick={() => setIssueLoanMember(null)} className="p-1 text-slate-500">
+              <button
+                type="button"
+                onClick={() => setIssueLoanMember(null)}
+                className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg shrink-0"
+                aria-label="বন্ধ করুন"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleIssueLoan} className="p-5 space-y-3 text-xs overflow-y-auto">
+            <form onSubmit={handleIssueLoan} className="p-4 sm:p-5 space-y-3 text-xs overflow-y-auto flex-1">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-600 mb-1">মূল ঋণ (৳)</label>
@@ -8660,13 +8828,22 @@ export function AdminConsole({
                   {modalError}
                 </div>
               )}
-              <button
-                type="submit"
-                disabled={submittingAction}
-                className="w-full py-2.5 text-sm font-semibold text-white bg-[#F58220] hover:bg-orange-600 rounded-lg disabled:opacity-60"
-              >
-                {submittingAction ? 'অনুমোদন হচ্ছে...' : 'ঋণ অনুমোদন করুন'}
-              </button>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setIssueLoanMember(null)}
+                  className="px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg shrink-0"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingAction}
+                  className="flex-1 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#F58220] hover:bg-orange-600 rounded-lg disabled:opacity-60"
+                >
+                  {submittingAction ? 'অনুমোদন হচ্ছে...' : 'ঋণ অনুমোদন করুন'}
+                </button>
+              </div>
             </form>
           </div>
         </div>
@@ -8674,15 +8851,26 @@ export function AdminConsole({
 
       {/* Add Investor Modal */}
       {addInvestorOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92vh] overflow-y-auto shadow-xl">
-            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setAddInvestorOpen(false);
+          }}
+        >
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
               <h3 className="text-base font-bold text-slate-900">নতুন বিনিয়োগকারী প্রোফাইল</h3>
-              <button type="button" onClick={() => setAddInvestorOpen(false)} className="p-1 text-slate-500">
+              <button
+                type="button"
+                onClick={() => setAddInvestorOpen(false)}
+                className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg shrink-0"
+                aria-label="বন্ধ করুন"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleCreateInvestor} className="p-5 space-y-3 text-xs">
+            <form onSubmit={handleCreateInvestor} className="flex flex-col flex-1 min-h-0">
+              <div className="p-4 sm:p-5 space-y-3 text-xs overflow-y-auto flex-1">
               <div className="flex items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
                 <AvatarImg src={newInv.photoUrl} name={newInv.fullName || 'বিনিয়োগকারী'} sizeClass="w-12 h-12" />
                 <div className="flex-1 space-y-1">
@@ -8778,13 +8966,23 @@ export function AdminConsole({
                   {modalError}
                 </div>
               )}
-              <button
-                type="submit"
-                disabled={submittingAction}
-                className="w-full py-2.5 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-60"
-              >
-                {submittingAction ? 'তৈরি হচ্ছে...' : 'বিনিয়োগকারী তৈরি করুন'}
-              </button>
+              </div>
+              <div className="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setAddInvestorOpen(false)}
+                  className="px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg shrink-0"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingAction}
+                  className="flex-1 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-60"
+                >
+                  {submittingAction ? 'তৈরি হচ্ছে...' : 'বিনিয়োগকারী তৈরি করুন'}
+                </button>
+              </div>
             </form>
           </div>
         </div>
@@ -8792,17 +8990,28 @@ export function AdminConsole({
 
       {/* Edit Investor Profile & Photo Modal */}
       {editInvestorTarget && (
-        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md overflow-hidden shadow-xl">
-            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900">
+        <div
+          className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setEditInvestorTarget(null);
+          }}
+        >
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
+              <h3 className="text-base font-bold text-slate-900 truncate">
                 বিনিয়োগকারী প্রোফাইল এডিট — {editInvestorTarget.investor_code}
               </h3>
-              <button type="button" onClick={() => setEditInvestorTarget(null)} className="p-1 text-slate-500">
+              <button
+                type="button"
+                onClick={() => setEditInvestorTarget(null)}
+                className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg shrink-0"
+                aria-label="বন্ধ করুন"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleSaveInvestorProfile} className="p-5 space-y-3 text-xs">
+            <form onSubmit={handleSaveInvestorProfile} className="flex flex-col flex-1 min-h-0">
+              <div className="p-4 sm:p-5 space-y-3 text-xs overflow-y-auto flex-1">
               <div className="flex items-center gap-4 p-3 bg-slate-50 border border-slate-200 rounded-xl">
                 <AvatarImg src={editInvForm.photoUrl} name={editInvForm.fullName} sizeClass="w-14 h-14" />
                 <div className="flex-1 space-y-1.5">
@@ -8877,13 +9086,23 @@ export function AdminConsole({
                   {modalError}
                 </div>
               )}
-              <button
-                type="submit"
-                disabled={submittingAction}
-                className="w-full py-2.5 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-60"
-              >
-                {submittingAction ? 'সংরক্ষণ হচ্ছে...' : 'পরিবর্তন সংরক্ষণ করুন'}
-              </button>
+              </div>
+              <div className="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setEditInvestorTarget(null)}
+                  className="px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg shrink-0"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingAction}
+                  className="flex-1 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-60"
+                >
+                  {submittingAction ? 'সংরক্ষণ হচ্ছে...' : 'পরিবর্তন সংরক্ষণ করুন'}
+                </button>
+              </div>
             </form>
           </div>
         </div>
@@ -8891,15 +9110,26 @@ export function AdminConsole({
 
       {/* Investor Transaction Modal */}
       {invTxTarget && (
-        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md overflow-hidden shadow-xl">
-            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900">লেনদেন এন্ট্রি — {invTxTarget.full_name}</h3>
-              <button type="button" onClick={() => setInvTxTarget(null)} className="p-1 text-slate-500">
+        <div
+          className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setInvTxTarget(null);
+          }}
+        >
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
+              <h3 className="text-base font-bold text-slate-900 truncate">লেনদেন এন্ট্রি — {invTxTarget.full_name}</h3>
+              <button
+                type="button"
+                onClick={() => setInvTxTarget(null)}
+                className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg shrink-0"
+                aria-label="বন্ধ করুন"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleInvestorTx} className="p-5 space-y-3 text-xs">
+            <form onSubmit={handleInvestorTx} className="flex flex-col flex-1 min-h-0">
+              <div className="p-4 sm:p-5 space-y-3 text-xs overflow-y-auto flex-1">
               <div>
                 <label className="block text-slate-600 mb-1">ধরন</label>
                 <select
@@ -8938,13 +9168,23 @@ export function AdminConsole({
                   {modalError}
                 </div>
               )}
-              <button
-                type="submit"
-                disabled={submittingAction}
-                className="w-full py-2.5 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-60"
-              >
-                {submittingAction ? 'যুক্ত হচ্ছে...' : 'হিসাবে যুক্ত করুন'}
-              </button>
+              </div>
+              <div className="px-4 sm:px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setInvTxTarget(null)}
+                  className="px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg shrink-0"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingAction}
+                  className="flex-1 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-60"
+                >
+                  {submittingAction ? 'যুক্ত হচ্ছে...' : 'হিসাবে যুক্ত করুন'}
+                </button>
+              </div>
             </form>
           </div>
         </div>
@@ -8971,10 +9211,15 @@ export function AdminConsole({
         );
 
         return (
-          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-            <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-3xl overflow-hidden shadow-2xl max-h-[92vh] flex flex-col">
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setDetailMember(null);
+            }}
+          >
+            <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-3xl overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col">
               {/* Profile Header */}
-              <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-start justify-between gap-3">
+              <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-start justify-between gap-3 shrink-0">
                 <div className="flex items-start gap-3.5">
                   <div className="relative shrink-0">
                     <AvatarImg src={detailMember.photo_url} name={detailMember.name} sizeClass="w-14 h-14" />
@@ -9084,7 +9329,8 @@ export function AdminConsole({
                   <button
                     type="button"
                     onClick={() => setDetailMember(null)}
-                    className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg"
+                    className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg shrink-0"
+                    aria-label="বন্ধ করুন"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -10059,17 +10305,27 @@ export function AdminConsole({
 
       {/* Founder Monthly Savings Add / Edit Modal */}
       {founderSavingModal && (
-        <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden shadow-xl">
-            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
+        <div
+          className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setFounderSavingModal(null);
+          }}
+        >
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
               <h3 className="text-base font-bold text-slate-900">
                 {founderSavingModal.id ? 'মাসিক সঞ্চয় সংশোধন' : 'নতুন মাসের উদ্যোক্তা সঞ্চয় জমা'}
               </h3>
-              <button type="button" onClick={() => setFounderSavingModal(null)} className="p-1 text-slate-500">
+              <button
+                type="button"
+                onClick={() => setFounderSavingModal(null)}
+                className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg shrink-0"
+                aria-label="বন্ধ করুন"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleSaveFounderSaving} className="p-5 space-y-3 text-xs overflow-y-auto">
+            <form onSubmit={handleSaveFounderSaving} className="p-4 sm:p-5 space-y-3 text-xs overflow-y-auto flex-1">
               <div>
                 <label className="block text-slate-600 mb-1">মাসের নাম *</label>
                 <input
@@ -10133,13 +10389,22 @@ export function AdminConsole({
                   />
                 </div>
               </div>
-              <button
-                type="submit"
-                disabled={savingFounderRow}
-                className="w-full py-2.5 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-60"
-              >
-                {savingFounderRow ? 'সংরক্ষণ হচ্ছে...' : 'সঞ্চয় হিসাব সংরক্ষণ করুন'}
-              </button>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setFounderSavingModal(null)}
+                  className="px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg shrink-0"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingFounderRow}
+                  className="flex-1 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-60"
+                >
+                  {savingFounderRow ? 'সংরক্ষণ হচ্ছে...' : 'সঞ্চয় হিসাব সংরক্ষণ করুন'}
+                </button>
+              </div>
             </form>
           </div>
         </div>
@@ -10161,12 +10426,17 @@ export function AdminConsole({
         const monthlyRows = founderCol && otherLedger ? otherLedger.founderMonthlySavings : [];
 
         return (
-          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setDetailInvestor(null);
+            }}
+          >
             <div
               id={!printData && activeTab !== 'reports' ? 'print-surface' : undefined}
-              className="print-a4 bg-white rounded-2xl border border-slate-200 w-full max-w-3xl overflow-hidden shadow-2xl max-h-[92vh] flex flex-col"
+              className="print-a4 bg-white rounded-2xl border border-slate-200 w-full max-w-3xl overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col"
             >
-              <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-start justify-between gap-3 shrink-0">
+              <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-start justify-between gap-3 shrink-0">
                 <div className="flex items-start gap-3.5">
                   <div className="relative shrink-0">
                     <AvatarImg src={detailInvestor.photo_url} name={detailInvestor.full_name} sizeClass="w-16 h-16" />
@@ -10234,7 +10504,8 @@ export function AdminConsole({
                     <button
                       type="button"
                       onClick={() => setDetailInvestor(null)}
-                      className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg"
+                      className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg shrink-0"
+                      aria-label="বন্ধ করুন"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -10559,15 +10830,25 @@ export function AdminConsole({
       })()}
 
       {profilePwModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md overflow-hidden shadow-xl">
-            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setProfilePwModalOpen(false);
+          }}
+        >
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
               <h3 className="text-sm font-bold text-slate-900">নিজের অ্যাকাউন্টের পাসওয়ার্ড পরিবর্তন</h3>
-              <button type="button" onClick={() => setProfilePwModalOpen(false)} className="p-1 text-slate-500">
+              <button
+                type="button"
+                onClick={() => setProfilePwModalOpen(false)}
+                className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg shrink-0"
+                aria-label="বন্ধ করুন"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleChangeMyPassword} className="p-5 space-y-4 text-xs">
+            <form onSubmit={handleChangeMyPassword} className="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto flex-1">
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                 <div className="font-semibold text-slate-900">{authUser.fullName}</div>
                 <div className="text-slate-500 font-mono mt-0.5">{authUser.email || authUser.username}</div>
@@ -10620,9 +10901,14 @@ export function AdminConsole({
 
       {/* Chart Drill-Down Receipts Modal (Month or Collector) */}
       {drilldownModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden shadow-xl">
-            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-start justify-between gap-3 shrink-0">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDrilldownModal(null);
+          }}
+        >
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-4xl max-h-[92dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-start justify-between gap-3 shrink-0">
               <div>
                 <h3 className="text-base font-bold text-slate-900">{drilldownModal.title}</h3>
                 <p className="text-xs text-slate-500 mt-0.5">{drilldownModal.subtitle}</p>
@@ -10630,7 +10916,7 @@ export function AdminConsole({
               <button
                 type="button"
                 onClick={() => setDrilldownModal(null)}
-                className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg"
+                className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg shrink-0"
                 aria-label="বন্ধ করুন"
               >
                 <X className="w-4 h-4" />
@@ -10774,9 +11060,14 @@ export function AdminConsole({
 
       {/* Bangla Font Preview & Switcher Modal */}
       {showFontCompare && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-2xl overflow-hidden shadow-xl">
-            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowFontCompare(false);
+          }}
+        >
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">বাংলা ফন্ট প্রিভিউ ও নির্বাচন</h3>
                 <p className="text-xs text-slate-500">আপনার পছন্দের বাংলা ফন্টটি বেছে নিন—সমস্ত সংখ্যায় সমান প্রস্থের ডিজিট থাকবে</p>
@@ -10784,12 +11075,13 @@ export function AdminConsole({
               <button
                 type="button"
                 onClick={() => setShowFontCompare(false)}
-                className="p-1.5 text-slate-500 hover:text-slate-900"
+                className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg shrink-0"
+                aria-label="বন্ধ করুন"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-3 gap-3 overflow-y-auto flex-1">
               {(
                 [
                   {
@@ -10854,20 +11146,30 @@ export function AdminConsole({
         const rebateVal = Math.max(0, Math.min(rem, Math.round(Number(settleRebate || 0))));
         const netPayable = Math.max(0, rem - rebateVal);
         return (
-          <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md overflow-hidden shadow-xl">
-              <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-                <div>
+          <div
+            className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setSettleTargetLoan(null);
+            }}
+          >
+            <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-xl">
+              <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0">
                   <h3 className="text-base font-bold text-slate-900">আগেভাগে ঋণ নিষ্পত্তি ও ছাড়</h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 truncate">
                     {settleTargetLoan.member.name} ({settleTargetLoan.member.member_no}) · {settleTargetLoan.loan.loan_code}
                   </p>
                 </div>
-                <button type="button" onClick={() => setSettleTargetLoan(null)} className="p-1 text-slate-500">
+                <button
+                  type="button"
+                  onClick={() => setSettleTargetLoan(null)}
+                  className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg shrink-0"
+                  aria-label="বন্ধ করুন"
+                >
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <form onSubmit={handleSettleLoanEarly} className="p-5 space-y-3.5 text-xs">
+              <form onSubmit={handleSettleLoanEarly} className="p-4 sm:p-5 space-y-3.5 text-xs overflow-y-auto flex-1">
                 <div className="grid grid-cols-3 gap-2 p-3 bg-slate-50 border border-slate-200 rounded-lg font-num tabular-nums">
                   <div>
                     <div className="text-[11px] text-slate-500">বর্তমান বকেয়া</div>
@@ -10931,13 +11233,22 @@ export function AdminConsole({
                 {modalError && (
                   <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-red-700">{modalError}</div>
                 )}
-                <button
-                  type="submit"
-                  disabled={submittingAction}
-                  className="w-full py-2.5 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-50"
-                >
-                  {submittingAction ? 'নিষ্পত্তি হচ্ছে...' : `চূড়ান্ত নিষ্পত্তি করুন (${formatBDT(netPayable)})`}
-                </button>
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setSettleTargetLoan(null)}
+                    className="px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg shrink-0"
+                  >
+                    বাতিল
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submittingAction}
+                    className="flex-1 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-50"
+                  >
+                    {submittingAction ? 'নিষ্পত্তি হচ্ছে...' : `চূড়ান্ত নিষ্পত্তি (${formatBDT(netPayable)})`}
+                  </button>
+                </div>
               </form>
             </div>
           </div>
@@ -10946,19 +11257,25 @@ export function AdminConsole({
 
       {/* Attached Document / NID Lightbox Modal */}
       {docPreview && (
-        <div className="fixed inset-0 z-[75] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 max-w-2xl w-full overflow-hidden shadow-2xl">
-            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+        <div
+          className="fixed inset-0 z-[75] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDocPreview(null);
+          }}
+        >
+          <div className="bg-white rounded-xl border border-slate-200 max-w-2xl w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl">
+            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
               <div className="text-sm font-bold text-slate-900 truncate">{docPreview.title}</div>
               <button
                 type="button"
                 onClick={() => setDocPreview(null)}
-                className="p-1 text-slate-500 hover:text-slate-900 rounded"
+                className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg shrink-0"
+                aria-label="বন্ধ করুন"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-4 bg-slate-100 flex items-center justify-center max-h-[75vh] overflow-auto">
+            <div className="p-4 bg-slate-100 flex items-center justify-center flex-1 min-h-0 overflow-auto">
               <img
                 src={docPreview.url}
                 alt={docPreview.title}
@@ -11036,9 +11353,14 @@ export function AdminConsole({
         const targetLoans = confirmDeleteMemberTarget.loans || [];
         const targetInsts = confirmDeleteMemberTarget.recentInstallments || [];
         return (
-          <div className="fixed inset-0 z-[70] bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl border border-red-200 w-full max-w-md shadow-2xl overflow-hidden">
-              <div className="px-5 py-4 bg-red-50 border-b border-red-200 flex items-center justify-between gap-2">
+          <div
+            className="fixed inset-0 z-[70] bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !deletingMember) setConfirmDeleteMemberTarget(null);
+            }}
+          >
+            <div className="bg-white rounded-2xl border border-red-200 w-full max-w-md max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden">
+              <div className="px-4 sm:px-5 py-3.5 bg-red-50 border-b border-red-200 flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2 text-red-800 font-bold text-sm">
                   <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
                   <span>গ্রাহক স্থায়ীভাবে মুছে ফেলুন</span>
@@ -11047,12 +11369,13 @@ export function AdminConsole({
                   type="button"
                   disabled={deletingMember}
                   onClick={() => setConfirmDeleteMemberTarget(null)}
-                  className="p-1 text-red-700 hover:bg-red-100 rounded-lg"
+                  className="p-1.5 text-red-700 hover:bg-red-100 bg-white border border-red-200 rounded-lg shrink-0 disabled:opacity-50"
+                  aria-label="বন্ধ করুন"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="p-5 space-y-3 text-xs text-slate-700 leading-relaxed">
+              <div className="p-4 sm:p-5 space-y-3 text-xs text-slate-700 leading-relaxed overflow-y-auto flex-1">
                 <p>
                   আপনি কি নিশ্চিতভাবে{' '}
                   <strong className="text-slate-900">{confirmDeleteMemberTarget.name}</strong> (সিরিয়াল:{' '}

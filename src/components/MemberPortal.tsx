@@ -875,14 +875,24 @@ export function MemberPortal({
 
       {/* Online Payment Modal */}
       {payLoan && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden shadow-xl">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-slate-50 shrink-0">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPayLoan(null);
+          }}
+        >
+          <div className="bg-white rounded-xl border border-slate-200 w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden shadow-xl">
+            <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50 shrink-0">
               <div>
                 <h3 className="text-base font-bold text-slate-900">অনলাইন কিস্তি পেমেন্ট</h3>
                 <p className="text-xs text-slate-500">ঋণ কোড: {payLoan.loan_code}</p>
               </div>
-              <button type="button" onClick={() => setPayLoan(null)} className="p-1 text-slate-500">
+              <button
+                type="button"
+                onClick={() => setPayLoan(null)}
+                className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg shrink-0"
+                aria-label="বন্ধ করুন"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
