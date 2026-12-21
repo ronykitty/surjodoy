@@ -62,6 +62,15 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
+  useEffect(() => {
+    if (!showIOSGuide) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowIOSGuide(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showIOSGuide]);
+
   if (isInstalled) return null;
 
   if (isInstallable) {
@@ -98,14 +107,20 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
         </button>
 
         {showIOSGuide && (
-          <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/60 p-4">
+          <div
+            className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/60 p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setShowIOSGuide(false);
+            }}
+          >
             <div className="w-full max-w-sm rounded-xl bg-white border border-slate-200 p-5 shadow-xl space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-slate-900">iPhone / iPad-এ অ্যাপ ইনস্টল</h3>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
-                  className="p-1 text-slate-400 hover:text-slate-700 rounded-lg"
+                  className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg shrink-0"
+                  aria-label="বন্ধ করুন"
                 >
                   <X className="w-4 h-4" />
                 </button>

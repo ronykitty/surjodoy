@@ -93,6 +93,20 @@ export function MemberPortal({
   // Print Modal
   const [printData, setPrintData] = useState<PrintableReceiptData | null>(null);
 
+  useEffect(() => {
+    if (!payLoan) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !printData) setPayLoan(null);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [payLoan, printData]);
+
   const loadDashboard = async () => {
     setLoading(true);
     setError('');
@@ -1001,13 +1015,22 @@ export function MemberPortal({
                     />
                   </div>
                   {payReply && !payReply.ok && <div className="text-red-600">{payReply.text}</div>}
-                  <button
-                    type="submit"
-                    disabled={paySubmitting}
-                    className="w-full py-2.5 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg"
-                  >
-                    {paySubmitting ? 'জমা হচ্ছে...' : 'পেমেন্ট নিশ্চিত করুন'}
-                  </button>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setPayLoan(null)}
+                      className="px-4 py-2.5 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg shrink-0"
+                    >
+                      বাতিল
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={paySubmitting}
+                      className="flex-1 py-2.5 text-sm font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-60"
+                    >
+                      {paySubmitting ? 'জমা হচ্ছে...' : 'পেমেন্ট নিশ্চিত করুন'}
+                    </button>
+                  </div>
                 </>
               )}
             </form>

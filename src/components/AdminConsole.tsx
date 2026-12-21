@@ -1006,66 +1006,175 @@ export function AdminConsole({
     };
   }, [isStaffAccess, liveAutoRefresh, authToken, authUser?.role]);
 
+  const closeTopOverlay = (fromPopState = false): boolean => {
+    if (docPreview) {
+      setDocPreview(null);
+      return true;
+    }
+    if (printData) {
+      if (fromPopState) setPrintData(null);
+      return true;
+    }
+    if (confirmDeleteMemberTarget) {
+      if (!deletingMember) setConfirmDeleteMemberTarget(null);
+      return true;
+    }
+    if (settleTargetLoan) {
+      setSettleTargetLoan(null);
+      return true;
+    }
+    if (collectTarget) {
+      setCollectTarget(null);
+      return true;
+    }
+    if (issueLoanMember) {
+      setIssueLoanMember(null);
+      return true;
+    }
+    if (editInvestorTarget) {
+      setEditInvestorTarget(null);
+      return true;
+    }
+    if (invTxTarget) {
+      setInvTxTarget(null);
+      return true;
+    }
+    if (founderSavingModal) {
+      setFounderSavingModal(null);
+      return true;
+    }
+    if (addMemberOpen && !addMemberMinimized) {
+      setAddMemberMinimized(true);
+      return true;
+    }
+    if (addInvestorOpen) {
+      setAddInvestorOpen(false);
+      return true;
+    }
+    if (profilePwModalOpen) {
+      setProfilePwModalOpen(false);
+      return true;
+    }
+    if (drilldownModal) {
+      setDrilldownModal(null);
+      return true;
+    }
+    if (showFontCompare) {
+      setShowFontCompare(false);
+      return true;
+    }
+    if (detailInvestor) {
+      setDetailInvestor(null);
+      return true;
+    }
+    if (detailMember) {
+      setDetailMember(null);
+      return true;
+    }
+    if (mobileNavOpen) {
+      setMobileNavOpen(false);
+      return true;
+    }
+    return false;
+  };
+
+  const hasOpenOverlay = Boolean(
+    docPreview ||
+      printData ||
+      confirmDeleteMemberTarget ||
+      settleTargetLoan ||
+      collectTarget ||
+      issueLoanMember ||
+      editInvestorTarget ||
+      invTxTarget ||
+      founderSavingModal ||
+      (addMemberOpen && !addMemberMinimized) ||
+      addInvestorOpen ||
+      profilePwModalOpen ||
+      drilldownModal ||
+      showFontCompare ||
+      detailInvestor ||
+      detailMember ||
+      mobileNavOpen
+  );
+
+  const openOverlayCount =
+    Number(Boolean(docPreview)) +
+    Number(Boolean(printData)) +
+    Number(Boolean(confirmDeleteMemberTarget)) +
+    Number(Boolean(settleTargetLoan)) +
+    Number(Boolean(collectTarget)) +
+    Number(Boolean(issueLoanMember)) +
+    Number(Boolean(editInvestorTarget)) +
+    Number(Boolean(invTxTarget)) +
+    Number(Boolean(founderSavingModal)) +
+    Number(Boolean(addMemberOpen && !addMemberMinimized)) +
+    Number(Boolean(addInvestorOpen)) +
+    Number(Boolean(profilePwModalOpen)) +
+    Number(Boolean(drilldownModal)) +
+    Number(Boolean(showFontCompare)) +
+    Number(Boolean(detailInvestor)) +
+    Number(Boolean(detailMember)) +
+    Number(Boolean(mobileNavOpen));
+
+  const closeTopOverlayRef = useRef(closeTopOverlay);
+  closeTopOverlayRef.current = closeTopOverlay;
+  const openOverlayCountRef = useRef(openOverlayCount);
+  openOverlayCountRef.current = openOverlayCount;
+  const pushedModalHistoryRef = useRef(false);
+  const ignoreNextPopRef = useRef(false);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (docPreview) {
-        setDocPreview(null);
-      } else if (printData) {
-        // Handled inside PrintModal
-        return;
-      } else if (confirmDeleteMemberTarget) {
-        if (!deletingMember) setConfirmDeleteMemberTarget(null);
-      } else if (settleTargetLoan) {
-        setSettleTargetLoan(null);
-      } else if (collectTarget) {
-        setCollectTarget(null);
-      } else if (issueLoanMember) {
-        setIssueLoanMember(null);
-      } else if (editInvestorTarget) {
-        setEditInvestorTarget(null);
-      } else if (invTxTarget) {
-        setInvTxTarget(null);
-      } else if (founderSavingModal) {
-        setFounderSavingModal(null);
-      } else if (addMemberOpen && !addMemberMinimized) {
-        setAddMemberMinimized(true);
-      } else if (addInvestorOpen) {
-        setAddInvestorOpen(false);
-      } else if (profilePwModalOpen) {
-        setProfilePwModalOpen(false);
-      } else if (drilldownModal) {
-        setDrilldownModal(null);
-      } else if (showFontCompare) {
-        setShowFontCompare(false);
-      } else if (detailInvestor) {
-        setDetailInvestor(null);
-      } else if (detailMember) {
-        setDetailMember(null);
-      }
+      if (printData) return; // Handled inside PrintModal
+      closeTopOverlayRef.current(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    docPreview,
-    printData,
-    confirmDeleteMemberTarget,
-    deletingMember,
-    settleTargetLoan,
-    collectTarget,
-    issueLoanMember,
-    editInvestorTarget,
-    invTxTarget,
-    founderSavingModal,
-    addMemberOpen,
-    addMemberMinimized,
-    addInvestorOpen,
-    profilePwModalOpen,
-    drilldownModal,
-    showFontCompare,
-    detailInvestor,
-    detailMember,
-  ]);
+  }, [printData]);
+
+  useEffect(() => {
+    if (!hasOpenOverlay) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [hasOpenOverlay]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (ignoreNextPopRef.current) {
+        ignoreNextPopRef.current = false;
+        return;
+      }
+      if (openOverlayCountRef.current > 0) {
+        const hadMultiple = openOverlayCountRef.current > 1;
+        pushedModalHistoryRef.current = false;
+        closeTopOverlayRef.current(true);
+        if (hadMultiple) {
+          window.history.pushState({ ...(window.history.state || {}), __smpModalGuard: true }, '');
+          pushedModalHistoryRef.current = true;
+        }
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (hasOpenOverlay && !pushedModalHistoryRef.current) {
+      window.history.pushState({ ...(window.history.state || {}), __smpModalGuard: true }, '');
+      pushedModalHistoryRef.current = true;
+    } else if (!hasOpenOverlay && pushedModalHistoryRef.current) {
+      pushedModalHistoryRef.current = false;
+      if (window.history.state?.__smpModalGuard) {
+        ignoreNextPopRef.current = true;
+        window.history.back();
+      }
+    }
+  }, [hasOpenOverlay]);
 
   const fetchDrilldown = async (opts: {
     month?: string;
@@ -2598,10 +2707,19 @@ export function AdminConsole({
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex">
+      {/* Mobile Sidebar Backdrop */}
+      {mobileNavOpen && (
+        <div
+          className="no-print lg:hidden fixed inset-0 z-30 bg-slate-900/45 backdrop-blur-[1px]"
+          onClick={() => setMobileNavOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       {/* Sidebar */}
       <aside
         className={`no-print fixed lg:static inset-y-0 left-0 z-40 w-64 bg-white border-r border-slate-200 flex flex-col transition-transform duration-200 ${
-          mobileNavOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+          mobileNavOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'
         }`}
       >
         <div className="h-16 px-5 border-b border-slate-200 flex items-center justify-between">
@@ -2619,7 +2737,8 @@ export function AdminConsole({
           <button
             type="button"
             onClick={() => setMobileNavOpen(false)}
-            className="lg:hidden p-1.5 text-slate-500 hover:text-slate-900"
+            className="lg:hidden p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg"
+            aria-label="মেনু বন্ধ করুন"
           >
             <X className="w-4 h-4" />
           </button>
@@ -8188,7 +8307,7 @@ export function AdminConsole({
                     setAddMemberOpen(false);
                     setAddMemberMinimized(false);
                   }}
-                  className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg transition-colors"
+                  className="p-1.5 text-red-700 hover:bg-red-100 bg-red-50/70 border border-red-200 rounded-lg transition-colors"
                   title="বন্ধ করুন (Close)"
                   aria-label="বন্ধ করুন"
                 >
