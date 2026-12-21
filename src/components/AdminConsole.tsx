@@ -975,8 +975,11 @@ export function AdminConsole({
     }
   }, [fontPreset]);
 
+  const authEpochRef = useRef(0);
+
   const refreshAll = async (silent = false) => {
     if (!authToken || !isStaffAccess) return;
+    const myEpoch = authEpochRef.current;
     if (silent) {
       setSilentRefreshing(true);
     } else {
@@ -995,8 +998,10 @@ export function AdminConsole({
         fetch('/api/admin/month-locks', fetchOpts),
         fetch('/api/admin/profit-distributions', fetchOpts),
       ]);
+      if (myEpoch !== authEpochRef.current) return;
       if (ovRes.ok) {
         const ovData = await ovRes.json();
+        if (myEpoch !== authEpochRef.current) return;
         setOverview(ovData);
         if (Array.isArray(ovData.monthLocks)) setMonthLocks(ovData.monthLocks);
       } else if (!silent) {
@@ -1007,15 +1012,23 @@ export function AdminConsole({
       }
       if (memRes.ok) {
         const memData: MemberRecord[] = await memRes.json();
+        if (myEpoch !== authEpochRef.current) return;
         setMembers(memData);
         setDetailMember((prev) => (prev ? memData.find((x) => Number(x.id) === Number(prev.id)) || null : null));
       }
       if (invRes.ok) {
         const invData: InvestorRecord[] = await invRes.json();
+        if (myEpoch !== authEpochRef.current) return;
         setInvestors(invData);
         setDetailInvestor((prev) => (prev ? invData.find((x) => Number(x.id) === Number(prev.id)) || prev : null));
       }
-      if (audRes.ok) setAuditLogs(await audRes.json());
+      if (audRes.ok) {
+        const audData: AuditLogRecord[] = await audRes.json();
+        if (myEpoch !== authEpochRef.current) return;
+        setAuditLogs(Array.isArray(audData) ? audData : []);
+      } else {
+        setAuditLogs([]);
+      }
       if (ledRes.ok) setOtherLedger(await ledRes.json());
       if (cmsRes.ok) setCmsContent(await cmsRes.json());
       if (locksRes.ok) setMonthLocks(await locksRes.json());
@@ -1023,21 +1036,31 @@ export function AdminConsole({
 
       if (isAdminAccess) {
         const uRes = await fetch('/api/admin/users', fetchOpts);
+        if (myEpoch !== authEpochRef.current) return;
         if (uRes.ok) setTeamUsers(await uRes.json());
+        else setTeamUsers([]);
+      } else {
+        setTeamUsers([]);
       }
-      if (isSuperadmin) {
+      if (isSuperadmin && !authUser?.isPreview) {
         const itRes = await fetch('/api/superadmin/it-info', fetchOpts);
+        if (myEpoch !== authEpochRef.current) return;
         if (itRes.ok) setItInfo(await itRes.json());
+      } else {
+        setItInfo(null);
       }
+      if (myEpoch !== authEpochRef.current) return;
       setLastUpdatedAt(new Date());
       setLiveCountdown(45);
     } catch {
-      if (!silent) {
+      if (!silent && myEpoch === authEpochRef.current) {
         setDataLoadError('সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি।');
       }
     } finally {
-      setLoadingData(false);
-      setSilentRefreshing(false);
+      if (myEpoch === authEpochRef.current) {
+        setLoadingData(false);
+        setSilentRefreshing(false);
+      }
     }
   };
 
@@ -1045,10 +1068,15 @@ export function AdminConsole({
   refreshAllRef.current = refreshAll;
 
   useEffect(() => {
+    authEpochRef.current += 1;
+    setAuditLogs([]);
+    setTeamUsers([]);
+    setItInfo(null);
+    setAuditActorFilter('all');
     if (isStaffAccess) {
       refreshAll();
     }
-  }, [authToken, authUser?.role]);
+  }, [authToken, authUser?.role, authUser?.isPreview]);
 
   useEffect(() => {
     if (!isStaffAccess || !liveAutoRefresh) {
@@ -1769,6 +1797,11 @@ export function AdminConsole({
         setGlobalActionMsg(data.error || 'অ্যাডমিন প্রিভিউ মোড চালু করা যায়নি।');
         return;
       }
+      authEpochRef.current += 1;
+      setAuditLogs([]);
+      setTeamUsers([]);
+      setItInfo(null);
+      setAuditActorFilter('all');
       setSavedSuperSession({ token: authToken, user: authUser });
       if (activeTab === 'sql') setActiveTab('overview');
       onAuthSuccess(data.token, data.user);
@@ -1782,6 +1815,10 @@ export function AdminConsole({
 
   const handleExitAdminPreview = () => {
     if (savedSuperSession) {
+      authEpochRef.current += 1;
+      setAuditLogs([]);
+      setTeamUsers([]);
+      setAuditActorFilter('all');
       const { token, user } = savedSuperSession;
       setSavedSuperSession(null);
       onAuthSuccess(token, user);
@@ -7446,12 +7483,25 @@ export function AdminConsole({
               return new Intl.DateTimeFormat('bn-BD', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(dt);
             };
 
-            const distinctActions = Array.from(new Set(auditLogs.map((l) => l.action))).sort();
+            const visibleAuditLogs =
+              isSuperadmin && !authUser?.isPreview
+                ? auditLogs
+                : auditLogs.filter((l) => {
+                    const r = String(l.actor_role || '').trim().toLowerCase();
+                    const e = String(l.actor_email || '').trim().toLowerCase();
+                    const n = String(l.actor_name || '').trim().toLowerCase();
+                    if (r === 'superadmin') return false;
+                    if (e === 'burhanuddinrony@gmail.com' || e === 'burhanuddinrony' || e === 'admin_check' || e === 'admin_check@internal.surjodoy.local') return false;
+                    if (n === 'বোরহান উদ্দিন রনি' || n === 'বুরহানুদ্দিন রনি' || n === 'বোরহানুদ্দিন রনি') return false;
+                    return true;
+                  });
+
+            const distinctActions = Array.from(new Set(visibleAuditLogs.map((l) => l.action))).sort();
             const distinctMonths = Array.from(
-              new Set(auditLogs.map((l) => getDhakaDateParts(l.created_at).ym).filter(Boolean))
+              new Set(visibleAuditLogs.map((l) => getDhakaDateParts(l.created_at).ym).filter(Boolean))
             ).sort((a, b) => b.localeCompare(a));
             const actorMap = new Map<string, string>();
-            auditLogs.forEach((l) => {
+            visibleAuditLogs.forEach((l) => {
               const key = (l.actor_email || l.actor_name || '').trim().toLowerCase();
               if (key && !actorMap.has(key)) {
                 actorMap.set(key, l.actor_name || l.actor_email);
@@ -7460,7 +7510,7 @@ export function AdminConsole({
             const distinctActors = Array.from(actorMap.entries()).sort((a, b) => a[1].localeCompare(b[1]));
 
             const q = normalizeBanglaSearchText(auditSearch);
-            const filteredAuditLogs = auditLogs.filter((log) => {
+            const filteredAuditLogs = visibleAuditLogs.filter((log) => {
               const parts = getDhakaDateParts(log.created_at);
               if (auditActionFilter !== 'all' && log.action !== auditActionFilter) return false;
               if (auditMonthFilter !== 'all' && parts.ym !== auditMonthFilter) return false;
@@ -7500,19 +7550,24 @@ export function AdminConsole({
               auditDateTo !== '';
 
             const loadAllAuditHistory = async () => {
+              const myEpoch = authEpochRef.current;
               setAuditLoadingAll(true);
               try {
                 const res = await fetch('/api/admin/audit-logs?limit=5000', {
                   headers: authHeaders,
                   cache: 'no-store',
                 });
-                if (res.ok) {
+                if (res.ok && myEpoch === authEpochRef.current) {
                   const fullRows: AuditLogRecord[] = await res.json();
-                  setAuditLogs(fullRows);
-                  setAuditLoadedLimit(5000);
+                  if (myEpoch === authEpochRef.current) {
+                    setAuditLogs(fullRows);
+                    setAuditLoadedLimit(5000);
+                  }
                 }
               } finally {
-                setAuditLoadingAll(false);
+                if (myEpoch === authEpochRef.current) {
+                  setAuditLoadingAll(false);
+                }
               }
             };
 
@@ -7639,7 +7694,7 @@ export function AdminConsole({
                       onChange={(e) => setAuditActionFilter(e.target.value)}
                       className="px-2.5 py-2 bg-slate-50 border border-slate-300 rounded-lg font-medium text-slate-700"
                     >
-                      <option value="all">সকল কার্যক্রম ({toBanglaDigits(auditLogs.length)})</option>
+                      <option value="all">সকল কার্যক্রম ({toBanglaDigits(visibleAuditLogs.length)})</option>
                       {distinctActions.map((act) => (
                         <option key={act} value={act}>
                           {act}
@@ -7668,7 +7723,7 @@ export function AdminConsole({
                   {hasActiveAuditFilter && (
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-1">
                       <span className="text-slate-600">
-                        ফিল্টার অনুযায়ী <strong>{toBanglaDigits(filteredAuditLogs.length)}টি</strong> রেকর্ড দেখানো হচ্ছে (মোট লোডকৃত: {toBanglaDigits(auditLogs.length)}টি)
+                        ফিল্টার অনুযায়ী <strong>{toBanglaDigits(filteredAuditLogs.length)}টি</strong> রেকর্ড দেখানো হচ্ছে (মোট লোডকৃত: {toBanglaDigits(visibleAuditLogs.length)}টি)
                       </span>
                       <button
                         type="button"

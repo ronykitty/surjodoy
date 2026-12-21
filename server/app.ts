@@ -369,10 +369,14 @@ export function createApiApp(): express.Express {
   const app = express();
   app.use(express.json({ limit: '8mb' }));
 
-  // Ensure DB schema & seed exist before any /api route (critical for Vercel serverless cold starts)
+  // Ensure DB schema & seed exist and prevent cross-user response caching on all /api routes
   app.use(
     '/api',
-    wrap(async (req, _res, next) => {
+    wrap(async (req, res, next) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      res.setHeader('Vary', 'Authorization');
       if (req.path === '/health') {
         next();
         return;
@@ -4752,30 +4756,102 @@ export function createApiApp(): express.Express {
     })
   );
 
-  // Audit Logs (Superadmin & hidden test accounts strictly hidden from Admin/Staff/Viewer)
+  // Audit Logs (Superadmin & hidden test accounts strictly hidden from Admin/Staff/Viewer & Admin Preview)
   app.get(
     '/api/admin/audit-logs',
     requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
     wrap(async (req: AuthedRequest, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.setHeader('Vary', 'Authorization');
       const requestedLimit = Number(req.query.limit || 500);
       const limit = Math.min(5000, Math.max(1, Number.isFinite(requestedLimit) ? requestedLimit : 500));
-      const isSuper = req.auth!.role === 'superadmin';
-      const logs = isSuper
-        ? await dbAll('SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?', [limit])
-        : await dbAll(
-            `SELECT * FROM audit_logs
-             WHERE LOWER(COALESCE(actor_role, '')) != 'superadmin'
-               AND LOWER(COALESCE(actor_email, '')) != LOWER(?)
-               AND LOWER(COALESCE(actor_email, '')) NOT IN (
-                 SELECT LOWER(COALESCE(email, '')) FROM users WHERE is_hidden = 1 AND email IS NOT NULL AND email != ''
-               )
-               AND LOWER(COALESCE(actor_email, '')) NOT IN (
-                 SELECT LOWER(COALESCE(username, '')) FROM users WHERE is_hidden = 1 AND username IS NOT NULL AND username != ''
-               )
-             ORDER BY id DESC LIMIT ?`,
-            [SUPERADMIN_EMAIL, limit]
+      const isSuper = req.auth!.role === 'superadmin' && !req.auth!.isPreview;
+      if (isSuper) {
+        const logs = await dbAll('SELECT * FROM audit_logs ORDER BY id DESC LIMIT ?', [limit]);
+        res.json(logs);
+        return;
+      }
+
+      // Collect all superadmin / hidden account identifiers so none can ever leak
+      const hiddenIdentifiers = new Set<string>([
+        SUPERADMIN_EMAIL.toLowerCase(),
+        'burhanuddinrony',
+        'admin_check',
+        'admin_check@internal.surjodoy.local',
+      ]);
+      const hiddenNames = new Set<string>([
+        'বোরহান উদ্দিন রনি',
+        'বুরহানুদ্দিন রনি',
+        'বোরহানুদ্দিন রনি',
+      ]);
+
+      try {
+        const hiddenUsers = await dbAll<{
+          email: string | null;
+          username: string | null;
+          full_name: string | null;
+        }>(
+          `SELECT email, username, full_name FROM users
+           WHERE LOWER(TRIM(COALESCE(role, ''))) = 'superadmin'
+              OR LOWER(TRIM(COALESCE(email, ''))) = LOWER(?)
+              OR COALESCE(is_hidden, 0) = 1`,
+          [SUPERADMIN_EMAIL]
+        );
+        for (const u of hiddenUsers) {
+          if (u.email?.trim()) hiddenIdentifiers.add(u.email.trim().toLowerCase());
+          if (u.username?.trim()) hiddenIdentifiers.add(u.username.trim().toLowerCase());
+          if (u.full_name?.trim()) hiddenNames.add(u.full_name.trim().toLowerCase());
+        }
+      } catch {
+        // Fallback if schema migration hasn't run yet on a cold instance
+        try {
+          const superUsers = await dbAll<{
+            email: string | null;
+            username: string | null;
+            full_name: string | null;
+          }>(
+            `SELECT email, username, full_name FROM users
+             WHERE LOWER(TRIM(COALESCE(role, ''))) = 'superadmin'
+                OR LOWER(TRIM(COALESCE(email, ''))) = LOWER(?)`,
+            [SUPERADMIN_EMAIL]
           );
-      res.json(logs);
+          for (const u of superUsers) {
+            if (u.email?.trim()) hiddenIdentifiers.add(u.email.trim().toLowerCase());
+            if (u.username?.trim()) hiddenIdentifiers.add(u.username.trim().toLowerCase());
+            if (u.full_name?.trim()) hiddenNames.add(u.full_name.trim().toLowerCase());
+          }
+        } catch {
+          // Keep static fallback identifiers above
+        }
+      }
+
+      const rawLogs = await dbAll<{
+        id: number;
+        actor_email?: string | null;
+        actor_name?: string | null;
+        actor_role?: string | null;
+        [key: string]: unknown;
+      }>(
+        `SELECT * FROM audit_logs
+         WHERE LOWER(TRIM(COALESCE(actor_role, ''))) != 'superadmin'
+           AND LOWER(TRIM(COALESCE(actor_email, ''))) != LOWER(?)
+         ORDER BY id DESC LIMIT ?`,
+        [SUPERADMIN_EMAIL, Math.min(5000, limit + 500)]
+      );
+
+      const filteredLogs = rawLogs
+        .filter((row) => {
+          const role = String(row.actor_role || '').trim().toLowerCase();
+          const email = String(row.actor_email || '').trim().toLowerCase();
+          const name = String(row.actor_name || '').trim().toLowerCase();
+          if (role === 'superadmin') return false;
+          if (email && hiddenIdentifiers.has(email)) return false;
+          if (name && hiddenNames.has(name)) return false;
+          return true;
+        })
+        .slice(0, limit);
+
+      res.json(filteredLogs);
     })
   );
 
@@ -4862,7 +4938,7 @@ export function createApiApp(): express.Express {
     '/api/admin/users',
     requireAuth(['superadmin', 'admin']),
     wrap(async (req: AuthedRequest, res) => {
-      const isSuper = req.auth!.role === 'superadmin';
+      const isSuper = req.auth!.role === 'superadmin' && !req.auth!.isPreview;
       const users = isSuper
         ? await dbAll(
             'SELECT id, email, username, phone, full_name, role, photo_url, permissions_json, is_active, is_hidden, created_at FROM users ORDER BY id ASC'
