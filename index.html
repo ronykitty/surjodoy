@@ -29,9 +29,139 @@
       rel="stylesheet"
       crossorigin="anonymous"
     />
+    <style>
+      @keyframes surjodoySpin {
+        to { transform: rotate(360deg); }
+      }
+      #app-boot-splash {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        text-align: center;
+        background: #F5F8F6;
+        color: #24352D;
+        font-family: "Hind Siliguri", "Noto Sans Bengali", system-ui, -apple-system, sans-serif;
+      }
+      #app-boot-spinner {
+        width: 44px;
+        height: 44px;
+        border-radius: 9999px;
+        border: 4px solid #D1FAE5;
+        border-top-color: #064B32;
+        animation: surjodoySpin 0.9s linear infinite;
+        margin-bottom: 16px;
+      }
+      #app-boot-actions {
+        display: none;
+        margin-top: 18px;
+        flex-wrap: wrap;
+        gap: 10px;
+        justify-content: center;
+      }
+      .app-boot-btn {
+        border-radius: 10px;
+        padding: 10px 18px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        border: 1px solid #064B32;
+      }
+    </style>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased">
-    <div id="root"></div>
+    <div id="root">
+      <div id="app-boot-splash">
+        <div id="app-boot-spinner"></div>
+        <div style="font-size:18px;font-weight:700;color:#064B32;">সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প</div>
+        <div id="app-boot-status" style="font-size:13px;color:#68776F;margin-top:6px;">
+          অ্যাপ চালু হচ্ছে, অনুগ্রহ করে অপেক্ষা করুন...
+        </div>
+        <div id="app-boot-actions">
+          <button
+            type="button"
+            class="app-boot-btn"
+            style="background:#064B32;color:#ffffff;"
+            onclick="window.location.reload()"
+          >
+            পুনরায় লোড করুন
+          </button>
+          <button
+            type="button"
+            class="app-boot-btn"
+            style="background:#ffffff;color:#064B32;"
+            onclick="window.__resetSurjodoyCache && window.__resetSurjodoyCache()"
+          >
+            ক্যাশ রিসেট করে খুলুন
+          </button>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var RECOVERY_KEY = 'surjodoy_pwa_boot_recovery';
+        window.__resetSurjodoyCache = async function () {
+          try {
+            if ('serviceWorker' in navigator) {
+              var regs = await navigator.serviceWorker.getRegistrations();
+              await Promise.all(regs.map(function (r) { return r.unregister(); }));
+            }
+            if ('caches' in window) {
+              var keys = await caches.keys();
+              await Promise.all(keys.map(function (k) { return caches.delete(k); }));
+            }
+          } catch (e) {}
+          window.location.replace('/?t=' + Date.now());
+        };
+
+        function tryAutoRecoverOnce() {
+          try {
+            if (sessionStorage.getItem(RECOVERY_KEY)) return false;
+            sessionStorage.setItem(RECOVERY_KEY, '1');
+            window.__resetSurjodoyCache();
+            return true;
+          } catch (e) {
+            return false;
+          }
+        }
+
+        window.addEventListener('vite:preloadError', function () {
+          tryAutoRecoverOnce();
+        });
+
+        window.addEventListener(
+          'error',
+          function (ev) {
+            var target = ev && ev.target;
+            if (target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
+              if (!window.__SURJODOY_APP_READY__) {
+                tryAutoRecoverOnce();
+              }
+            }
+          },
+          true
+        );
+
+        setTimeout(function () {
+          if (window.__SURJODOY_APP_READY__) {
+            try { sessionStorage.removeItem(RECOVERY_KEY); } catch (e) {}
+            return;
+          }
+          var statusEl = document.getElementById('app-boot-status');
+          var actionsEl = document.getElementById('app-boot-actions');
+          if (statusEl) {
+            statusEl.textContent = navigator.onLine
+              ? 'লোড হতে স্বাভাবিকের চেয়ে বেশি সময় লাগছে। নিচের বাটন থেকে পুনরায় লোড বা ক্যাশ রিসেট করুন।'
+              : 'ইন্টারনেট সংযোগ বিচ্ছিন্ন রয়েছে। সংযোগ চালু করে পুনরায় লোড করুন।';
+          }
+          if (actionsEl) {
+            actionsEl.style.display = 'flex';
+          }
+        }, 7000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

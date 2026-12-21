@@ -2365,10 +2365,17 @@ export function createApiApp(): express.Express {
         const instCount = Number(initialLoan.totalInstallments || 12);
         const freq = initialLoan.frequency || 'monthly';
         const instAmount = Math.ceil(totalPayable / instCount);
-        createdLoanCode = await generateLoanCode();
+        if (memberNo?.trim()) {
+          const loanCodeTaken = await dbGet<{ id: number }>(
+            'SELECT id FROM loans WHERE UPPER(loan_code) = UPPER(?)',
+            [assignedNo]
+          );
+          createdLoanCode = loanCodeTaken ? await generateLoanCode() : assignedNo;
+        } else {
+          createdLoanCode = await generateLoanCode();
+        }
         const freqDays = freq === 'daily' ? 1 : freq === 'monthly' ? 30 : 7;
-        const fallbackOp = req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName;
-        const opName = initialLoan.operatorName?.trim() || fallbackOp;
+        const opName = initialLoan.operatorName?.trim() || '';
 
         await dbRun(
           `INSERT INTO loans (
@@ -2466,8 +2473,7 @@ export function createApiApp(): express.Express {
       const loanCode = await generateLoanCode();
       const startDate = new Date().toISOString().slice(0, 10);
       const freqDays = freq === 'daily' ? 1 : freq === 'monthly' ? 30 : 7;
-      const fallbackOp = req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName;
-      const opName = operatorName?.trim() || fallbackOp;
+      const opName = operatorName?.trim() || '';
 
       await dbRun(
         `INSERT INTO loans (
@@ -2518,20 +2524,35 @@ export function createApiApp(): express.Express {
     requireAuth(['superadmin', 'admin', 'staff']),
     wrap(async (req: AuthedRequest, res) => {
       const memberId = Number(req.params.id);
-      const { memberNo, syncLoanCode, name, fatherOrHusband, phone, email, nid, nidDocUrl, address, occupation, photoUrl } =
-        req.body as {
-          memberNo?: string;
-          syncLoanCode?: boolean;
-          name?: string;
-          fatherOrHusband?: string;
-          phone?: string;
-          email?: string;
-          nid?: string;
-          nidDocUrl?: string;
-          address?: string;
-          occupation?: string;
-          photoUrl?: string;
-        };
+      const {
+        memberNo,
+        syncLoanCode,
+        name,
+        fatherOrHusband,
+        phone,
+        email,
+        nid,
+        nidDocUrl,
+        address,
+        occupation,
+        photoUrl,
+        operatorName,
+        operatorLoanId,
+      } = req.body as {
+        memberNo?: string;
+        syncLoanCode?: boolean;
+        name?: string;
+        fatherOrHusband?: string;
+        phone?: string;
+        email?: string;
+        nid?: string;
+        nidDocUrl?: string;
+        address?: string;
+        occupation?: string;
+        photoUrl?: string;
+        operatorName?: string;
+        operatorLoanId?: number;
+      };
 
       const existing = await dbGet<{
         id: number;
@@ -2607,6 +2628,30 @@ export function createApiApp(): express.Express {
         }
       }
 
+      let updatedOperatorNote = '';
+      if (operatorName !== undefined) {
+        const cleanOp = operatorName.trim();
+        let targetLoan: { id: number; loan_code: string; operator_name: string } | undefined;
+        if (operatorLoanId && Number(operatorLoanId) > 0) {
+          targetLoan = await dbGet<{ id: number; loan_code: string; operator_name: string }>(
+            'SELECT id, loan_code, operator_name FROM loans WHERE id = ? AND member_id = ?',
+            [Number(operatorLoanId), memberId]
+          );
+        } else {
+          targetLoan = await dbGet<{ id: number; loan_code: string; operator_name: string }>(
+            `SELECT id, loan_code, operator_name FROM loans
+             WHERE member_id = ?
+             ORDER BY CASE WHEN status != 'closed' THEN 0 ELSE 1 END, id DESC
+             LIMIT 1`,
+            [memberId]
+          );
+        }
+        if (targetLoan && String(targetLoan.operator_name || '') !== cleanOp) {
+          await dbRun('UPDATE loans SET operator_name = ? WHERE id = ?', [cleanOp, targetLoan.id]);
+          updatedOperatorNote = ` (ঋণ ${targetLoan.loan_code} অপারেটর: ${targetLoan.operator_name || 'নির্ধারিত নয়'} → ${cleanOp || 'নির্ধারিত নয়'})`;
+        }
+      }
+
       await dbRun(
         `UPDATE users
          SET full_name = ?, photo_url = ?, email = COALESCE(NULLIF(?, ''), email), phone = ?
@@ -2621,10 +2666,78 @@ export function createApiApp(): express.Express {
         action: 'UPDATE_MEMBER_PROFILE',
         entityType: 'member',
         entityId: nextMemberNo,
-        details: `${nextName} (${existing.member_no}${nextMemberNo !== existing.member_no ? ` → ${nextMemberNo}` : ''}) এর প্রোফাইল তথ্য ও ছবি হালনাগাদ করা হয়েছে।`,
+        details: `${nextName} (${existing.member_no}${nextMemberNo !== existing.member_no ? ` → ${nextMemberNo}` : ''}) এর প্রোফাইল তথ্য ও ছবি হালনাগাদ করা হয়েছে${updatedOperatorNote}।`,
       });
 
       res.json({ ok: true, memberNo: nextMemberNo, photoUrl: nextPhoto, nidDocUrl: nextNidDoc });
+    })
+  );
+
+  // Admin: Permanently Delete Member & Associated Loans/Installments (frees up serial number)
+  app.delete(
+    '/api/admin/members/:id',
+    requireAuth(['superadmin', 'admin']),
+    wrap(async (req: AuthedRequest, res) => {
+      const memberId = Number(req.params.id);
+      if (!Number.isInteger(memberId) || memberId <= 0) {
+        res.status(400).json({ error: 'সঠিক গ্রাহক আইডি প্রদান করুন।' });
+        return;
+      }
+
+      const member = await dbGet<Record<string, unknown>>('SELECT * FROM members WHERE id = ?', [memberId]);
+      if (!member) {
+        res.status(404).json({ error: 'গ্রাহক পাওয়া যায়নি।' });
+        return;
+      }
+
+      const memberNo = String(member.member_no || '');
+      const memberName = String(member.name || '');
+
+      const memberLoans = await dbAll<{ id: number; loan_code: string; principal_amount: number }>(
+        'SELECT id, loan_code, principal_amount FROM loans WHERE member_id = ?',
+        [memberId]
+      );
+      const instStats = await dbGet<{ cnt: string | number }>(
+        'SELECT COUNT(*) as cnt FROM installments WHERE member_id = ?',
+        [memberId]
+      );
+      const deletedInstallmentsCount = Number(instStats?.cnt || 0);
+
+      await dbRun('DELETE FROM installments WHERE member_id = ?', [memberId]);
+      await dbRun('DELETE FROM payment_requests WHERE member_id = ?', [memberId]);
+      await dbRun('DELETE FROM notifications WHERE member_id = ?', [memberId]);
+      await dbRun('DELETE FROM loans WHERE member_id = ?', [memberId]);
+      // Only remove the portal user matched by member_no username so other records sharing a phone stay safe
+      if (memberNo) {
+        await dbRun(
+          "DELETE FROM users WHERE role = 'member' AND LOWER(COALESCE(username, '')) = LOWER(?)",
+          [memberNo]
+        );
+      }
+      await dbRun('DELETE FROM members WHERE id = ?', [memberId]);
+
+      await logAudit({
+        actorEmail: req.auth!.email || req.auth!.username,
+        actorName: req.auth!.fullName,
+        actorRole: req.auth!.role,
+        action: 'DELETE_MEMBER',
+        entityType: 'member',
+        entityId: memberNo,
+        details: `গ্রাহক ${memberName} (${memberNo}) সহ ${memberLoans.length}টি ঋণ ও ${deletedInstallmentsCount}টি কিস্তি স্থায়ীভাবে মুছে ফেলা হয়েছে। সিরিয়াল নম্বর ${memberNo} পুনরায় ব্যবহারের জন্য খালি হয়েছে।`,
+        beforeObj: {
+          member,
+          loans: memberLoans,
+          installmentCount: deletedInstallmentsCount,
+        },
+      });
+
+      res.json({
+        ok: true,
+        deletedMemberNo: memberNo,
+        deletedLoansCount: memberLoans.length,
+        deletedInstallmentsCount,
+        message: `গ্রাহক ${memberName} (${memberNo}) সম্পূর্ণ মুছে ফেলা হয়েছে। সিরিয়াল নম্বর ${memberNo} এখন পুনরায় ব্যবহার করা যাবে।`,
+      });
     })
   );
 

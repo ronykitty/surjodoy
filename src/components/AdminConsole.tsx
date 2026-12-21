@@ -62,7 +62,7 @@ import {
 import { CLIENT_DEFAULT_SITE_CONTENT } from '../lib/defaultSiteContent';
 import { compressImageToDataUrl } from '../lib/imageUpload';
 import { buildInstallmentReminderWhatsAppUrl, getNextDueCountdown } from '../lib/installmentReminder';
-import { ParsedLedgerRow, extractTextFromPdfFile, parseLedgerTextToRows } from '../lib/pdfImport';
+import type { ParsedLedgerRow } from '../lib/pdfImport';
 import { SUPABASE_URL, checkSupabaseConnectivity } from '../lib/supabase';
 import {
   AuditLogRecord,
@@ -127,6 +127,82 @@ interface AdminConsoleProps {
   onLogout: () => void;
   onBackHome: () => void;
   onOpenInvestorPortal: () => void;
+}
+
+const CUSTOM_OPERATOR_SENTINEL = '__CUSTOM_OPERATOR__';
+
+function OperatorSelect({
+  value,
+  onChange,
+  options,
+  required = false,
+  allowClear = false,
+  className = 'w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg',
+}: {
+  value: string;
+  onChange: (nextVal: string) => void;
+  options: string[];
+  required?: boolean;
+  allowClear?: boolean;
+  className?: string;
+}) {
+  const [customMode, setCustomMode] = useState(false);
+  const trimmed = value.trim();
+  const mergedOptions = useMemo(() => {
+    const set = new Set<string>(options);
+    if (trimmed) set.add(trimmed);
+    return Array.from(set);
+  }, [options, trimmed]);
+
+  if (customMode) {
+    return (
+      <div className="flex items-center gap-1.5">
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          required={required}
+          placeholder="অপারেটরের নাম লিখুন"
+          className={`${className} flex-1`}
+        />
+        <button
+          type="button"
+          onClick={() => setCustomMode(false)}
+          className="px-2 py-1.5 text-[11px] font-medium text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 whitespace-nowrap"
+          title="ড্রপডাউন তালিকায় ফিরে যান"
+        >
+          তালিকা
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <select
+      value={value}
+      required={required}
+      onChange={(e) => {
+        const next = e.target.value;
+        if (next === CUSTOM_OPERATOR_SENTINEL) {
+          onChange('');
+          setCustomMode(true);
+        } else {
+          onChange(next);
+        }
+      }}
+      className={className}
+    >
+      <option value="">
+        {allowClear ? '— নির্ধারিত নয় (প্রকল্প সরাসরি) —' : '— অপারেটর নির্বাচন করুন —'}
+      </option>
+      {mergedOptions.map((op) => (
+        <option key={op} value={op}>
+          {op}
+        </option>
+      ))}
+      <option value={CUSTOM_OPERATOR_SENTINEL}>+ অন্যান্য (নিজে লিখুন)</option>
+    </select>
+  );
 }
 
 export function AdminConsole({
@@ -286,7 +362,11 @@ export function AdminConsole({
     address: '',
     occupation: '',
     photoUrl: '',
+    operatorName: '',
+    operatorLoanId: 0,
   });
+  const [confirmDeleteMemberTarget, setConfirmDeleteMemberTarget] = useState<MemberRecord | null>(null);
+  const [deletingMember, setDeletingMember] = useState(false);
   const [memberCredReveal, setMemberCredReveal] = useState<{
     memberNo: string;
     phone: string;
@@ -640,6 +720,7 @@ export function AdminConsole({
   };
 
   const openMemberProfile = (m: MemberRecord) => {
+    const primaryLoan = (m.loans || []).find((l) => l.status !== 'closed') || (m.loans || [])[0];
     setDetailMember(m);
     setProfileLoanFilter('all');
     setEditingMemberProfile(false);
@@ -657,6 +738,8 @@ export function AdminConsole({
       address: m.address || '',
       occupation: m.occupation || '',
       photoUrl: m.photo_url || '',
+      operatorName: primaryLoan?.operator_name || '',
+      operatorLoanId: primaryLoan?.id || 0,
     });
   };
 
@@ -720,6 +803,19 @@ export function AdminConsole({
     for (const m of members) {
       for (const l of m.loans || []) {
         const op = (l.operator_name || l.guarantor_name || '').trim();
+        if (op) set.add(op);
+      }
+    }
+    return Array.from(set);
+  }, [members]);
+
+  // Clean dropdown list containing only official operators & previously saved operator_name values (no guarantors)
+  const dropdownOperators = useMemo(() => {
+    const set = new Set<string>();
+    for (const op of operatorOptions) set.add(op);
+    for (const m of members) {
+      for (const l of m.loans || []) {
+        const op = (l.operator_name || '').trim();
         if (op) set.add(op);
       }
     }
@@ -837,7 +933,7 @@ export function AdminConsole({
       if (memRes.ok) {
         const memData: MemberRecord[] = await memRes.json();
         setMembers(memData);
-        setDetailMember((prev) => (prev ? memData.find((x) => Number(x.id) === Number(prev.id)) || prev : null));
+        setDetailMember((prev) => (prev ? memData.find((x) => Number(x.id) === Number(prev.id)) || null : null));
       }
       if (invRes.ok) {
         const invData: InvestorRecord[] = await invRes.json();
@@ -1091,6 +1187,10 @@ export function AdminConsole({
   const handleCreateMember = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError('');
+    if (Number(newMember.principalAmount) > 0 && !newMember.operatorName.trim()) {
+      setModalError('অনুগ্রহ করে ড্রপডাউন থেকে কিস্তি অপারেটর নির্বাচন করুন।');
+      return;
+    }
     setSubmittingAction(true);
     try {
       const res = await fetch('/api/admin/members', {
@@ -1226,6 +1326,10 @@ export function AdminConsole({
     e.preventDefault();
     if (!issueLoanMember) return;
     setModalError('');
+    if (!newLoanForm.operatorName.trim()) {
+      setModalError('অনুগ্রহ করে ড্রপডাউন থেকে কিস্তি অপারেটর নির্বাচন করুন।');
+      return;
+    }
     setSubmittingAction(true);
     try {
       const res = await fetch(`/api/admin/members/${issueLoanMember.id}/loans`, {
@@ -1282,21 +1386,79 @@ export function AdminConsole({
     setProfileActionMsg('');
     setSubmittingAction(true);
     try {
+      const payload =
+        editMemberForm.operatorLoanId > 0
+          ? editMemberForm
+          : {
+              memberNo: editMemberForm.memberNo,
+              syncLoanCode: editMemberForm.syncLoanCode,
+              name: editMemberForm.name,
+              fatherOrHusband: editMemberForm.fatherOrHusband,
+              phone: editMemberForm.phone,
+              email: editMemberForm.email,
+              nid: editMemberForm.nid,
+              nidDocUrl: editMemberForm.nidDocUrl,
+              address: editMemberForm.address,
+              occupation: editMemberForm.occupation,
+              photoUrl: editMemberForm.photoUrl,
+            };
       const res = await fetch(`/api/admin/members/${detailMember.id}`, {
         method: 'PATCH',
         headers: authHeaders,
-        body: JSON.stringify(editMemberForm),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         setEditingMemberProfile(false);
         await refreshAll();
-        setProfileActionMsg('গ্রাহকের প্রোফাইল ও ছবি সংরক্ষিত হয়েছে।');
+        setProfileActionMsg('গ্রাহকের প্রোফাইল, অপারেটর ও ছবি সংরক্ষিত হয়েছে।');
       } else {
         setProfileActionMsg(data.error || 'তথ্য সংরক্ষণ করা যায়নি।');
       }
     } finally {
       setSubmittingAction(false);
+    }
+  };
+
+  const handleDeleteMember = async (member: MemberRecord) => {
+    setDeletingMember(true);
+    setGlobalActionMsg('');
+    setProfileActionMsg('');
+    try {
+      const res = await fetch(`/api/admin/members/${member.id}`, {
+        method: 'DELETE',
+        headers: authHeaders,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setConfirmDeleteMemberTarget(null);
+        if (detailMember?.id === member.id) {
+          setDetailMember(null);
+        }
+        await refreshAll();
+        setGlobalActionMsg(
+          data.message ||
+            `গ্রাহক ${member.name} (${member.member_no}) সম্পূর্ণ মুছে ফেলা হয়েছে। সিরিয়াল নম্বর ${member.member_no} এখন পুনরায় ব্যবহার করা যাবে।`
+        );
+      } else {
+        const errMsg = data.error || 'গ্রাহক মুছে ফেলা যায়নি।';
+        if (detailMember?.id === member.id) {
+          setProfileActionMsg(errMsg);
+        } else {
+          setGlobalActionMsg(errMsg);
+        }
+        setConfirmDeleteMemberTarget(null);
+      }
+    } catch {
+      const errMsg = 'সার্ভারের সাথে সংযোগ বিচ্ছিন্ন।';
+      if (detailMember?.id === member.id) {
+        setProfileActionMsg(errMsg);
+      } else {
+        setGlobalActionMsg(errMsg);
+      }
+      setConfirmDeleteMemberTarget(null);
+    } finally {
+      setDeletingMember(false);
     }
   };
 
@@ -1970,6 +2132,7 @@ export function AdminConsole({
     setImportingPdf(true);
     setImportStatusMsg('');
     try {
+      const { extractTextFromPdfFile, parseLedgerTextToRows } = await import('../lib/pdfImport');
       const raw = file.name.toLowerCase().endsWith('.pdf')
         ? await extractTextFromPdfFile(file)
         : await file.text();
@@ -1986,7 +2149,8 @@ export function AdminConsole({
     }
   };
 
-  const handleParseTextNow = () => {
+  const handleParseTextNow = async () => {
+    const { parseLedgerTextToRows } = await import('../lib/pdfImport');
     const parsed = parseLedgerTextToRows(importRawText, forceBijoy);
     setParsedRows(parsed.rows);
     setImportStatusMsg(
@@ -4350,6 +4514,17 @@ export function AdminConsole({
                           >
                             <Printer className="w-4 h-4" />
                           </button>
+                          {isAdminAccess && (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteMemberTarget(m)}
+                              className="p-2 text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg"
+                              aria-label="গ্রাহক মুছুন"
+                              title="গ্রাহক সম্পূর্ণ মুছুন ও সিরিয়াল নম্বর খালি করুন"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -4560,6 +4735,16 @@ export function AdminConsole({
                                 >
                                   <Printer className="w-3.5 h-3.5" />
                                 </button>
+                                {isAdminAccess && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteMemberTarget(m)}
+                                    className="px-2 py-1.5 text-[11px] text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-md"
+                                    title="গ্রাহক সম্পূর্ণ মুছুন ও সিরিয়াল নম্বর খালি করুন"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -8063,14 +8248,14 @@ export function AdminConsole({
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-slate-600 mb-1">কিস্তি অপারেটর (মাঠ তত্ত্বাবধায়ক)</label>
-                    <input
-                      type="text"
-                      list="surjodoy-operators-list"
+                    <label className="block text-slate-600 mb-1">
+                      কিস্তি অপারেটর (মাঠ তত্ত্বাবধায়ক){Number(newMember.principalAmount) > 0 ? ' *' : ''}
+                    </label>
+                    <OperatorSelect
                       value={newMember.operatorName}
-                      onChange={(e) => setNewMember({ ...newMember, operatorName: e.target.value })}
-                      placeholder="যেমন: মোঃ ফয়সাল বা প্রকল্প সরাসরি"
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                      onChange={(val) => setNewMember({ ...newMember, operatorName: val })}
+                      options={dropdownOperators}
+                      required={Number(newMember.principalAmount) > 0}
                     />
                   </div>
                   <div>
@@ -8385,14 +8570,12 @@ export function AdminConsole({
               })()}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-600 mb-1">কিস্তি অপারেটর</label>
-                  <input
-                    type="text"
-                    list="surjodoy-operators-list"
+                  <label className="block text-slate-600 mb-1">কিস্তি অপারেটর *</label>
+                  <OperatorSelect
                     value={newLoanForm.operatorName}
-                    onChange={(e) => setNewLoanForm({ ...newLoanForm, operatorName: e.target.value })}
-                    placeholder="যেমন: মোঃ ফয়সাল বা প্রকল্প সরাসরি"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                    onChange={(val) => setNewLoanForm({ ...newLoanForm, operatorName: val })}
+                    options={dropdownOperators}
+                    required
                   />
                 </div>
                 <div>
@@ -8887,6 +9070,17 @@ export function AdminConsole({
                       {editingMemberProfile ? 'বাতিল' : 'তথ্য ও ছবি এডিট'}
                     </button>
                   )}
+                  {isAdminAccess && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteMemberTarget(detailMember)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100"
+                      title="গ্রাহক ও তার সকল ঋণ সম্পূর্ণ মুছে সিরিয়াল নম্বর খালি করুন"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      গ্রাহক মুছুন
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setDetailMember(null)}
@@ -9042,6 +9236,20 @@ export function AdminConsole({
                           <span>আইডি বদলালে প্রথম ঋণ কোডও আপডেট করুন</span>
                         </label>
                       </div>
+                      {editMemberForm.operatorLoanId > 0 && (
+                        <div className="sm:col-span-3">
+                          <label className="block text-slate-600 mb-1">
+                            কিস্তি অপারেটর পরিবর্তন করুন (চলমান/সর্বশেষ ঋণের জন্য)
+                          </label>
+                          <OperatorSelect
+                            value={editMemberForm.operatorName}
+                            onChange={(val) => setEditMemberForm({ ...editMemberForm, operatorName: val })}
+                            options={dropdownOperators}
+                            allowClear
+                            className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                      )}
                       <div className="sm:col-span-3 flex flex-wrap items-center justify-between gap-2 p-2 bg-white border border-slate-200 rounded-lg">
                         <span className="text-slate-700 font-medium">গ্রাহকের NID / কাগজপত্রের ছবি</span>
                         <div className="flex items-center gap-2">
@@ -9398,11 +9606,11 @@ export function AdminConsole({
                                   </div>
                                   <div>
                                     <label className="block text-[11px] text-slate-600 mb-0.5">কিস্তি অপারেটর</label>
-                                    <input
-                                      type="text"
-                                      list="surjodoy-operators-list"
+                                    <OperatorSelect
                                       value={editingLoan.operatorName}
-                                      onChange={(e) => setEditingLoan({ ...editingLoan, operatorName: e.target.value })}
+                                      onChange={(val) => setEditingLoan({ ...editingLoan, operatorName: val })}
+                                      options={dropdownOperators}
+                                      allowClear
                                       className="w-full px-2 py-1.5 bg-white border border-slate-300 rounded"
                                     />
                                   </div>
@@ -10822,6 +11030,75 @@ export function AdminConsole({
           <span>সব মেনু</span>
         </button>
       </nav>
+
+      {/* Permanent Member Delete Confirmation Modal */}
+      {confirmDeleteMemberTarget && (() => {
+        const targetLoans = confirmDeleteMemberTarget.loans || [];
+        const targetInsts = confirmDeleteMemberTarget.recentInstallments || [];
+        return (
+          <div className="fixed inset-0 z-[70] bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl border border-red-200 w-full max-w-md shadow-2xl overflow-hidden">
+              <div className="px-5 py-4 bg-red-50 border-b border-red-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-red-800 font-bold text-sm">
+                  <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
+                  <span>গ্রাহক স্থায়ীভাবে মুছে ফেলুন</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={deletingMember}
+                  onClick={() => setConfirmDeleteMemberTarget(null)}
+                  className="p-1 text-red-700 hover:bg-red-100 rounded-lg"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-5 space-y-3 text-xs text-slate-700 leading-relaxed">
+                <p>
+                  আপনি কি নিশ্চিতভাবে{' '}
+                  <strong className="text-slate-900">{confirmDeleteMemberTarget.name}</strong> (সিরিয়াল:{' '}
+                  <strong className="font-mono text-[#0B5D38]">{confirmDeleteMemberTarget.member_no}</strong>) এর
+                  সম্পূর্ণ রেকর্ড মুছে ফেলতে চান?
+                </p>
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1 text-[11px]">
+                  <div>
+                    • সংশ্লিষ্ট ঋণ: <strong>{toBanglaDigits(targetLoans.length)}টি</strong>
+                  </div>
+                  <div>
+                    • সংশ্লিষ্ট কিস্তি রেকর্ড: <strong>{toBanglaDigits(targetInsts.length)}টি</strong>
+                  </div>
+                  <div className="text-emerald-800 font-semibold pt-1">
+                    ✓ মুছে ফেললে সিরিয়াল নম্বর{' '}
+                    <span className="font-mono">{confirmDeleteMemberTarget.member_no}</span> খালি হয়ে যাবে এবং
+                    নতুন এন্ট্রিতে পুনরায় ব্যবহার করা যাবে।
+                  </div>
+                </div>
+                <p className="text-[11px] text-red-700 font-medium">
+                  সতর্কতা: এই কাজটি পূর্বাবস্থায় ফেরানো যাবে না। অডিট লগে এই মুছে ফেলার রেকর্ড সংরক্ষিত থাকবে।
+                </p>
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    disabled={deletingMember}
+                    onClick={() => setConfirmDeleteMemberTarget(null)}
+                    className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+                  >
+                    বাতিল করুন
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingMember}
+                    onClick={() => handleDeleteMember(confirmDeleteMemberTarget)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg disabled:opacity-60"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    {deletingMember ? 'মুছে ফেলা হচ্ছে...' : 'হ্যাঁ, সম্পূর্ণ মুছুন'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

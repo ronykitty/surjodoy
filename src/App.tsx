@@ -1,10 +1,91 @@
-import { useEffect, useState } from 'react';
-import { AdminConsole } from './components/AdminConsole';
-import { InvestorPortal } from './components/InvestorPortal';
-import { MemberPortal } from './components/MemberPortal';
+import { Component, type ErrorInfo, type ReactNode, Suspense, lazy, useEffect, useState } from 'react';
 import { OfflineIndicator } from './components/PWAInstallPrompt';
 import { PublicPortal } from './components/PublicPortal';
 import { AuthUser } from './types';
+
+const AdminConsole = lazy(() =>
+  import('./components/AdminConsole').then((m) => ({ default: m.AdminConsole }))
+);
+const InvestorPortal = lazy(() =>
+  import('./components/InvestorPortal').then((m) => ({ default: m.InvestorPortal }))
+);
+const MemberPortal = lazy(() =>
+  import('./components/MemberPortal').then((m) => ({ default: m.MemberPortal }))
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center bg-[#F5F8F6] px-6 text-center">
+      <div className="w-11 h-11 rounded-full border-4 border-emerald-200 border-t-[#064B32] animate-spin mb-4" />
+      <p className="text-base font-semibold text-[#064B32]">সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প</p>
+      <p className="text-xs text-[#68776F] mt-1">ড্যাশবোর্ড লোড হচ্ছে, অনুগ্রহ করে অপেক্ষা করুন...</p>
+    </div>
+  );
+}
+
+class AppErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'অপ্রত্যাশিত ত্রুটি ঘটেছে।' };
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo) {
+    // Handled gracefully by fallback UI
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-[#F5F8F6] px-4">
+          <div className="max-w-md w-full rounded-2xl border border-emerald-200 bg-white p-6 text-center shadow-sm space-y-4">
+            <h2 className="text-lg font-bold text-[#064B32]">অ্যাপ চালু করতে সমস্যা হয়েছে</h2>
+            <p className="text-sm text-[#68776F] leading-relaxed">
+              পুরনো ক্যাশ বা সাময়িক সংযোগ সমস্যার কারণে পেজটি লোড হয়নি। নিচের বাটনে ক্লিক করে পুনরায় চালু করুন।
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="rounded-lg bg-[#064B32] px-4 py-2 text-sm font-semibold text-white hover:bg-[#043B29]"
+              >
+                পুনরায় লোড করুন
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    if ('serviceWorker' in navigator) {
+                      const regs = await navigator.serviceWorker.getRegistrations();
+                      await Promise.all(regs.map((r) => r.unregister()));
+                    }
+                    if ('caches' in window) {
+                      const keys = await caches.keys();
+                      await Promise.all(keys.map((k) => caches.delete(k)));
+                    }
+                  } catch {
+                    // Ignore cleanup errors
+                  }
+                  window.location.href = '/';
+                }}
+                className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-[#064B32] hover:bg-emerald-100"
+              >
+                ক্যাশ পরিষ্কার করুন
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 type RouteView = 'public' | 'admin' | 'investor' | 'member';
 
@@ -139,65 +220,57 @@ export default function App() {
     navigateTo('public', '/');
   };
 
-  if (view === 'admin') {
-    return (
-      <>
-        <AdminConsole
-          authUser={authUser}
-          authToken={authToken}
-          onAuthSuccess={handleAuthSuccess}
-          onUserUpdated={handleUserUpdated}
-          onLogout={handleLogout}
-          onBackHome={() => navigateTo('public', '/')}
-          onOpenInvestorPortal={() => navigateTo('investor', '/investor')}
-        />
-        <OfflineIndicator />
-      </>
-    );
-  }
-
-  if (view === 'investor' && authToken && authUser) {
-    return (
-      <>
-        <InvestorPortal
-          authToken={authToken}
-          authUser={authUser}
-          onLogout={handleLogout}
-          onBackHome={() => navigateTo('public', '/')}
-        />
-        <OfflineIndicator />
-      </>
-    );
-  }
-
-  if (view === 'member' && authToken && authUser) {
-    return (
-      <>
-        <MemberPortal
-          authToken={authToken}
-          authUser={authUser}
-          onLogout={handleLogout}
-          onBackHome={() => navigateTo('public', '/')}
-          onUserUpdated={handleUserUpdated}
-        />
-        <OfflineIndicator />
-      </>
-    );
-  }
-
   return (
-    <>
-      <PublicPortal
-        authUser={authUser}
-        authToken={authToken}
-        initialTrackQuery={trackQuery}
-        onAuthSuccess={handleAuthSuccess}
-        onLogout={handleLogout}
-        onNavigateAdmin={() => navigateTo('admin', '/admin')}
-        onNavigateInvestor={() => navigateTo('investor', '/investor')}
-        onNavigateMember={() => navigateTo('member', '/member')}
-      />
-      <OfflineIndicator />
-    </>
+    <AppErrorBoundary>
+      {view === 'admin' ? (
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <AdminConsole
+            authUser={authUser}
+            authToken={authToken}
+            onAuthSuccess={handleAuthSuccess}
+            onUserUpdated={handleUserUpdated}
+            onLogout={handleLogout}
+            onBackHome={() => navigateTo('public', '/')}
+            onOpenInvestorPortal={() => navigateTo('investor', '/investor')}
+          />
+          <OfflineIndicator />
+        </Suspense>
+      ) : view === 'investor' && authToken && authUser ? (
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <InvestorPortal
+            authToken={authToken}
+            authUser={authUser}
+            onLogout={handleLogout}
+            onBackHome={() => navigateTo('public', '/')}
+          />
+          <OfflineIndicator />
+        </Suspense>
+      ) : view === 'member' && authToken && authUser ? (
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <MemberPortal
+            authToken={authToken}
+            authUser={authUser}
+            onLogout={handleLogout}
+            onBackHome={() => navigateTo('public', '/')}
+            onUserUpdated={handleUserUpdated}
+          />
+          <OfflineIndicator />
+        </Suspense>
+      ) : (
+        <>
+          <PublicPortal
+            authUser={authUser}
+            authToken={authToken}
+            initialTrackQuery={trackQuery}
+            onAuthSuccess={handleAuthSuccess}
+            onLogout={handleLogout}
+            onNavigateAdmin={() => navigateTo('admin', '/admin')}
+            onNavigateInvestor={() => navigateTo('investor', '/investor')}
+            onNavigateMember={() => navigateTo('member', '/member')}
+          />
+          <OfflineIndicator />
+        </>
+      )}
+    </AppErrorBoundary>
   );
 }
