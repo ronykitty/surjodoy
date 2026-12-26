@@ -4904,7 +4904,7 @@ export function AdminConsole({
                           ভিজিটর ও সদস্য অ্যাক্টিভিটি সারসংক্ষেপ
                         </h3>
                         <p className="text-xs text-slate-500 mt-0.5">
-                          কতজন গ্রাহক ও ভিজিটর প্রতিদিন সাইটে আসছেন এবং সদস্যরা লগইন করে কী করছেন তার লাইভ হিসাব
+                          অ্যাডমিন ও স্টাফদের ভিজিট বাদ দিয়ে শুধু সাধারণ ভিজিটর ও গ্রাহকদের লাইভ লগইন/অ্যাক্টিভিটি হিসাব
                         </p>
                       </div>
                       {totalDeviceCount > 0 && (
@@ -9885,6 +9885,20 @@ export function AdminConsole({
                     )}
                   </div>
                 </div>
+                {teamRoleFilter === 'member' && (
+                  <div className="px-5 py-3 bg-emerald-50/70 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
+                    <span>
+                      সদস্যদের ৬-সংখ্যার পিন তৈরি, রিসেট, আনলক, স্লিপ প্রিন্ট ও QR কার্ড <strong>সদস্য তালিকা</strong> অংশে আরও সহজে পাওয়া যাবে।
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('members')}
+                      className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg whitespace-nowrap"
+                    >
+                      সদস্য ও পিন ব্যবস্থাপনায় যান →
+                    </button>
+                  </div>
+                )}
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs text-left">
                     <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">

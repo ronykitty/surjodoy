@@ -745,6 +745,14 @@ export function createApiApp(): express.Express {
   app.post(
     '/api/public/visit',
     wrap(async (req, res) => {
+      const authHeader = req.headers.authorization || '';
+      if (authHeader.startsWith('Bearer ')) {
+        const tokenPayload = verifyToken(authHeader.slice(7).trim());
+        if (tokenPayload && tokenPayload.role !== 'member') {
+          res.json({ ok: true, skipped: true });
+          return;
+        }
+      }
       const { visitorKey, page } = (req.body || {}) as { visitorKey?: string; page?: string };
       const cleanKey = typeof visitorKey === 'string' ? visitorKey.trim() : '';
       if (!/^[a-zA-Z0-9_-]{8,80}$/.test(cleanKey)) {
@@ -1503,6 +1511,22 @@ export function createApiApp(): express.Express {
         transactions,
         fundSummary,
       });
+    })
+  );
+
+  // Admin: Remove staff/admin browser's own past anonymous visits from visitor analytics
+  app.post(
+    '/api/admin/visitor-analytics/exclude-self',
+    requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
+    wrap(async (req, res) => {
+      const { visitorKey } = (req.body || {}) as { visitorKey?: string };
+      const cleanKey = typeof visitorKey === 'string' ? visitorKey.trim() : '';
+      if (!/^[a-zA-Z0-9_-]{8,80}$/.test(cleanKey)) {
+        res.status(400).json({ ok: false });
+        return;
+      }
+      await dbRun('DELETE FROM site_visits WHERE visitor_key = ?', [cleanKey]);
+      res.json({ ok: true });
     })
   );
 

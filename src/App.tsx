@@ -191,10 +191,49 @@ export default function App() {
     };
   }, [authToken]);
 
-  // Anonymous daily visitor ping (excludes /admin so staff browsing does not skew counts)
+  // Mark staff/admin devices and remove their own past anonymous visits from customer analytics
+  useEffect(() => {
+    const isStaffRole = Boolean(
+      authUser && ['superadmin', 'admin', 'staff', 'viewer', 'investor'].includes(authUser.role)
+    );
+    const isErpRole = Boolean(
+      authUser && ['superadmin', 'admin', 'staff', 'viewer'].includes(authUser.role)
+    );
+    try {
+      if (view === 'admin' || isStaffRole) {
+        window.localStorage.setItem('surjodoy_staff_device', '1');
+      }
+      if (isErpRole && authToken) {
+        const visitorKey = window.localStorage.getItem('surjodoy_visitor_id') || '';
+        const scrubKey = `surjodoy_self_scrubbed:${authUser!.id}`;
+        if (
+          /^[a-zA-Z0-9_-]{8,80}$/.test(visitorKey) &&
+          window.sessionStorage.getItem(scrubKey) !== '1'
+        ) {
+          window.sessionStorage.setItem(scrubKey, '1');
+          void fetch('/api/admin/visitor-analytics/exclude-self', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${authToken}`,
+            },
+            body: JSON.stringify({ visitorKey }),
+          }).catch(() => {});
+        }
+      }
+    } catch {
+      // Ignore storage / network errors
+    }
+  }, [view, authUser, authToken]);
+
+  // Anonymous daily visitor ping (strictly excludes admin/staff/investor browsers)
   useEffect(() => {
     if (view === 'admin') return;
+    if (authUser && authUser.role !== 'member') return;
     try {
+      if (window.localStorage.getItem('surjodoy_staff_device') === '1' && authUser?.role !== 'member') {
+        return;
+      }
       const storageKey = 'surjodoy_visitor_id';
       let visitorKey = window.localStorage.getItem(storageKey) || '';
       if (!/^[a-zA-Z0-9_-]{8,80}$/.test(visitorKey)) {
@@ -208,16 +247,18 @@ export default function App() {
       const pingSessionKey = `surjodoy_visit_ping:${pagePath}:${new Date().toISOString().slice(0, 10)}`;
       if (window.sessionStorage.getItem(pingSessionKey) === '1') return;
       window.sessionStorage.setItem(pingSessionKey, '1');
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (authToken) headers.Authorization = `Bearer ${authToken}`;
       void fetch('/api/public/visit', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ visitorKey, page: pagePath }),
         keepalive: true,
       }).catch(() => {});
     } catch {
       // Ignore storage / network errors for analytics ping
     }
-  }, [view, trackQuery]);
+  }, [view, trackQuery, authUser, authToken]);
 
   const navigateTo = (nextView: RouteView, path: string) => {
     if (window.location.pathname !== path) {
