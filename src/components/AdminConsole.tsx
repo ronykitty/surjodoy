@@ -98,6 +98,7 @@ import {
   currentYmDhaka,
   formatBanglaMonthYm,
 } from './Charts';
+import { CredentialSheetModal } from './CredentialSheetModal';
 import { LoanClearanceModal } from './LoanClearanceModal';
 import { PaidDueSeal, SurjodoyAutoSeal } from './OfficialSeal';
 import { PrintModal, PrintableReceiptData } from './PrintModal';
@@ -752,6 +753,8 @@ export function AdminConsole({
   const isBulkPinPrinting = Boolean(bulkPinModalOpen && bulkPinResult?.slips.length);
   const [qrScannerOpen, setQrScannerOpen] = useState(false);
   const [nocTarget, setNocTarget] = useState<{ member: MemberRecord; loan: LoanRecord } | null>(null);
+  const [credSheetOpen, setCredSheetOpen] = useState(false);
+  const [credSheetTab, setCredSheetTab] = useState<'members' | 'investors'>('members');
   const qrHandledRef = useRef(false);
 
   const isStaffAccess =
@@ -5369,7 +5372,7 @@ export function AdminConsole({
 
                 {/* Printable Collection Table */}
                 <div
-                  id={!printData && !detailInvestor && !isBulkPinPrinting && !nocTarget && activeTab === 'collection' ? 'print-surface' : undefined}
+                  id={!printData && !detailInvestor && !isBulkPinPrinting && !nocTarget && !credSheetOpen && activeTab === 'collection' ? 'print-surface' : undefined}
                   className="print-a4 bg-white border border-slate-200 rounded-xl overflow-hidden"
                 >
                   <div className="hidden print:flex items-center justify-between p-4 border-b-2 border-[#0B5D38]">
@@ -5782,17 +5785,30 @@ export function AdminConsole({
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {isAdminAccess && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBulkPinError('');
-                          setBulkPinModalOpen(true);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0B5D38] bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors whitespace-nowrap"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        সবার পাসওয়ার্ড ও স্লিপ
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCredSheetTab('members');
+                            setCredSheetOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors whitespace-nowrap"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          পাসওয়ার্ড শীট
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBulkPinError('');
+                            setBulkPinModalOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0B5D38] bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors whitespace-nowrap"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          সবার পাসওয়ার্ড ও স্লিপ
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"
@@ -6573,6 +6589,17 @@ export function AdminConsole({
                 </div>
                 {['superadmin', 'admin'].includes(authUser.role) && (
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCredSheetTab('investors');
+                        setCredSheetOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#0B5D38] bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg whitespace-nowrap shrink-0"
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      পাসওয়ার্ড শীট
+                    </button>
                     <button
                       type="button"
                       onClick={handleRecalculateInvestorShares}
@@ -7832,7 +7859,7 @@ export function AdminConsole({
                 )}
               </div>
 
-              <div id={!printData && !detailInvestor && !isBulkPinPrinting ? 'print-surface' : undefined} className="print-a4 bg-white border border-slate-200 rounded-xl p-8 space-y-6">
+              <div id={!printData && !detailInvestor && !isBulkPinPrinting && !credSheetOpen ? 'print-surface' : undefined} className="print-a4 bg-white border border-slate-200 rounded-xl p-8 space-y-6">
                 <div className="flex items-start justify-between border-b-2 border-[#0B5D38] pb-4">
                   <div>
                     <img
@@ -8485,7 +8512,7 @@ export function AdminConsole({
 
                 {/* Printable A4 Audit Log Surface */}
                 <div
-                  id={!printData && !detailInvestor && !isBulkPinPrinting ? 'print-surface' : undefined}
+                  id={!printData && !detailInvestor && !isBulkPinPrinting && !credSheetOpen ? 'print-surface' : undefined}
                   className="print-a4 bg-white border border-slate-200 rounded-xl overflow-hidden"
                 >
                   {/* Print-Only Official Header */}
@@ -12844,7 +12871,7 @@ export function AdminConsole({
             }}
           >
             <div
-              id={!printData && !isBulkPinPrinting && !nocTarget && activeTab !== 'reports' && activeTab !== 'audit' && activeTab !== 'collection' ? 'print-surface' : undefined}
+              id={!printData && !isBulkPinPrinting && !nocTarget && !credSheetOpen && activeTab !== 'reports' && activeTab !== 'audit' && activeTab !== 'collection' ? 'print-surface' : undefined}
               className="print-a4 bg-white rounded-2xl border border-slate-200 w-full max-w-3xl overflow-hidden shadow-2xl max-h-[92dvh] flex flex-col"
             >
               <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-start justify-between gap-3 shrink-0">
@@ -13761,6 +13788,17 @@ export function AdminConsole({
         loan={nocTarget?.loan || null}
         onClose={() => setNocTarget(null)}
       />
+      {isAdminAccess && (
+        <CredentialSheetModal
+          open={credSheetOpen}
+          initialTab={credSheetTab}
+          authToken={authToken}
+          onClose={() => setCredSheetOpen(false)}
+          onDataChanged={() => {
+            void refreshAll();
+          }}
+        />
+      )}
 
       {/* Sticky Mobile Bottom Quick Navigation Bar (< 1024px) */}
       <nav

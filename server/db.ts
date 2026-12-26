@@ -522,6 +522,7 @@ const REQUIRED_PG_COLUMNS: Array<{
   { table: 'users', column: 'locked_until', alterSql: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TEXT;' },
   { table: 'users', column: 'pin_issued_at', alterSql: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS pin_issued_at TEXT;' },
   { table: 'users', column: 'pin_issued_by', alterSql: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS pin_issued_by TEXT;' },
+  { table: 'users', column: 'issued_cred_enc', alterSql: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS issued_cred_enc TEXT;' },
   {
     table: 'users',
     column: 'is_hidden',
@@ -650,6 +651,7 @@ async function initPostgresSchemaAndSeed(): Promise<boolean> {
       locked_until TEXT,
       pin_issued_at TEXT,
       pin_issued_by TEXT,
+      issued_cred_enc TEXT,
       is_hidden INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
@@ -1341,6 +1343,7 @@ function initSqliteSchemaAndSeed(): void {
       locked_until TEXT,
       pin_issued_at TEXT,
       pin_issued_by TEXT,
+      issued_cred_enc TEXT,
       is_hidden INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -1565,6 +1568,7 @@ function initSqliteSchemaAndSeed(): void {
   ensureSqliteColumn(db, 'users', 'locked_until', 'TEXT');
   ensureSqliteColumn(db, 'users', 'pin_issued_at', 'TEXT');
   ensureSqliteColumn(db, 'users', 'pin_issued_by', 'TEXT');
+  ensureSqliteColumn(db, 'users', 'issued_cred_enc', 'TEXT');
   ensureSqliteColumn(db, 'users', 'is_hidden', 'INTEGER NOT NULL DEFAULT 0');
   ensureSqliteColumn(db, 'members', 'nid_doc_url', "TEXT DEFAULT ''");
   ensureSqliteColumn(db, 'loans', 'notes', "TEXT DEFAULT ''");

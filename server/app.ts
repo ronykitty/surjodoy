@@ -38,6 +38,40 @@ const SESSION_SECRET =
     : crypto.randomBytes(32).toString('hex'));
 const SUPERADMIN_EMAIL = 'burhanuddinrony@gmail.com';
 
+const PIN_VAULT_SECRET =
+  process.env.PIN_VAULT_KEY?.trim() ||
+  process.env.SESSION_SECRET?.trim() ||
+  SESSION_SECRET;
+const PIN_VAULT_KEY_BUF = crypto
+  .createHash('sha256')
+  .update(`surjodoy-pin-vault:${PIN_VAULT_SECRET}`)
+  .digest();
+
+function encryptIssuedCredential(plain: string): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', PIN_VAULT_KEY_BUF, iv);
+  const enc = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `v1:${iv.toString('hex')}:${tag.toString('hex')}:${enc.toString('hex')}`;
+}
+
+function decryptIssuedCredential(payload: string | null | undefined): string | null {
+  if (!payload || typeof payload !== 'string' || !payload.startsWith('v1:')) return null;
+  try {
+    const parts = payload.split(':');
+    if (parts.length !== 4) return null;
+    const iv = Buffer.from(parts[1], 'hex');
+    const tag = Buffer.from(parts[2], 'hex');
+    const enc = Buffer.from(parts[3], 'hex');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', PIN_VAULT_KEY_BUF, iv);
+    decipher.setAuthTag(tag);
+    const out = Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+    return out || null;
+  } catch {
+    return null;
+  }
+}
+
 interface SessionPayload {
   userId: number;
   email: string;
@@ -540,7 +574,7 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      await dbRun('UPDATE users SET password_hash = ? WHERE id = ?', [
+      await dbRun('UPDATE users SET password_hash = ?, issued_cred_enc = NULL WHERE id = ?', [
         hashPassword(newPassword),
         dbUser.id,
       ]);
@@ -3147,17 +3181,18 @@ export function createApiApp(): express.Express {
 
       const issuedAt = new Date().toISOString();
       const issuedBy = isSuperActor(req.auth) ? 'প্রকল্প অফিস' : req.auth!.fullName;
+      const encryptedCred = encryptIssuedCredential(rawPassword);
 
       if (existingUser) {
         await dbRun(
-          'UPDATE users SET password_hash = ?, full_name = ?, photo_url = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL, pin_issued_at = ?, pin_issued_by = ? WHERE id = ?',
-          [hashed, member.name, member.photo_url || '', issuedAt, issuedBy, existingUser.id]
+          'UPDATE users SET password_hash = ?, full_name = ?, photo_url = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL, pin_issued_at = ?, pin_issued_by = ?, issued_cred_enc = ? WHERE id = ?',
+          [hashed, member.name, member.photo_url || '', issuedAt, issuedBy, encryptedCred, existingUser.id]
         );
         invalidateAuthUserCache(existingUser.id);
       } else {
         await dbRun(
-          `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by)
-           VALUES (?, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL, ?, ?)`,
+          `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by, issued_cred_enc)
+           VALUES (?, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL, ?, ?, ?)`,
           [
             member.email || null,
             member.member_no.toLowerCase(),
@@ -3167,6 +3202,7 @@ export function createApiApp(): express.Express {
             member.photo_url || '',
             issuedAt,
             issuedBy,
+            encryptedCred,
           ]
         );
         invalidateAuthUserCache();
@@ -3319,20 +3355,21 @@ export function createApiApp(): express.Express {
 
         const pin = generateSixDigitPin();
         const hashed = hashPassword(pin);
+        const encryptedPin = encryptIssuedCredential(pin);
 
         if (matchedUser) {
           await dbRun(
-            'UPDATE users SET password_hash = ?, full_name = ?, photo_url = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL, pin_issued_at = ?, pin_issued_by = ? WHERE id = ?',
-            [hashed, m.name, m.photo_url || '', bulkIssuedAt, bulkIssuedBy, matchedUser.id]
+            'UPDATE users SET password_hash = ?, full_name = ?, photo_url = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL, pin_issued_at = ?, pin_issued_by = ?, issued_cred_enc = ? WHERE id = ?',
+            [hashed, m.name, m.photo_url || '', bulkIssuedAt, bulkIssuedBy, encryptedPin, matchedUser.id]
           );
         } else {
           const insertedPhone = m.phone?.trim() || null;
           const insertedEmail = m.email?.trim() || null;
           try {
             const newId = await dbInsert(
-              `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by)
-               VALUES (?, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL, ?, ?)`,
-              [insertedEmail, m.member_no.toLowerCase(), insertedPhone, hashed, m.name, m.photo_url || '', bulkIssuedAt, bulkIssuedBy]
+              `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by, issued_cred_enc)
+               VALUES (?, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL, ?, ?, ?)`,
+              [insertedEmail, m.member_no.toLowerCase(), insertedPhone, hashed, m.name, m.photo_url || '', bulkIssuedAt, bulkIssuedBy, encryptedPin]
             );
             const created = {
               id: newId,
@@ -3347,9 +3384,9 @@ export function createApiApp(): express.Express {
             // Retry without email in case duplicate member email collides with UNIQUE constraint
             try {
               const newId = await dbInsert(
-                `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by)
-                 VALUES (NULL, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL, ?, ?)`,
-                [m.member_no.toLowerCase(), insertedPhone, hashed, m.name, m.photo_url || '', bulkIssuedAt, bulkIssuedBy]
+                `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by, issued_cred_enc)
+                 VALUES (NULL, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL, ?, ?, ?)`,
+                [m.member_no.toLowerCase(), insertedPhone, hashed, m.name, m.photo_url || '', bulkIssuedAt, bulkIssuedBy, encryptedPin]
               );
               const created = {
                 id: newId,
@@ -4640,11 +4677,12 @@ export function createApiApp(): express.Express {
       }
 
       const hashed = hashPassword(rawPassword);
+      const encryptedCred = encryptIssuedCredential(rawPassword);
       const issuedAt = new Date().toISOString();
       const issuedBy = isSuperActor(req.auth) ? 'প্রকল্প অফিস' : req.auth!.fullName;
       const userId = await dbInsert(
-        `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, pin_issued_at, pin_issued_by)
-         VALUES (?, ?, ?, ?, ?, 'investor', ?, '{"investorPortal":true}', 1, ?, ?)`,
+        `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, pin_issued_at, pin_issued_by, issued_cred_enc)
+         VALUES (?, ?, ?, ?, ?, 'investor', ?, '{"investorPortal":true}', 1, ?, ?, ?)`,
         [
           email?.trim() || null,
           finalUsername,
@@ -4654,6 +4692,7 @@ export function createApiApp(): express.Express {
           photoUrl?.trim() || '',
           issuedAt,
           issuedBy,
+          encryptedCred,
         ]
       );
 
@@ -4727,20 +4766,30 @@ export function createApiApp(): express.Express {
 
       const newPassword = customPassword?.trim() || `SRJ@${Math.floor(100000 + Math.random() * 899999)}`;
       const hashed = hashPassword(newPassword);
+      const encryptedCred = encryptIssuedCredential(newPassword);
       const issuedAt = new Date().toISOString();
       const issuedBy = isSuperActor(req.auth) ? 'প্রকল্প অফিস' : req.auth!.fullName;
 
       if (inv.user_id) {
+        const linkedUser = await dbGet<{ role: string; is_hidden?: number; email?: string | null }>(
+          'SELECT role, is_hidden, email FROM users WHERE id = ?',
+          [inv.user_id]
+        );
+        const allowVault =
+          linkedUser &&
+          linkedUser.role === 'investor' &&
+          Number(linkedUser.is_hidden || 0) === 0 &&
+          linkedUser.email?.toLowerCase() !== SUPERADMIN_EMAIL;
         await dbRun(
-          'UPDATE users SET password_hash = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL, pin_issued_at = ?, pin_issued_by = ? WHERE id = ?',
-          [hashed, issuedAt, issuedBy, inv.user_id]
+          'UPDATE users SET password_hash = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL, pin_issued_at = ?, pin_issued_by = ?, issued_cred_enc = ? WHERE id = ?',
+          [hashed, issuedAt, issuedBy, allowVault ? encryptedCred : null, inv.user_id]
         );
         invalidateAuthUserCache(inv.user_id);
       } else {
         const uid = await dbInsert(
-          `INSERT INTO users (username, password_hash, full_name, role, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by)
-           VALUES (?, ?, ?, 'investor', '{"investorPortal":true}', 1, 0, NULL, ?, ?)`,
-          [inv.username, hashed, inv.full_name, issuedAt, issuedBy]
+          `INSERT INTO users (username, password_hash, full_name, role, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by, issued_cred_enc)
+           VALUES (?, ?, ?, 'investor', '{"investorPortal":true}', 1, 0, NULL, ?, ?, ?)`,
+          [inv.username, hashed, inv.full_name, issuedAt, issuedBy, encryptedCred]
         );
         await dbRun('UPDATE investors SET user_id = ? WHERE id = ?', [uid, inv.id]);
       }
@@ -4756,6 +4805,127 @@ export function createApiApp(): express.Express {
       });
 
       res.json({ username: inv.username, generatedPassword: newPassword, pinIssuedAt: issuedAt, pinIssuedBy: issuedBy });
+    })
+  );
+
+  // Admin & Superadmin ONLY: Encrypted Credential Sheet for Member & Investor Passcodes (NEVER includes superadmin/admin/staff/viewer/hidden)
+  app.get(
+    '/api/admin/credential-sheet',
+    requireAuth(['superadmin', 'admin']),
+    wrap(async (req: AuthedRequest, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.setHeader('Pragma', 'no-cache');
+
+      const [members, investors, users] = await Promise.all([
+        dbAll<{
+          id: number;
+          member_no: string;
+          name: string;
+          phone: string;
+          address: string;
+        }>('SELECT id, member_no, name, phone, address FROM members ORDER BY id ASC'),
+        dbAll<{
+          id: number;
+          user_id: number | null;
+          investor_code: string;
+          full_name: string;
+          username: string;
+          phone: string;
+        }>('SELECT id, user_id, investor_code, full_name, username, phone FROM investors ORDER BY id ASC'),
+        dbAll<{
+          id: number;
+          email: string | null;
+          username: string | null;
+          phone: string | null;
+          role: string;
+          is_hidden: number | null;
+          password_hash: string | null;
+          issued_cred_enc: string | null;
+          pin_issued_at: string | null;
+          pin_issued_by: string | null;
+          locked_until: string | null;
+        }>(
+          `SELECT id, email, username, phone, role, is_hidden, password_hash, issued_cred_enc, pin_issued_at, pin_issued_by, locked_until
+           FROM users
+           WHERE LOWER(COALESCE(role, '')) IN ('member', 'investor')
+             AND COALESCE(is_hidden, 0) = 0
+             AND LOWER(COALESCE(email, '')) != LOWER(?)`,
+          [SUPERADMIN_EMAIL]
+        ),
+      ]);
+
+      const memberUsersByUsername = new Map<string, (typeof users)[number]>();
+      const memberUsersByPhone = new Map<string, (typeof users)[number]>();
+      const investorUsersById = new Map<number, (typeof users)[number]>();
+      const investorUsersByUsername = new Map<string, (typeof users)[number]>();
+
+      for (const u of users) {
+        if (u.role === 'member') {
+          if (u.username) memberUsersByUsername.set(u.username.toLowerCase(), u);
+          if (u.phone) memberUsersByPhone.set(u.phone.trim(), u);
+        } else if (u.role === 'investor') {
+          investorUsersById.set(Number(u.id), u);
+          if (u.username) investorUsersByUsername.set(u.username.toLowerCase(), u);
+        }
+      }
+
+      const nowMs = Date.now();
+      const memberRows = members.map((m) => {
+        const u =
+          memberUsersByUsername.get(m.member_no.toLowerCase()) ||
+          (m.phone ? memberUsersByPhone.get(m.phone.trim()) : undefined);
+        const currentPassword = u?.issued_cred_enc ? decryptIssuedCredential(u.issued_cred_enc) : null;
+        const lockedMs = u?.locked_until ? Date.parse(u.locked_until) : NaN;
+        return {
+          type: 'member' as const,
+          id: Number(m.id),
+          code: m.member_no,
+          name: m.name,
+          phone: m.phone || '',
+          loginId: m.member_no,
+          hasPassword: Boolean(u?.password_hash),
+          currentPassword,
+          pinIssuedAt: u?.pin_issued_at || null,
+          pinIssuedBy: u?.pin_issued_by || null,
+          isLocked: Number.isFinite(lockedMs) && lockedMs > nowMs,
+        };
+      });
+
+      const investorRows = investors.map((inv) => {
+        const u =
+          (inv.user_id ? investorUsersById.get(Number(inv.user_id)) : undefined) ||
+          (inv.username ? investorUsersByUsername.get(inv.username.toLowerCase()) : undefined);
+        const currentPassword = u?.issued_cred_enc ? decryptIssuedCredential(u.issued_cred_enc) : null;
+        return {
+          type: 'investor' as const,
+          id: Number(inv.id),
+          code: inv.investor_code,
+          name: inv.full_name,
+          phone: inv.phone || '',
+          loginId: inv.username || inv.phone || '',
+          hasPassword: Boolean(u?.password_hash),
+          currentPassword,
+          pinIssuedAt: u?.pin_issued_at || null,
+          pinIssuedBy: u?.pin_issued_by || null,
+          isLocked: false,
+        };
+      });
+
+      await logAudit({
+        actorEmail: req.auth!.email || req.auth!.username,
+        actorName: req.auth!.fullName,
+        actorRole: req.auth!.role,
+        action: 'VIEW_CREDENTIAL_SHEET',
+        entityType: 'security',
+        entityId: 'credential_sheet',
+        details: 'অফিস পাসওয়ার্ড ও পিন রেজিস্টার শীট দেখা হয়েছে (শুধু গ্রাহক ও বিনিয়োগকারী)।',
+      });
+
+      res.json({
+        members: memberRows,
+        investors: investorRows,
+        vaultConfigured: Boolean(process.env.PIN_VAULT_KEY || process.env.SESSION_SECRET || process.env.POSTGRES_URL || process.env.DATABASE_URL),
+      });
     })
   );
 
@@ -5618,16 +5788,22 @@ export function createApiApp(): express.Express {
       if (password && password.trim().length >= 6) {
         const issuedAt = new Date().toISOString();
         const issuedBy = isSuperActor(req.auth) ? 'প্রকল্প অফিস' : req.auth!.fullName;
+        const nextRole = role || target.role;
+        const storeVault =
+          (nextRole === 'member' || nextRole === 'investor') &&
+          Number(target.is_hidden || 0) === 0 &&
+          target.email?.toLowerCase() !== SUPERADMIN_EMAIL;
         await dbRun(
-          'UPDATE users SET full_name = ?, role = ?, is_active = ?, permissions_json = ?, password_hash = ?, failed_login_attempts = 0, locked_until = NULL, pin_issued_at = ?, pin_issued_by = ? WHERE id = ?',
+          'UPDATE users SET full_name = ?, role = ?, is_active = ?, permissions_json = ?, password_hash = ?, failed_login_attempts = 0, locked_until = NULL, pin_issued_at = ?, pin_issued_by = ?, issued_cred_enc = ? WHERE id = ?',
           [
             nextName,
-            role || target.role,
+            nextRole,
             isActive !== undefined ? isActive : target.is_active,
             permissions ? JSON.stringify(permissions) : target.permissions_json || '{}',
             hashPassword(password.trim()),
             issuedAt,
             issuedBy,
+            storeVault ? encryptIssuedCredential(password.trim()) : null,
             targetId,
           ]
         );
@@ -5752,9 +5928,13 @@ export function createApiApp(): express.Express {
 
       const issuedAt = new Date().toISOString();
       const issuedBy = isSuperActor(req.auth) ? 'প্রকল্প অফিস' : req.auth!.fullName;
+      const storeVault =
+        (target.role === 'member' || target.role === 'investor') &&
+        Number(target.is_hidden || 0) === 0 &&
+        target.email?.toLowerCase() !== SUPERADMIN_EMAIL;
       await dbRun(
-        'UPDATE users SET password_hash = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL, pin_issued_at = ?, pin_issued_by = ? WHERE id = ?',
-        [hashPassword(nextPass), issuedAt, issuedBy, target.id]
+        'UPDATE users SET password_hash = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL, pin_issued_at = ?, pin_issued_by = ?, issued_cred_enc = ? WHERE id = ?',
+        [hashPassword(nextPass), issuedAt, issuedBy, storeVault ? encryptIssuedCredential(nextPass) : null, target.id]
       );
       invalidateAuthUserCache(target.id);
 
