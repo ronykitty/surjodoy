@@ -734,6 +734,7 @@ export function AdminConsole({
   const [bulkPinModalOpen, setBulkPinModalOpen] = useState(false);
   const [bulkPinMode, setBulkPinMode] = useState<'missing' | 'all'>('missing');
   const [bulkPinLoading, setBulkPinLoading] = useState(false);
+  const [bulkPinProgress, setBulkPinProgress] = useState<{ done: number; total: number } | null>(null);
   const [bulkPinError, setBulkPinError] = useState('');
   const [bulkPinResult, setBulkPinResult] = useState<{
     mode: string;
@@ -2104,26 +2105,91 @@ export function AdminConsole({
     if (!isAdminAccess) return;
     setBulkPinLoading(true);
     setBulkPinError('');
+    setBulkPinResult(null);
     try {
-      const res = await fetch('/api/admin/members/bulk-generate-credentials', {
-        method: 'POST',
-        headers: authHeaders,
-        body: JSON.stringify({ mode: bulkPinMode }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setBulkPinError(data.error || 'পাসওয়ার্ড তৈরি করা যায়নি।');
+      const targetMembers =
+        bulkPinMode === 'all'
+          ? members
+          : members.filter((m) => !m.hasPin);
+
+      if (targetMembers.length === 0) {
+        setBulkPinResult({
+          mode: bulkPinMode,
+          generatedCount: 0,
+          skippedExistingCount: members.length,
+          skippedConflictCount: 0,
+          slips: [],
+        });
         return;
       }
-      setBulkPinResult(data);
-      if (data.generatedCount > 0) {
-        setGlobalActionMsg(`${toBanglaDigits(data.generatedCount)} জন সদস্যের ৬ সংখ্যার লগইন পিন তৈরি হয়েছে।`);
+
+      const CHUNK_SIZE = 15;
+      const allSlips: Array<{
+        memberId: number;
+        memberNo: string;
+        name: string;
+        phone: string;
+        address: string;
+        operatorName: string;
+        pin: string;
+      }> = [];
+      let skippedExistingCount = 0;
+      let skippedConflictCount = 0;
+
+      setBulkPinProgress({ done: 0, total: targetMembers.length });
+
+      for (let i = 0; i < targetMembers.length; i += CHUNK_SIZE) {
+        const chunk = targetMembers.slice(i, i + CHUNK_SIZE);
+        const res = await fetch('/api/admin/members/bulk-generate-credentials', {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            mode: bulkPinMode,
+            memberIds: chunk.map((m) => m.id),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setBulkPinError(
+            data.error || `পাসওয়ার্ড তৈরি করা যায়নি (কোড: ${res.status})। ইতিমধ্যে ${toBanglaDigits(allSlips.length)} জন সম্পন্ন হয়েছে।`
+          );
+          if (allSlips.length > 0) {
+            setBulkPinResult({
+              mode: bulkPinMode,
+              generatedCount: allSlips.length,
+              skippedExistingCount,
+              skippedConflictCount,
+              slips: allSlips,
+            });
+            await refreshAll();
+          }
+          return;
+        }
+        if (Array.isArray(data.slips)) allSlips.push(...data.slips);
+        skippedExistingCount += Number(data.skippedExistingCount || 0);
+        skippedConflictCount += Number(data.skippedConflictCount || 0);
+        setBulkPinProgress({
+          done: Math.min(i + chunk.length, targetMembers.length),
+          total: targetMembers.length,
+        });
+      }
+
+      setBulkPinResult({
+        mode: bulkPinMode,
+        generatedCount: allSlips.length,
+        skippedExistingCount,
+        skippedConflictCount,
+        slips: allSlips,
+      });
+      if (allSlips.length > 0) {
+        setGlobalActionMsg(`${toBanglaDigits(allSlips.length)} জন সদস্যের ৬ সংখ্যার লগইন পিন তৈরি ও পাসওয়ার্ড শীটে সংরক্ষিত হয়েছে।`);
         await refreshAll();
       }
     } catch {
       setBulkPinError('সার্ভারে সংযোগ করা যায়নি।');
     } finally {
       setBulkPinLoading(false);
+      setBulkPinProgress(null);
     }
   };
 
@@ -14028,7 +14094,11 @@ export function AdminConsole({
                     className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-60"
                   >
                     <KeyRound className="w-3.5 h-3.5" />
-                    {bulkPinLoading ? 'তৈরি হচ্ছে...' : '৬ সংখ্যার পিন তৈরি করুন'}
+                    {bulkPinLoading
+                      ? bulkPinProgress
+                        ? `তৈরি হচ্ছে (${toBanglaDigits(bulkPinProgress.done)}/${toBanglaDigits(bulkPinProgress.total)})...`
+                        : 'তৈরি হচ্ছে...'
+                      : '৬ সংখ্যার পিন তৈরি করুন'}
                   </button>
 
                   {bulkPinResult && bulkPinResult.slips.length > 0 && (

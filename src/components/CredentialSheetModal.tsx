@@ -69,6 +69,9 @@ export function CredentialSheetModal({
   const [revealAll, setRevealAll] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
   const [resettingKey, setResettingKey] = useState('');
+  const [bulkLoading, setBulkLoading] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
+  const [confirmBulkAll, setConfirmBulkAll] = useState(false);
 
   useEffect(() => {
     setTab(initialTab);
@@ -112,6 +115,8 @@ export function CredentialSheetModal({
       setQuery('');
       setStatusMsg('');
       setError('');
+      setBulkProgress(null);
+      setConfirmBulkAll(false);
     }
   }, [open, authToken]);
 
@@ -211,6 +216,94 @@ export function CredentialSheetModal({
     }
   };
 
+  const handleBulkGenerate = async (mode: 'unvaulted' | 'all') => {
+    if (!authToken) return;
+    setBulkLoading(true);
+    setConfirmBulkAll(false);
+    setError('');
+    setStatusMsg('');
+    try {
+      if (tab === 'investors') {
+        const res = await fetch('/api/admin/investors/bulk-generate-credentials', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({ mode }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setError(data.error || `পাসওয়ার্ড তৈরি করা যায়নি (কোড: ${res.status})।`);
+          return;
+        }
+        const gen = Number(data.generatedCount || 0);
+        setStatusMsg(
+          gen > 0
+            ? `সফলভাবে ${toBanglaDigits(gen)} জন বিনিয়োগকারীর পাসওয়ার্ড তৈরি ও শীটে সংরক্ষিত হয়েছে।`
+            : 'সব বিনিয়োগকারীর পাসওয়ার্ড ইতিমধ্যেই শীটে সংরক্ষিত আছে।'
+        );
+        await loadSheet();
+        onDataChanged?.();
+        return;
+      }
+
+      // Members: process in safe chunks of 15 so large lists never hit serverless timeouts
+      const targetMembers =
+        mode === 'all' ? members : members.filter((m) => !m.currentPassword);
+      if (targetMembers.length === 0) {
+        setStatusMsg('সব গ্রাহকের ৬ সংখ্যার পিন ইতিমধ্যেই শীটে সংরক্ষিত আছে।');
+        return;
+      }
+
+      const CHUNK_SIZE = 15;
+      let totalGenerated = 0;
+      let totalSkipped = 0;
+      setBulkProgress({ done: 0, total: targetMembers.length });
+
+      for (let i = 0; i < targetMembers.length; i += CHUNK_SIZE) {
+        const chunk = targetMembers.slice(i, i + CHUNK_SIZE);
+        const res = await fetch('/api/admin/members/bulk-generate-credentials', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({
+            mode,
+            memberIds: chunk.map((m) => m.id),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setError(data.error || `পিন তৈরিতে সমস্যা হয়েছে (কোড: ${res.status})। ইতিমধ্যে ${toBanglaDigits(totalGenerated)} জন সম্পন্ন হয়েছে।`);
+          await loadSheet();
+          onDataChanged?.();
+          return;
+        }
+        totalGenerated += Number(data.generatedCount || 0);
+        totalSkipped += Number(data.skippedConflictCount || 0);
+        setBulkProgress({
+          done: Math.min(i + chunk.length, targetMembers.length),
+          total: targetMembers.length,
+        });
+      }
+
+      setStatusMsg(
+        `সফলভাবে ${toBanglaDigits(totalGenerated)} জন গ্রাহকের ৬ সংখ্যার পিন তৈরি ও এই শীটে সংরক্ষিত হয়েছে।${
+          totalSkipped > 0 ? ` (${toBanglaDigits(totalSkipped)}টি নম্বর সংঘাতের কারণে বাদ গেছে)` : ''
+        }`
+      );
+      await loadSheet();
+      onDataChanged?.();
+    } catch {
+      setError('সার্ভারের সাথে সংযোগ বিচ্ছিন্ন হয়েছে। আবার চেষ্টা করুন।');
+    } finally {
+      setBulkLoading(false);
+      setBulkProgress(null);
+    }
+  };
+
   const handleDownloadCsv = () => {
     const header = ['ধরন', 'কোড', 'নাম', 'মোবাইল', 'লগইন আইডি', 'বর্তমান পাসওয়ার্ড/পিন', 'ইস্যুর তারিখ', 'ইস্যুকারী'];
     const lines = [
@@ -267,7 +360,7 @@ export function CredentialSheetModal({
               অফিস পাসওয়ার্ড ও পিন রেজিস্টার শীট
             </h2>
             <p className="text-xs text-slate-600">
-              শুধু <strong>অ্যাডমিন ও সুপার অ্যাডমিন</strong> এর জন্য · গ্রাহক ও বিনিয়োগকারীদের বর্তমান চালু পাসওয়ার্ড/পিন এনক্রিপ্টেড অবস্থায় সংরক্ষিত থাকে
+              শুধু <strong>অ্যাডমিনের</strong> জন্য · গ্রাহক ও বিনিয়োগকারীদের বর্তমান চালু পাসওয়ার্ড/পিন এনক্রিপ্টেড অবস্থায় সংরক্ষিত থাকে
             </p>
           </div>
           <div className="no-print flex flex-wrap items-center gap-2">
@@ -388,8 +481,85 @@ export function CredentialSheetModal({
             </div>
           </div>
 
+          {/* One-Click Bulk Generation Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50/60 border border-emerald-200 rounded-lg px-3 py-2">
+            <div className="text-[11px] text-emerald-950 font-medium">
+              {bulkLoading && bulkProgress ? (
+                <span>
+                  তৈরি হচ্ছে: <strong className="font-mono">{toBanglaDigits(bulkProgress.done)} / {toBanglaDigits(bulkProgress.total)}</strong> জন... (বন্ধ করবেন না)
+                </span>
+              ) : (
+                <span>
+                  <strong>এক ক্লিকে সবার {tab === 'members' ? '৬ সংখ্যার পিন' : 'পাসওয়ার্ড'}:</strong>{' '}
+                  {stats.missing > 0
+                    ? `${toBanglaDigits(stats.missing)} জনকে নতুন করে এই শীটে যুক্ত করতে পারবেন।`
+                    : 'সবার বর্তমান তথ্য এই শীটে সংরক্ষিত আছে।'}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {stats.missing > 0 && (
+                <button
+                  type="button"
+                  disabled={bulkLoading || loading}
+                  onClick={() => handleBulkGenerate('unvaulted')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-60 whitespace-nowrap"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  {bulkLoading
+                    ? 'তৈরি হচ্ছে...'
+                    : `বাকি ${toBanglaDigits(stats.missing)} জনকে এক ক্লিকে দিন`}
+                </button>
+              )}
+              {confirmBulkAll ? (
+                <>
+                  <span className="text-[11px] font-semibold text-amber-900">
+                    সবার ({toBanglaDigits(stats.total)} জন) পুরোনো পিন বদলাবে — নিশ্চিত?
+                  </span>
+                  <button
+                    type="button"
+                    disabled={bulkLoading || loading}
+                    onClick={() => handleBulkGenerate('all')}
+                    className="px-2.5 py-1.5 text-[11px] font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg disabled:opacity-60"
+                  >
+                    হ্যাঁ, সবাইকে নতুন দিন
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bulkLoading}
+                    onClick={() => setConfirmBulkAll(false)}
+                    className="px-2 py-1.5 text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 rounded-lg"
+                  >
+                    বাতিল
+                  </button>
+                </>
+              ) : (
+                stats.total > 0 && (
+                  <button
+                    type="button"
+                    disabled={bulkLoading || loading}
+                    onClick={() => setConfirmBulkAll(true)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 bg-white hover:bg-amber-50 border border-amber-300 rounded-lg disabled:opacity-60 whitespace-nowrap"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    সবাইকে নতুন রিসেট
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+
+          {bulkLoading && bulkProgress && (
+            <div className="w-full h-2 bg-emerald-100 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#0B5D38] transition-all duration-200"
+                style={{ width: `${Math.round((bulkProgress.done / Math.max(1, bulkProgress.total)) * 100)}%` }}
+              />
+            </div>
+          )}
+
           <div className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-            <strong>নোট:</strong> এই আপডেটের আগে দেওয়া পুরোনো পাসওয়ার্ডগুলো একবার <strong>&quot;নতুন দিন&quot;</strong> ক্লিক করে তৈরি করলেই স্থায়ীভাবে এই শীটে সংরক্ষিত থাকবে এবং যেকোনো সময় দেখা ও পাঠানো যাবে। সুপার অ্যাডমিন, অ্যাডমিন ও স্টাফদের নিজস্ব পাসওয়ার্ড কখনোই এখানে দেখানো হয় না।
+            <strong>নোট:</strong> এই আপডেটের আগে দেওয়া পুরোনো পাসওয়ার্ডগুলো একবার ওপরে <strong>&quot;বাকিদের এক ক্লিকে দিন&quot;</strong> বা পাশে <strong>&quot;নতুন দিন&quot;</strong> ক্লিক করলেই স্থায়ীভাবে এই শীটে সংরক্ষিত থাকবে এবং যেকোনো সময় দেখা ও পাঠানো যাবে। অ্যাডমিন ও স্টাফদের নিজস্ব পাসওয়ার্ড কখনোই এখানে দেখানো হয় না।
           </div>
 
           {error && (

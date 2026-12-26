@@ -3282,13 +3282,26 @@ export function createApiApp(): express.Express {
   );
 
   // Admin: Bulk Generate 6-Digit PINs for Members & Return One-Time Printable Slips
+  // Supports optional chunked `memberIds` (<= 50) so large lists never hit serverless timeouts.
   app.post(
     '/api/admin/members/bulk-generate-credentials',
     requireAuth(['superadmin', 'admin']),
     wrap(async (req: AuthedRequest, res) => {
-      const mode = req.body?.mode === 'all' ? 'all' : 'missing';
+      const rawMode = String(req.body?.mode || 'missing');
+      const mode: 'all' | 'missing' | 'unvaulted' =
+        rawMode === 'all' ? 'all' : rawMode === 'unvaulted' ? 'unvaulted' : 'missing';
+      const rawIds = Array.isArray(req.body?.memberIds) ? req.body.memberIds : null;
+      const requestedIds = rawIds
+        ? Array.from(
+            new Set(
+              rawIds
+                .map((x: unknown) => Number(x))
+                .filter((n: number) => Number.isInteger(n) && n > 0)
+            )
+          ).slice(0, 50)
+        : null;
 
-      const allMembers = await dbAll<{
+      type MemberRow = {
         id: number;
         member_no: string;
         name: string;
@@ -3296,7 +3309,20 @@ export function createApiApp(): express.Express {
         email: string;
         address: string;
         photo_url: string;
-      }>('SELECT id, member_no, name, phone, email, address, photo_url FROM members ORDER BY id ASC');
+      };
+
+      const allMembers: MemberRow[] =
+        requestedIds && requestedIds.length > 0
+          ? await dbAll<MemberRow>(
+              `SELECT id, member_no, name, phone, email, address, photo_url
+               FROM members
+               WHERE id IN (${requestedIds.map(() => '?').join(',')})
+               ORDER BY id ASC`,
+              requestedIds
+            )
+          : await dbAll<MemberRow>(
+              'SELECT id, member_no, name, phone, email, address, photo_url FROM members ORDER BY id ASC'
+            );
 
       const existingUsers = await dbAll<{
         id: number;
@@ -3304,7 +3330,8 @@ export function createApiApp(): express.Express {
         phone: string | null;
         role: string;
         password_hash: string | null;
-      }>('SELECT id, username, phone, role, password_hash FROM users');
+        issued_cred_enc: string | null;
+      }>('SELECT id, username, phone, role, password_hash, issued_cred_enc FROM users');
 
       const loanOps = await dbAll<{ member_id: number; operator_name: string | null }>(
         'SELECT member_id, operator_name FROM loans ORDER BY id DESC'
@@ -3317,8 +3344,8 @@ export function createApiApp(): express.Express {
         }
       }
 
-      const byUsername = new Map<string, typeof existingUsers[number]>();
-      const byPhone = new Map<string, typeof existingUsers[number]>();
+      const byUsername = new Map<string, (typeof existingUsers)[number]>();
+      const byPhone = new Map<string, (typeof existingUsers)[number]>();
       for (const u of existingUsers) {
         if (u.username) byUsername.set(u.username.toLowerCase(), u);
         if (u.phone && u.phone.trim()) byPhone.set(u.phone.trim(), u);
@@ -3352,6 +3379,15 @@ export function createApiApp(): express.Express {
           skippedExistingCount += 1;
           continue;
         }
+        if (
+          mode === 'unvaulted' &&
+          matchedUser &&
+          matchedUser.password_hash &&
+          decryptIssuedCredential(matchedUser.issued_cred_enc)
+        ) {
+          skippedExistingCount += 1;
+          continue;
+        }
 
         const pin = generateSixDigitPin();
         const hashed = hashPassword(pin);
@@ -3377,6 +3413,7 @@ export function createApiApp(): express.Express {
               phone: insertedPhone,
               role: 'member',
               password_hash: hashed,
+              issued_cred_enc: encryptedPin,
             };
             byUsername.set(m.member_no.toLowerCase(), created);
             if (insertedPhone) byPhone.set(insertedPhone, created);
@@ -3394,6 +3431,7 @@ export function createApiApp(): express.Express {
                 phone: insertedPhone,
                 role: 'member',
                 password_hash: hashed,
+                issued_cred_enc: encryptedPin,
               };
               byUsername.set(m.member_no.toLowerCase(), created);
               if (insertedPhone) byPhone.set(insertedPhone, created);
@@ -4805,6 +4843,121 @@ export function createApiApp(): express.Express {
       });
 
       res.json({ username: inv.username, generatedPassword: newPassword, pinIssuedAt: issuedAt, pinIssuedBy: issuedBy });
+    })
+  );
+
+  // Admin: Bulk Generate Passwords for Investors (only investor role, never touches admin/superadmin/hidden)
+  app.post(
+    '/api/admin/investors/bulk-generate-credentials',
+    requireAuth(['superadmin', 'admin']),
+    wrap(async (req: AuthedRequest, res) => {
+      const rawMode = String(req.body?.mode || 'unvaulted');
+      const mode: 'all' | 'missing' | 'unvaulted' =
+        rawMode === 'all' ? 'all' : rawMode === 'missing' ? 'missing' : 'unvaulted';
+
+      const [investors, users] = await Promise.all([
+        dbAll<{
+          id: number;
+          user_id: number | null;
+          investor_code: string;
+          full_name: string;
+          username: string;
+          phone: string;
+        }>('SELECT id, user_id, investor_code, full_name, username, phone FROM investors ORDER BY id ASC'),
+        dbAll<{
+          id: number;
+          email: string | null;
+          username: string | null;
+          role: string;
+          is_hidden: number | null;
+          password_hash: string | null;
+          issued_cred_enc: string | null;
+        }>('SELECT id, email, username, role, is_hidden, password_hash, issued_cred_enc FROM users'),
+      ]);
+
+      const byId = new Map(users.map((u) => [Number(u.id), u]));
+      const byUsername = new Map(
+        users.filter((u) => u.username).map((u) => [String(u.username).toLowerCase(), u])
+      );
+
+      const issuedAt = new Date().toISOString();
+      const issuedBy = isSuperActor(req.auth) ? 'প্রকল্প অফিস' : req.auth!.fullName;
+      let generatedCount = 0;
+      let skippedExistingCount = 0;
+      let skippedConflictCount = 0;
+
+      for (const inv of investors) {
+        const matchedUser =
+          (inv.user_id ? byId.get(Number(inv.user_id)) : undefined) ||
+          (inv.username ? byUsername.get(inv.username.toLowerCase()) : undefined);
+
+        if (
+          matchedUser &&
+          (matchedUser.role !== 'investor' ||
+            Number(matchedUser.is_hidden || 0) === 1 ||
+            matchedUser.email?.toLowerCase() === SUPERADMIN_EMAIL)
+        ) {
+          skippedConflictCount += 1;
+          continue;
+        }
+        if (mode === 'missing' && matchedUser && matchedUser.password_hash) {
+          skippedExistingCount += 1;
+          continue;
+        }
+        if (
+          mode === 'unvaulted' &&
+          matchedUser &&
+          matchedUser.password_hash &&
+          decryptIssuedCredential(matchedUser.issued_cred_enc)
+        ) {
+          skippedExistingCount += 1;
+          continue;
+        }
+
+        const newPassword = `SRJ@${Math.floor(100000 + Math.random() * 899999)}`;
+        const hashed = hashPassword(newPassword);
+        const encryptedCred = encryptIssuedCredential(newPassword);
+
+        if (matchedUser) {
+          await dbRun(
+            'UPDATE users SET password_hash = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL, pin_issued_at = ?, pin_issued_by = ?, issued_cred_enc = ? WHERE id = ?',
+            [hashed, issuedAt, issuedBy, encryptedCred, matchedUser.id]
+          );
+          invalidateAuthUserCache(matchedUser.id);
+        } else {
+          try {
+            const uid = await dbInsert(
+              `INSERT INTO users (username, phone, password_hash, full_name, role, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by, issued_cred_enc)
+               VALUES (?, ?, ?, ?, 'investor', '{"investorPortal":true}', 1, 0, NULL, ?, ?, ?)`,
+              [inv.username, inv.phone || null, hashed, inv.full_name, issuedAt, issuedBy, encryptedCred]
+            );
+            await dbRun('UPDATE investors SET user_id = ? WHERE id = ?', [uid, inv.id]);
+          } catch {
+            skippedConflictCount += 1;
+            continue;
+          }
+        }
+        generatedCount += 1;
+      }
+
+      if (generatedCount > 0) {
+        await logAudit({
+          actorEmail: req.auth!.email || req.auth!.username,
+          actorName: req.auth!.fullName,
+          actorRole: req.auth!.role,
+          action: 'BULK_RESET_INVESTOR_PASSWORDS',
+          entityType: 'investor',
+          entityId: mode,
+          details: `${generatedCount} জন বিনিয়োগকারীর লগইন পাসওয়ার্ড একসাথে তৈরি করা হয়েছে।`,
+        });
+      }
+
+      res.json({
+        ok: true,
+        generatedCount,
+        skippedExistingCount,
+        skippedConflictCount,
+      });
     })
   );
 
