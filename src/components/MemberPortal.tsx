@@ -3,11 +3,15 @@ import {
   AlertTriangle,
   ArrowLeft,
   Camera,
+  Check,
+  Copy,
   CreditCard,
+  Download,
   KeyRound,
   LogOut,
   Printer,
   Save,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { formatBDT, formatBanglaDate, toBanglaDigits } from '../lib/bijoy';
@@ -24,8 +28,10 @@ import {
 import { CLIENT_DEFAULT_SITE_CONTENT } from '../lib/defaultSiteContent';
 import { AvatarImg } from './AvatarImg';
 import { BanglaQrCard } from './BanglaQrCard';
+import { LoanClearanceModal } from './LoanClearanceModal';
 import { PaidDueSeal, SurjodoyAutoSeal } from './OfficialSeal';
 import { PrintModal, PrintableReceiptData } from './PrintModal';
+import { QrCodeImg, downloadMemberQrPng } from './QrCodeImg';
 
 interface MemberPortalProps {
   authToken: string;
@@ -90,8 +96,10 @@ export function MemberPortal({
   const [paySubmitting, setPaySubmitting] = useState(false);
   const [payReply, setPayReply] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // Print Modal
+  // Print & NOC Clearance Modals
   const [printData, setPrintData] = useState<PrintableReceiptData | null>(null);
+  const [nocLoan, setNocLoan] = useState<LoanRecord | null>(null);
+  const [copiedPayKey, setCopiedPayKey] = useState('');
 
   useEffect(() => {
     if (!payLoan) return;
@@ -460,10 +468,32 @@ export function MemberPortal({
                 </div>
               </div>
 
-              <div className="flex items-center gap-4 self-start lg:self-center">
+              <div className="flex flex-wrap items-center gap-3 self-start lg:self-center">
                 {loans.length > 0 && (
                   <PaidDueSeal status={totalDue <= 0 ? 'paid' : 'due'} dueAmount={totalDue} />
                 )}
+                <div className="flex flex-col items-center gap-1 p-2 bg-slate-50 border border-slate-200 rounded-xl">
+                  <QrCodeImg
+                    value={`${window.location.origin}/admin?qr=${encodeURIComponent(member.member_no)}`}
+                    size={70}
+                    alt={`${member.member_no} QR কোড`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadMemberQrPng({
+                        memberNo: member.member_no,
+                        name: member.name,
+                        phone: member.phone,
+                        qrValue: `${window.location.origin}/admin?qr=${encodeURIComponent(member.member_no)}`,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#0B5D38] hover:underline"
+                  >
+                    <Download className="w-3 h-3" />
+                    QR কার্ড
+                  </button>
+                </div>
                 <SurjodoyAutoSeal refCode={member.member_no} size="sm" />
               </div>
             </div>
@@ -700,6 +730,16 @@ export function MemberPortal({
                               <Printer className="w-3.5 h-3.5" />
                               স্টেটমেন্ট
                             </button>
+                            {isClosed && (
+                              <button
+                                type="button"
+                                onClick={() => setNocLoan(loan)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#0B5D38] bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 rounded-lg"
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                                পরিশোধ সনদ (NOC)
+                              </button>
+                            )}
                             {!isClosed && (
                               <button
                                 type="button"
@@ -1007,17 +1047,66 @@ export function MemberPortal({
                       memberNo={member?.member_no}
                       loanCode={payLoan.loan_code}
                     />
-                  ) : (
-                    <div className="p-3 bg-orange-50 border border-orange-200 rounded-lg text-orange-900">
-                      {payMethod === 'bkash' && `বিকাশ নম্বর: ${siteContent.contact.bkashMerchant}`}
-                      {payMethod === 'nagad' && `নগদ নম্বর: ${siteContent.contact.nagadMerchant}`}
-                      {payMethod === 'rocket' &&
-                        `রকেট নম্বর: ${siteContent.contact.rocketMerchant || `${siteContent.contact.phone}-5`}`}
-                      {payMethod === 'bank' &&
-                        (siteContent.contact.bankDetails ||
-                          'সোনালী ব্যাংক · হিসাব: 4401201029384 (সূর্যোদয় প্রকল্প)')}
-                    </div>
-                  )}
+                  ) : (() => {
+                    const receiverVal =
+                      payMethod === 'bkash'
+                        ? siteContent.contact.bkashMerchant
+                        : payMethod === 'nagad'
+                        ? siteContent.contact.nagadMerchant
+                        : payMethod === 'rocket'
+                        ? siteContent.contact.rocketMerchant || `${siteContent.contact.phone}-5`
+                        : siteContent.contact.bankDetails ||
+                          'সোনালী ব্যাংক · হিসাব: 4401201029384 (সূর্যোদয় প্রকল্প)';
+                    const receiverLabel =
+                      payMethod === 'bkash'
+                        ? 'বিকাশ নম্বর'
+                        : payMethod === 'nagad'
+                        ? 'নগদ নম্বর'
+                        : payMethod === 'rocket'
+                        ? 'রকেট নম্বর'
+                        : 'ব্যাংক তথ্য';
+                    return (
+                      <div className="p-3 bg-orange-50 border border-orange-200 rounded-lg text-orange-950 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs">
+                            <span className="text-orange-800">{receiverLabel}: </span>
+                            <strong className="font-mono">{receiverVal}</strong>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(receiverVal);
+                              setCopiedPayKey('number');
+                              setTimeout(() => setCopiedPayKey(''), 2000);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-white border border-orange-300 rounded hover:bg-orange-100"
+                          >
+                            {copiedPayKey === 'number' ? <Check className="w-3 h-3 text-[#0B5D38]" /> : <Copy className="w-3 h-3" />}
+                            {copiedPayKey === 'number' ? 'কপি হয়েছে' : 'নম্বর কপি'}
+                          </button>
+                        </div>
+                        {member?.member_no && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-orange-200/80">
+                            <div className="text-[11px] text-orange-900">
+                              রেফারেন্সে লিখুন: <strong className="font-mono">{member.member_no}</strong>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(member.member_no);
+                                setCopiedPayKey('ref');
+                                setTimeout(() => setCopiedPayKey(''), 2000);
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-white border border-orange-300 rounded hover:bg-orange-100"
+                            >
+                              {copiedPayKey === 'ref' ? <Check className="w-3 h-3 text-[#0B5D38]" /> : <Copy className="w-3 h-3" />}
+                              {copiedPayKey === 'ref' ? 'কপি হয়েছে' : 'রেফারেন্স কপি'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="block text-slate-700 mb-1">টাকার পরিমাণ (৳)</label>
@@ -1087,6 +1176,9 @@ export function MemberPortal({
       )}
 
       {printData && <PrintModal data={printData} onClose={() => setPrintData(null)} />}
+      {nocLoan && member && (
+        <LoanClearanceModal member={member} loan={nocLoan} onClose={() => setNocLoan(null)} />
+      )}
     </div>
   );
 }

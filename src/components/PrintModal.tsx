@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Printer, Share2, X } from 'lucide-react';
+import { Download, Printer, Share2, X } from 'lucide-react';
 import { formatBDT, formatBanglaDate, formatBanglaDateTime, toBanglaDigits } from '../lib/bijoy';
+import { downloadReceiptPng, shareReceiptViaWhatsApp, type ReceiptShareData } from '../lib/receiptShare';
 import { InstallmentRecord, LoanRecord, MemberRecord } from '../types';
 import { AvatarImg } from './AvatarImg';
 import { PaidDueSeal, SurjodoyAutoSeal } from './OfficialSeal';
@@ -42,6 +43,8 @@ export function PrintModal({
   const [paidDueSealToggle, setPaidDueSealToggle] = useState(true);
   const showAutoSeal = allowSealToggle ? autoSealToggle : true;
   const showPaidDueSeal = allowSealToggle ? paidDueSealToggle : true;
+  const [sharingReceipt, setSharingReceipt] = useState(false);
+  const [shareHint, setShareHint] = useState('');
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -84,6 +87,60 @@ export function PrintModal({
     .filter(Boolean)
     .join('\n');
   const whatsappShareUrl = `https://wa.me/${bdPhone}?text=${encodeURIComponent(whatsappLines)}`;
+  const receiptSharePayload: ReceiptShareData | null =
+    data.installment && data.loan
+      ? {
+          receiptNo: data.installment.receipt_no,
+          paidAt: data.installment.paid_at,
+          memberName: data.member.name,
+          memberNo: data.member.member_no,
+          memberPhone: data.member.phone,
+          loanCode: data.loan.loan_code,
+          installmentNo: data.installment.installment_no,
+          totalInstallments: data.loan.total_installments,
+          amount: data.installment.amount,
+          paymentMethod: data.installment.payment_method,
+          trxId: data.installment.trx_id,
+          totalPaid: data.loan.paid_amount,
+          totalPayable: data.loan.total_payable,
+          remainingDue: remaining,
+          nextDueDate: data.loan.next_due_date,
+          isClosed: isLoanFullyPaid,
+          collectedBy: data.installment.collected_by,
+        }
+      : null;
+
+  const handleSmartWhatsAppShare = async () => {
+    if (!receiptSharePayload) {
+      window.open(whatsappShareUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    setSharingReceipt(true);
+    setShareHint('');
+    try {
+      const modeUsed = await shareReceiptViaWhatsApp(receiptSharePayload);
+      setShareHint(
+        modeUsed === 'native'
+          ? 'রশিদ ছবি শেয়ার করা হয়েছে।'
+          : 'রশিদ PNG ডাউনলোড হয়েছে ও WhatsApp খোলা হয়েছে — চ্যাটে ছবিটি পাঠিয়ে দিন।'
+      );
+      setTimeout(() => setShareHint(''), 5000);
+    } finally {
+      setSharingReceipt(false);
+    }
+  };
+
+  const handleDownloadPng = async () => {
+    if (!receiptSharePayload) return;
+    setSharingReceipt(true);
+    try {
+      await downloadReceiptPng(receiptSharePayload);
+      setShareHint('রশিদ PNG ছবিটি ডাউনলোড হয়েছে।');
+      setTimeout(() => setShareHint(''), 3500);
+    } finally {
+      setSharingReceipt(false);
+    }
+  };
 
   return (
     <div
@@ -150,16 +207,28 @@ export function PrintModal({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
-            <a
-              href={whatsappShareUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-emerald-900 bg-emerald-100 hover:bg-emerald-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          <div className="flex flex-wrap items-center gap-2">
+            {receiptSharePayload && (
+              <button
+                type="button"
+                disabled={sharingReceipt}
+                onClick={handleDownloadPng}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+                title="রশিদের PNG ছবি ডাউনলোড করুন"
+              >
+                <Download className="w-3.5 h-3.5 text-[#0B5D38]" />
+                রশিদ ছবি
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={sharingReceipt}
+              onClick={handleSmartWhatsAppShare}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-950 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
             >
               <Share2 className="w-3.5 h-3.5" />
-              হোয়াটসঅ্যাপ শেয়ার
-            </a>
+              {sharingReceipt ? 'তৈরি হচ্ছে...' : 'হোয়াটসঅ্যাপ শেয়ার'}
+            </button>
             <button
               type="button"
               onClick={() => window.print()}
@@ -171,13 +240,18 @@ export function PrintModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-2 text-slate-600 hover:text-red-700 bg-white border border-slate-300 rounded-lg hover:bg-red-50"
+              className="p-2 text-slate-600 hover:text-slate-900 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 ml-1"
               aria-label="বন্ধ করুন"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
+        {shareHint && (
+          <div className="no-print px-4 py-2 bg-emerald-50 border-b border-emerald-200 text-[11px] font-semibold text-[#0B5D38] text-center">
+            {shareHint}
+          </div>
+        )}
 
         {/* Printable Canvas */}
         <div className="p-3 sm:p-6 bg-slate-100 flex-1 min-h-0 overflow-auto flex justify-start md:justify-center">
