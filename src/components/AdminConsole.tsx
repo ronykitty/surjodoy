@@ -628,6 +628,7 @@ export function AdminConsole({
     title: string;
     username: string;
     password: string;
+    phone?: string;
   } | null>(null);
   const [invTxTarget, setInvTxTarget] = useState<InvestorRecord | null>(null);
   const [invTxForm, setInvTxForm] = useState({
@@ -650,14 +651,14 @@ export function AdminConsole({
   const [importStatusMsg, setImportStatusMsg] = useState('');
   const [importingPdf, setImportingPdf] = useState(false);
 
-  // Roles & Team State (Superadmin)
+  // Roles & Team State (Admin & Superadmin)
   const [newTeamUser, setNewTeamUser] = useState({
     fullName: '',
     email: '',
     username: '',
     phone: '',
     password: '',
-    role: 'staff' as 'admin' | 'staff' | 'viewer' | 'superadmin',
+    role: 'viewer' as 'admin' | 'staff' | 'viewer' | 'superadmin',
   });
 
   // Superadmin SQL & IT Console State
@@ -696,6 +697,7 @@ export function AdminConsole({
     fullName: string;
     identifier: string;
     password: string;
+    phone?: string;
   } | null>(null);
   const [confirmDeleteUserId, setConfirmDeleteUserId] = useState<number | null>(null);
   const [editingTeamUser, setEditingTeamUser] = useState<{
@@ -703,6 +705,12 @@ export function AdminConsole({
     fullName: string;
     password: string;
   } | null>(null);
+  const [showNewTeamPw, setShowNewTeamPw] = useState(false);
+  const [showEditTeamPw, setShowEditTeamPw] = useState(false);
+  const [teamRoleFilter, setTeamRoleFilter] = useState<'team' | 'all' | 'member'>('team');
+  const [copiedCredKey, setCopiedCredKey] = useState('');
+  const [bulkViewOnlyLoading, setBulkViewOnlyLoading] = useState(false);
+  const [confirmBulkViewOnly, setConfirmBulkViewOnly] = useState(false);
   const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' });
   const [pwMsg, setPwMsg] = useState('');
   const [profilePwModalOpen, setProfilePwModalOpen] = useState(false);
@@ -2279,6 +2287,18 @@ export function AdminConsole({
     }
   };
 
+  const copyCredentialText = (key: string, text: string) => {
+    try {
+      navigator.clipboard?.writeText(text);
+      setCopiedCredKey(key);
+      window.setTimeout(() => {
+        setCopiedCredKey((prev) => (prev === key ? '' : prev));
+      }, 2000);
+    } catch {
+      // Clipboard API unavailable
+    }
+  };
+
   const handleResetInvestorCreds = async (inv: InvestorRecord) => {
     const res = await fetch(`/api/admin/investors/${inv.id}/reset-credentials`, {
       method: 'POST',
@@ -2291,9 +2311,12 @@ export function AdminConsole({
         title: `${inv.full_name} — নতুন পাসওয়ার্ড`,
         username: data.username,
         password: data.generatedPassword,
+        phone: inv.phone || '',
       });
       await refreshAll();
-      setInvActionMsg(`${inv.full_name} এর নতুন পাসওয়ার্ড তৈরি হয়েছে।`);
+      setInvActionMsg(`${inv.full_name} এর নতুন পাসওয়ার্ড তৈরি হয়েছে — নিচে দেখে কপি বা WhatsApp-এ পাঠান।`);
+    } else {
+      setInvActionMsg(data.error || 'পাসওয়ার্ড তৈরি করা যায়নি।');
     }
   };
 
@@ -2821,7 +2844,8 @@ export function AdminConsole({
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
-      setNewTeamUser({ fullName: '', email: '', username: '', phone: '', password: '', role: 'staff' });
+      setNewTeamUser({ fullName: '', email: '', username: '', phone: '', password: '', role: 'viewer' });
+      setShowNewTeamPw(false);
       setTeamActionMsg('নতুন ব্যবহারকারী অ্যাকাউন্ট সফলভাবে তৈরি হয়েছে।');
       refreshAll();
     } else {
@@ -2907,10 +2931,39 @@ export function AdminConsole({
         fullName: data.fullName || '',
         identifier: data.identifier || '',
         password: data.generatedPassword,
+        phone: data.phone || '',
       });
       setTeamActionMsg(`${data.fullName || 'ব্যবহারকারী'} এর জন্য নতুন অটো-পাসওয়ার্ড তৈরি হয়েছে।`);
+      refreshAll();
     } else {
       setTeamActionMsg(data.error || 'অটো-পাসওয়ার্ড তৈরি করা যায়নি।');
+    }
+  };
+
+  const handleSetOthersViewOnly = async () => {
+    setTeamActionMsg('');
+    setBulkViewOnlyLoading(true);
+    try {
+      const res = await fetch('/api/admin/users/set-others-view-only', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      setConfirmBulkViewOnly(false);
+      if (res.ok) {
+        const cnt = Number(data.updatedCount || 0);
+        setTeamActionMsg(
+          cnt > 0
+            ? `সফলভাবে অন্যান্য ${toBanglaDigits(cnt)} জনকে ভিউ-অনলি (viewer) করা হয়েছে।`
+            : 'সব অন্যান্য অ্যাডমিন/স্টাফ ইতিমধ্যেই ভিউ-অনলি অবস্থায় আছেন।'
+        );
+        await refreshAll();
+      } else {
+        setTeamActionMsg(data.error || 'ভিউ-অনলি আপডেট করা যায়নি।');
+      }
+    } finally {
+      setBulkViewOnlyLoading(false);
     }
   };
 
@@ -3390,6 +3443,14 @@ export function AdminConsole({
                 <ArrowLeft className="w-3.5 h-3.5" />
                 {savedSuperSession ? 'সুপার অ্যাডমিনে ফিরুন' : 'লগআউট করে ফিরুন'}
               </button>
+            </div>
+          )}
+          {authUser?.role === 'viewer' && (
+            <div className="no-print bg-sky-50 border border-sky-200 rounded-xl px-4 py-3 flex items-center gap-2.5 text-xs text-sky-950">
+              <Eye className="w-4 h-4 text-sky-700 shrink-0" />
+              <span>
+                <strong>ভিউ-অনলি মোড সক্রিয়:</strong> আপনি সব হিসাব, সদস্য তালিকা, কিস্তি, বিনিয়োগ ও রিপোর্ট দেখতে পারবেন; তবে কোনো তথ্য যোগ, পরিবর্তন বা মুছতে পারবেন না।
+              </span>
             </div>
           )}
           {dataLoadError && (
@@ -6537,22 +6598,59 @@ export function AdminConsole({
               </div>
 
               {credentialReveal && (
-                <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex flex-wrap items-center justify-between gap-4">
-                  <div className="space-y-1 text-xs">
-                    <div className="font-bold text-emerald-950">{credentialReveal.title}</div>
-                    <div className="font-mono text-emerald-900">
-                      ইউজারনেম: <strong>{credentialReveal.username}</strong> · পাসওয়ার্ড:{' '}
-                      <strong>{credentialReveal.password}</strong>
-                    </div>
-                    <div className="text-emerald-700">নিরাপত্তার জন্য এই পাসওয়ার্ডটি সংরক্ষণ করে বিনিয়োগকারীকে প্রদান করুন।</div>
+                <div className="p-4 bg-emerald-50 border-2 border-emerald-300 rounded-xl space-y-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="text-sm font-bold text-emerald-950">{credentialReveal.title}</div>
+                    <button
+                      type="button"
+                      onClick={() => setCredentialReveal(null)}
+                      className="text-emerald-800 hover:text-emerald-950 shrink-0"
+                      aria-label="বন্ধ করুন"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setCredentialReveal(null)}
-                    className="px-3 py-1.5 text-xs bg-white border border-emerald-300 rounded-lg text-emerald-900"
-                  >
-                    বন্ধ করুন
-                  </button>
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-emerald-950">
+                    <span>
+                      ইউজারনেম: <strong className="font-mono px-2 py-0.5 bg-white border border-emerald-200 rounded">{credentialReveal.username}</strong>
+                    </span>
+                    <span>
+                      পাসওয়ার্ড:{' '}
+                      <strong className="font-mono text-sm px-2.5 py-0.5 bg-white border border-emerald-300 rounded text-slate-900 select-all">
+                        {credentialReveal.password}
+                      </strong>
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        copyCredentialText(
+                          'inv-cred',
+                          `সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — লগইন তথ্য\nইউজারনেম: ${credentialReveal.username}\nপাসওয়ার্ড: ${credentialReveal.password}\nওয়েবসাইট: https://surjodoy.vercel.app`
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-[#0B5D38] hover:bg-[#074227] text-white rounded-lg"
+                    >
+                      {copiedCredKey === 'inv-cred' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copiedCredKey === 'inv-cred' ? 'কপি হয়েছে' : 'কপি করুন'}
+                    </button>
+                    <a
+                      href={buildWhatsAppReceiptUrl(
+                        credentialReveal.phone,
+                        `আসসালামু আলাইকুম।\nসূর্যোদয় ক্ষুদ্রঋণ প্রকল্পে আপনার লগইন তথ্য:\nইউজারনেম: ${credentialReveal.username}\nপাসওয়ার্ড: ${credentialReveal.password}\nলগইন: https://surjodoy.vercel.app`
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-emerald-300 text-[#0B5D38] hover:bg-emerald-100 rounded-lg"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      WhatsApp-এ পাঠান
+                    </a>
+                    <span className="text-[11px] text-emerald-800">
+                      নিরাপত্তার জন্য পুরোনো পাসওয়ার্ড সংরক্ষিত থাকে না — এই নতুন পাসওয়ার্ডটি এখনই সংরক্ষণ বা পাঠিয়ে দিন।
+                    </span>
+                  </div>
                 </div>
               )}
 
@@ -6765,13 +6863,31 @@ export function AdminConsole({
                             type="button"
                             onClick={() => handleResetInvestorCreds(inv)}
                             className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+                            title={
+                              inv.pinIssuedAt
+                                ? `সর্বশেষ সেট: ${new Date(inv.pinIssuedAt).toLocaleDateString('bn-BD')}${inv.pinIssuedBy ? ` (${inv.pinIssuedBy})` : ''}`
+                                : 'নতুন পাসওয়ার্ড তৈরি করুন'
+                            }
                           >
                             <KeyRound className="w-3.5 h-3.5" />
-                            {inv.hasPassword ? 'পাসওয়ার্ড' : 'পাসওয়ার্ড সেট'}
+                            {inv.hasPassword ? 'নতুন পাসওয়ার্ড দিন' : 'পাসওয়ার্ড সেট'}
                           </button>
                         </>
                       )}
                     </div>
+                    {isAdminAccess && (inv.hasPassword || inv.pinIssuedAt) && (
+                      <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-0.5 pt-1">
+                        <span className="text-[#0B5D38] font-medium">
+                          লগইন পাসওয়ার্ড: {inv.hasPassword ? 'চালু আছে' : 'সেট করা হয়নি'}
+                        </span>
+                        {inv.pinIssuedAt && (
+                          <span>
+                            সর্বশেষ দেওয়া হয়েছে: {new Date(inv.pinIssuedAt).toLocaleDateString('bn-BD')}
+                            {inv.pinIssuedBy ? ` · ${inv.pinIssuedBy}` : ''}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -9495,47 +9611,67 @@ export function AdminConsole({
               )}
 
               {teamCredReveal && (
-                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-xs space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-[#0B5D38]">
-                      {teamCredReveal.fullName} — নতুন লগইন অটো-পাসওয়ার্ড তৈরি হয়েছে
+                <div className="p-4 rounded-xl bg-emerald-50 border-2 border-emerald-300 text-xs space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-sm text-[#0B5D38]">
+                      {teamCredReveal.fullName} — নতুন লগইন পাসওয়ার্ড তৈরি হয়েছে
                     </span>
                     <button
                       type="button"
                       onClick={() => setTeamCredReveal(null)}
                       className="text-emerald-800 hover:text-emerald-950"
+                      aria-label="বন্ধ করুন"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <X className="w-4 h-4" />
                     </button>
                   </div>
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3 text-emerald-950">
                     <span>
-                      লগইন আইডি: <strong className="font-mono">{teamCredReveal.identifier}</strong>
+                      লগইন আইডি: <strong className="font-mono px-2 py-0.5 bg-white border border-emerald-200 rounded">{teamCredReveal.identifier}</strong>
                     </span>
                     <span>
-                      অটো-পাসওয়ার্ড:{' '}
-                      <strong className="font-mono px-2 py-0.5 bg-white border border-emerald-200 rounded text-slate-900">
+                      নতুন পাসওয়ার্ড:{' '}
+                      <strong className="font-mono text-sm px-2.5 py-0.5 bg-white border border-emerald-300 rounded text-slate-900 select-all">
                         {teamCredReveal.password}
                       </strong>
                     </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() =>
-                        navigator.clipboard.writeText(
-                          `আইডি: ${teamCredReveal.identifier} | পাসওয়ার্ড: ${teamCredReveal.password}`
+                        copyCredentialText(
+                          'team-cred',
+                          `সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — লগইন তথ্য\nনাম: ${teamCredReveal.fullName}\nআইডি: ${teamCredReveal.identifier}\nপাসওয়ার্ড: ${teamCredReveal.password}\nওয়েবসাইট: https://surjodoy.vercel.app`
                         )
                       }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B5D38] text-white rounded font-semibold"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B5D38] hover:bg-[#074227] text-white rounded-lg font-semibold"
                     >
-                      <Copy className="w-3 h-3" />
-                      কপি করুন
+                      {copiedCredKey === 'team-cred' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copiedCredKey === 'team-cred' ? 'কপি হয়েছে' : 'কপি করুন'}
                     </button>
+                    <a
+                      href={buildWhatsAppReceiptUrl(
+                        teamCredReveal.phone,
+                        `আসসালামু আলাইকুম ${teamCredReveal.fullName}।\nসূর্যোদয় ক্ষুদ্রঋণ প্রকল্পের ERP লগইন তথ্য:\nআইডি: ${teamCredReveal.identifier}\nপাসওয়ার্ড: ${teamCredReveal.password}\nলগইন: https://surjodoy.vercel.app`
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-emerald-300 text-[#0B5D38] hover:bg-emerald-100 rounded-lg font-semibold"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      WhatsApp-এ পাঠান
+                    </a>
                   </div>
                   <p className="text-[11px] text-emerald-800">
-                    লগইন করার পর ব্যবহারকারী নিজের প্রোফাইলের &quot;পাসওয়ার্ড পরিবর্তন&quot; থেকে এটি বদলে নিতে পারবেন।
+                    নিরাপত্তার জন্য এটি শুধু এখন একবার দেখানো হচ্ছে। ব্যবহারকারী লগইন করার পর প্রোফাইলের &quot;পাসওয়ার্ড পরিবর্তন&quot; থেকে এটি বদলে নিতে পারবেন।
                   </p>
                 </div>
               )}
+
+              <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs text-slate-700 leading-relaxed">
+                <strong className="text-slate-900">পাসওয়ার্ড ও অ্যাক্সেস নিয়ম:</strong> নিরাপত্তার জন্য পুরোনো সেভ করা পাসওয়ার্ড কখনোই খোলাভাবে দেখানো যায় না। কারো পাসওয়ার্ড দিতে বা বদলাতে চাইলে পাশে <strong>&quot;অটো পাস দিন&quot;</strong> ক্লিক করুন — সাথে সাথেই নতুন পাসওয়ার্ড স্ক্রিনে দেখা যাবে, কপি ও WhatsApp-এ পাঠানো যাবে। অন্যান্য উদ্যোক্তাদের শুধু দেখার জন্য <strong>ভিউ-অনলি (viewer)</strong> রোল ব্যবহার করুন।
+              </div>
 
               {isSuperadmin && !authUser?.isPreview && (
                 <div className="bg-amber-50/70 border border-amber-300 rounded-xl p-5 space-y-4">
@@ -9649,15 +9785,25 @@ export function AdminConsole({
                     onChange={(e) => setNewTeamUser({ ...newTeamUser, phone: e.target.value })}
                     className="px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-300 rounded-lg"
                   />
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)"
-                    value={newTeamUser.password}
-                    onChange={(e) => setNewTeamUser({ ...newTeamUser, password: e.target.value })}
-                    className="px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showNewTeamPw ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)"
+                      value={newTeamUser.password}
+                      onChange={(e) => setNewTeamUser({ ...newTeamUser, password: e.target.value })}
+                      className="w-full px-3 py-2 pr-9 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewTeamPw((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
+                      aria-label={showNewTeamPw ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                    >
+                      {showNewTeamPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                   <select
                     value={newTeamUser.role}
                     onChange={(e) =>
@@ -9665,9 +9811,9 @@ export function AdminConsole({
                     }
                     className="px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
                   >
-                    <option value="admin">অ্যাডমিন (সম্পূর্ণ ব্যবস্থাপনা)</option>
+                    <option value="viewer">ভিউয়ার (শুধু দেখার অ্যাক্সেস — ভিউ-অনলি)</option>
                     <option value="staff">স্টাফ (কিস্তি ও গ্রাহক এন্ট্রি)</option>
-                    <option value="viewer">ভিউয়ার (শুধু দেখার অ্যাক্সেস)</option>
+                    <option value="admin">অ্যাডমিন (সম্পূর্ণ ব্যবস্থাপনা)</option>
                   </select>
                 </div>
                 <button
@@ -9679,8 +9825,65 @@ export function AdminConsole({
               </form>
 
               <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200">
-                  <h3 className="text-sm font-semibold text-slate-900">সিস্টেমের ব্যবহারকারী ও রোল নিয়ন্ত্রণ</h3>
+                <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900">সিস্টেমের ব্যবহারকারী ও রোল নিয়ন্ত্রণ</h3>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                      {(
+                        [
+                          { id: 'team', label: `টিম ও উদ্যোক্তা (${toBanglaDigits(teamUsers.filter((u) => u.role !== 'member').length)})` },
+                          { id: 'all', label: `সবাই (${toBanglaDigits(teamUsers.length)})` },
+                          { id: 'member', label: `শুধু গ্রাহক (${toBanglaDigits(teamUsers.filter((u) => u.role === 'member').length)})` },
+                        ] as const
+                      ).map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setTeamRoleFilter(f.id)}
+                          className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-colors ${
+                            teamRoleFilter === f.id
+                              ? 'bg-[#0B5D38] text-white border-[#0B5D38]'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {confirmBulkViewOnly ? (
+                      <>
+                        <span className="text-[11px] text-amber-900 font-medium">
+                          নিজেকে বাদে অন্য অ্যাডমিন/স্টাফ সবাই ভিউ-অনলি হবে — নিশ্চিত?
+                        </span>
+                        <button
+                          type="button"
+                          disabled={bulkViewOnlyLoading}
+                          onClick={handleSetOthersViewOnly}
+                          className="px-3 py-1.5 text-xs font-semibold text-white bg-amber-700 hover:bg-amber-800 rounded-lg disabled:opacity-60"
+                        >
+                          {bulkViewOnlyLoading ? 'হচ্ছে...' : 'হ্যাঁ, ভিউ-অনলি করুন'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmBulkViewOnly(false)}
+                          className="px-2.5 py-1.5 text-xs bg-slate-100 text-slate-700 rounded-lg"
+                        >
+                          বাতিল
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmBulkViewOnly(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-sky-900 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        অন্যদের ভিউ-অনলি করুন
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs text-left">
@@ -9688,13 +9891,20 @@ export function AdminConsole({
                       <tr>
                         <th className="px-4 py-3">নাম</th>
                         <th className="px-4 py-3">ইমেইল / ইউজারনেম</th>
+                        <th className="px-4 py-3">পাসওয়ার্ড অবস্থা</th>
                         <th className="px-4 py-3">রোল পরিবর্তন</th>
                         <th className="px-4 py-3">অবস্থা</th>
                         <th className="px-4 py-3 text-right">ব্যবস্থা</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200">
-                      {teamUsers.map((u) => {
+                      {teamUsers
+                        .filter((u) => {
+                          if (teamRoleFilter === 'team') return u.role !== 'member';
+                          if (teamRoleFilter === 'member') return u.role === 'member';
+                          return true;
+                        })
+                        .map((u) => {
                         const isSelf = u.id === authUser.id;
                         const isProtected = u.role === 'superadmin';
                         const isEditingRow = editingTeamUser?.id === u.id;
@@ -9712,19 +9922,34 @@ export function AdminConsole({
                                     placeholder="পূর্ণ নাম"
                                     className="w-full px-2 py-1 text-xs bg-white border border-slate-300 rounded"
                                   />
-                                  <input
-                                    type="password"
-                                    value={editingTeamUser.password}
-                                    onChange={(e) =>
-                                      setEditingTeamUser({ ...editingTeamUser, password: e.target.value })
-                                    }
-                                    placeholder="নতুন পাসওয়ার্ড (ঐচ্ছিক)"
-                                    className="w-full px-2 py-1 text-xs bg-white border border-slate-300 rounded"
-                                  />
+                                  <div className="relative">
+                                    <input
+                                      type={showEditTeamPw ? 'text' : 'password'}
+                                      value={editingTeamUser.password}
+                                      onChange={(e) =>
+                                        setEditingTeamUser({ ...editingTeamUser, password: e.target.value })
+                                      }
+                                      placeholder="নতুন পাসওয়ার্ড (ঐচ্ছিক)"
+                                      className="w-full px-2 py-1 pr-7 text-xs bg-white border border-slate-300 rounded"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => setShowEditTeamPw((v) => !v)}
+                                      className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
+                                      aria-label={showEditTeamPw ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                                    >
+                                      {showEditTeamPw ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                    </button>
+                                  </div>
                                 </div>
                               ) : (
                                 <span className="inline-flex flex-wrap items-center gap-1.5">
                                   <span>{u.full_name}</span>
+                                  {isSelf && (
+                                    <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-50 text-[#0B5D38] border border-emerald-200 rounded">
+                                      আপনি
+                                    </span>
+                                  )}
                                   {isSuperadmin && u.is_hidden === 1 && (
                                     <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-900 border border-amber-300 rounded">
                                       গোপন · শুধু আপনি দেখেন
@@ -9737,6 +9962,25 @@ export function AdminConsole({
                               {u.email || u.username || u.phone}
                             </td>
                             <td className="px-4 py-3">
+                              {u.has_password ? (
+                                <div className="space-y-0.5">
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-[#0B5D38] border border-emerald-200">
+                                    সেট আছে
+                                  </span>
+                                  {u.pin_issued_at && (
+                                    <div className="text-[10px] text-slate-500 leading-tight">
+                                      {new Date(u.pin_issued_at).toLocaleDateString('bn-BD')}
+                                      {u.pin_issued_by ? ` · ${u.pin_issued_by}` : ''}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                                  সেট হয়নি
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3">
                               <select
                                 value={u.role}
                                 disabled={isProtected}
@@ -9746,7 +9990,7 @@ export function AdminConsole({
                                 {isSuperadmin && isProtected && <option value="superadmin">সুপার অ্যাডমিন</option>}
                                 <option value="admin">অ্যাডমিন (admin)</option>
                                 <option value="staff">স্টাফ (staff)</option>
-                                <option value="viewer">ভিউয়ার (viewer)</option>
+                                <option value="viewer">ভিউয়ার (ভিউ-অনলি)</option>
                                 <option value="investor">বিনিয়োগকারী (investor)</option>
                                 <option value="member">গ্রাহক (member)</option>
                               </select>
@@ -9764,7 +10008,7 @@ export function AdminConsole({
                               </button>
                             </td>
                             <td className="px-4 py-3 text-right">
-                              <div className="inline-flex items-center gap-1.5">
+                              <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
                                 {isEditingRow ? (
                                   <>
                                     <button
@@ -9776,7 +10020,10 @@ export function AdminConsole({
                                     </button>
                                     <button
                                       type="button"
-                                      onClick={() => setEditingTeamUser(null)}
+                                      onClick={() => {
+                                        setEditingTeamUser(null);
+                                        setShowEditTeamPw(false);
+                                      }}
                                       className="px-2 py-1 text-[11px] bg-slate-100 text-slate-700 rounded"
                                     >
                                       বাতিল
@@ -9784,6 +10031,17 @@ export function AdminConsole({
                                   </>
                                 ) : (
                                   <>
+                                    {!isSelf && !isProtected && (u.role === 'admin' || u.role === 'staff') && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleUpdateUserRole(u.id, 'viewer', u.is_active)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-sky-900 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded"
+                                        title="শুধু দেখার অনুমতি দিন"
+                                      >
+                                        <Eye className="w-3 h-3" />
+                                        ভিউ-অনলি
+                                      </button>
+                                    )}
                                     {!isProtected && (
                                       <>
                                         <button
@@ -9797,13 +10055,14 @@ export function AdminConsole({
                                         </button>
                                         <button
                                           type="button"
-                                          onClick={() =>
+                                          onClick={() => {
+                                            setShowEditTeamPw(false);
                                             setEditingTeamUser({
                                               id: u.id,
                                               fullName: u.full_name,
                                               password: '',
-                                            })
-                                          }
+                                            });
+                                          }}
                                           className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded"
                                         >
                                           <Edit3 className="w-3 h-3" />
@@ -12655,6 +12914,59 @@ export function AdminConsole({
                 {invActionMsg && (
                   <div className="no-print p-2.5 bg-emerald-50 border border-emerald-200 text-[#0B5D38] font-semibold rounded-lg">
                     {invActionMsg}
+                  </div>
+                )}
+                {credentialReveal && credentialReveal.username === detailInvestor.username && (
+                  <div className="no-print p-3.5 bg-emerald-50 border-2 border-emerald-300 rounded-xl space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-emerald-950">{credentialReveal.title}</span>
+                      <button
+                        type="button"
+                        onClick={() => setCredentialReveal(null)}
+                        className="text-emerald-800 hover:text-emerald-950"
+                        aria-label="বন্ধ করুন"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 text-emerald-950">
+                      <span>
+                        ইউজারনেম: <strong className="font-mono px-1.5 py-0.5 bg-white border border-emerald-200 rounded">{credentialReveal.username}</strong>
+                      </span>
+                      <span>
+                        পাসওয়ার্ড:{' '}
+                        <strong className="font-mono text-sm px-2 py-0.5 bg-white border border-emerald-300 rounded text-slate-900 select-all">
+                          {credentialReveal.password}
+                        </strong>
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          copyCredentialText(
+                            'inv-modal-cred',
+                            `সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — লগইন তথ্য\nইউজারনেম: ${credentialReveal.username}\nপাসওয়ার্ড: ${credentialReveal.password}\nওয়েবসাইট: https://surjodoy.vercel.app`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0B5D38] hover:bg-[#074227] text-white rounded-lg font-semibold"
+                      >
+                        {copiedCredKey === 'inv-modal-cred' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        {copiedCredKey === 'inv-modal-cred' ? 'কপি হয়েছে' : 'কপি করুন'}
+                      </button>
+                      <a
+                        href={buildWhatsAppReceiptUrl(
+                          credentialReveal.phone || detailInvestor.phone,
+                          `আসসালামু আলাইকুম ${detailInvestor.full_name}।\nসূর্যোদয় ক্ষুদ্রঋণ প্রকল্পে আপনার লগইন তথ্য:\nইউজারনেম: ${credentialReveal.username}\nপাসওয়ার্ড: ${credentialReveal.password}\nলগইন: https://surjodoy.vercel.app`
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-emerald-300 text-[#0B5D38] hover:bg-emerald-100 rounded-lg font-semibold"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        WhatsApp-এ পাঠান
+                      </a>
+                    </div>
                   </div>
                 )}
 

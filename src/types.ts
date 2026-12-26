@@ -150,6 +150,8 @@ export interface InvestorRecord {
   joined_at: string;
   status: string;
   hasPassword?: boolean;
+  pinIssuedAt?: string | null;
+  pinIssuedBy?: string | null;
   operatedLoansCount?: number;
   operatedCompletedCount?: number;
   operatedActiveCount?: number;
@@ -201,6 +203,9 @@ export interface TeamUserRecord {
   permissions_json: string;
   is_active: number;
   is_hidden?: number;
+  has_password?: number;
+  pin_issued_at?: string | null;
+  pin_issued_by?: string | null;
   created_at: string;
 }
 
