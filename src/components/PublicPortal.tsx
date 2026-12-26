@@ -260,7 +260,7 @@ export function PublicPortal({
       });
       const data = await res.json();
       if (!res.ok) {
-        setTrackAuthErr(data.error || 'লগইন ব্যর্থ হয়েছে। পাসওয়ার্ড না থাকলে নিচে "প্রোফাইল সক্রিয় করুন" বাটনে ক্লিক করুন।');
+        setTrackAuthErr(data.error || 'লগইন ব্যর্থ হয়েছে। পিন না থাকলে অফিস/অ্যাডমিনের সাথে যোগাযোগ করুন।');
       } else {
         setTrackLoginPw('');
         onAuthSuccess(data.token, data.user);

@@ -107,46 +107,96 @@ export function MemberPortal({
     };
   }, [payLoan, printData]);
 
-  const loadDashboard = async () => {
-    setLoading(true);
+  const memberCacheKey = `surjodoy_member_cache_v1:${authUser.id}`;
+
+  const applyDashboardPayload = (json: MemberDashboardData) => {
+    setData(json);
+    if (json.member) {
+      setProfileForm({
+        email: json.member.email || '',
+        phone: json.member.phone || '',
+        address: json.member.address || '',
+        occupation: json.member.occupation || '',
+        photoUrl: json.member.photo_url || '',
+      });
+      setPaySenderPhone(json.member.phone || '');
+    }
+  };
+
+  const loadDashboard = async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+    }
     setError('');
     try {
-      const [dashRes, cmsRes] = await Promise.all([
-        fetch('/api/member/dashboard', {
-          headers: { Authorization: `Bearer ${authToken}` },
-        }),
-        fetch('/api/public/site-content'),
-      ]);
-      const json = await dashRes.json();
-      if (!dashRes.ok) {
-        setError(json.error || 'গ্রাহকের তথ্য লোড করা যায়নি।');
-      } else {
-        setData(json);
-        if (json.member) {
-          setProfileForm({
-            email: json.member.email || '',
-            phone: json.member.phone || '',
-            address: json.member.address || '',
-            occupation: json.member.occupation || '',
-            photoUrl: json.member.photo_url || '',
-          });
-          setPaySenderPhone(json.member.phone || '');
+      const dashPromise = fetch('/api/member/dashboard', {
+        headers: { Authorization: `Bearer ${authToken}` },
+        cache: 'no-store',
+      }).then(async (dashRes) => {
+        const json = await dashRes.json();
+        if (!dashRes.ok) {
+          if (!silent) setError(json.error || 'গ্রাহকের তথ্য লোড করা যায়নি।');
+          if (dashRes.status === 401 || dashRes.status === 403) {
+            try {
+              localStorage.removeItem(memberCacheKey);
+            } catch {
+              // ignore
+            }
+          }
+        } else {
+          applyDashboardPayload(json);
+          try {
+            const compact = json.member
+              ? {
+                  ...json,
+                  member: {
+                    ...json.member,
+                    photo_url:
+                      json.member.photo_url?.startsWith('data:') && json.member.photo_url.length > 2048
+                        ? ''
+                        : json.member.photo_url,
+                  },
+                }
+              : json;
+            localStorage.setItem(memberCacheKey, JSON.stringify(compact));
+          } catch {
+            // ignore quota errors
+          }
         }
-      }
-      if (cmsRes.ok) {
-        const cms = await cmsRes.json();
-        if (cms?.siteTitle) setSiteContent(cms);
-      }
+      });
+
+      const cmsPromise = fetch('/api/public/site-content', { cache: 'no-store' }).then(async (cmsRes) => {
+        if (cmsRes.ok) {
+          const cms = await cmsRes.json();
+          if (cms?.siteTitle) setSiteContent(cms);
+        }
+      });
+
+      await Promise.allSettled([dashPromise, cmsPromise]);
     } catch {
-      setError('সার্ভারের সাথে সংযোগ বিচ্ছিন্ন।');
+      if (!silent) setError('সার্ভারের সাথে সংযোগ বিচ্ছিন্ন।');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadDashboard();
-  }, [authToken]);
+    let hasCached = false;
+    try {
+      const raw = localStorage.getItem(memberCacheKey);
+      if (raw) {
+        const cached = JSON.parse(raw) as MemberDashboardData;
+        if (cached && cached.member) {
+          applyDashboardPayload(cached);
+          setLoading(false);
+          hasCached = true;
+        }
+      }
+    } catch {
+      // ignore corrupted cache
+    }
+    loadDashboard(hasCached);
+  }, [authToken, memberCacheKey]);
 
   const handlePhotoUpload = async (file: File | undefined) => {
     if (!file) return;
@@ -335,9 +385,15 @@ export function MemberPortal({
       </header>
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {loading ? (
-          <div className="p-12 text-center text-sm text-slate-500 bg-white border border-slate-200 rounded-xl">
-            আপনার পূর্ণাঙ্গ হিসাব লোড হচ্ছে...
+        {loading && !data ? (
+          <div className="space-y-4 animate-pulse" aria-label="হিসাব লোড হচ্ছে">
+            <div className="h-32 bg-white border border-slate-200 rounded-xl p-6" />
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {[0, 1, 2, 3].map((idx) => (
+                <div key={idx} className="h-24 bg-white border border-slate-200 rounded-xl" />
+              ))}
+            </div>
+            <div className="h-44 bg-white border border-slate-200 rounded-xl" />
           </div>
         ) : error ? (
           <div className="p-6 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700">{error}</div>

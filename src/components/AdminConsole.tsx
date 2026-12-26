@@ -345,7 +345,16 @@ export function AdminConsole({
   // Search, Filters & Pagination
   const [memberSearch, setMemberSearch] = useState('');
   const [memberFilter, setMemberFilter] = useState<
-    'all' | 'active' | 'repeat' | 'overdue' | 'completed' | 'paid_month' | 'unpaid_month'
+    | 'all'
+    | 'active'
+    | 'repeat'
+    | 'overdue'
+    | 'completed'
+    | 'paid_month'
+    | 'unpaid_month'
+    | 'pin_missing'
+    | 'pin_active'
+    | 'pin_locked'
   >('all');
   const [memberOperatorFilter, setMemberOperatorFilter] = useState('all');
   const [memberSort, setMemberSort] = useState<
@@ -390,10 +399,18 @@ export function AdminConsole({
   const [confirmDeleteMemberTarget, setConfirmDeleteMemberTarget] = useState<MemberRecord | null>(null);
   const [deletingMember, setDeletingMember] = useState(false);
   const [memberCredReveal, setMemberCredReveal] = useState<{
+    memberId: number;
     memberNo: string;
+    name: string;
     phone: string;
+    address: string;
+    operatorName: string;
     password: string;
+    issuedAt?: string | null;
+    issuedBy?: string | null;
   } | null>(null);
+  const [pinCopied, setPinCopied] = useState(false);
+  const [pinBusyId, setPinBusyId] = useState<number | null>(null);
   const [profileActionMsg, setProfileActionMsg] = useState('');
   const [copiedMemberNo, setCopiedMemberNo] = useState('');
   const [ledgerSearch, setLedgerSearch] = useState('');
@@ -895,6 +912,18 @@ export function AdminConsole({
     return Array.from(set);
   }, [members]);
 
+  const pinStats = useMemo(() => {
+    let activeCount = 0;
+    let missingCount = 0;
+    let lockedCount = 0;
+    for (const m of members) {
+      if (m.pinLockedUntil) lockedCount += 1;
+      if (m.hasPin) activeCount += 1;
+      else missingCount += 1;
+    }
+    return { activeCount, missingCount, lockedCount };
+  }, [members]);
+
   const filteredMembers = useMemo(() => {
     const rawTrim = memberSearch.trim();
     const q = normalizeBanglaSearchText(rawTrim);
@@ -934,6 +963,12 @@ export function AdminConsole({
           ? runningMonthStats.unpaidMemberIds.has(m.id)
           : memberFilter === 'overdue'
           ? (m.loans || []).some(isLoanOverdueByDate)
+          : memberFilter === 'pin_missing'
+          ? !m.hasPin
+          : memberFilter === 'pin_active'
+          ? Boolean(m.hasPin)
+          : memberFilter === 'pin_locked'
+          ? Boolean(m.pinLockedUntil)
           : m.status === memberFilter;
       return matchesSearch && matchesFilter;
     });
@@ -976,10 +1011,27 @@ export function AdminConsole({
   }, [fontPreset]);
 
   const authEpochRef = useRef(0);
+  const erpCacheKey =
+    authUser && isStaffAccess
+      ? `surjodoy_erp_cache_v1:${authUser.id}:${authUser.isPreview ? 'preview' : authUser.role}`
+      : '';
+
+  const saveErpCachePatch = (key: string, patch: Record<string, unknown>) => {
+    if (!key) return;
+    try {
+      const raw = localStorage.getItem(key);
+      const current = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      const next = { ...current, ...patch, savedAt: Date.now() };
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // Ignore quota / privacy mode errors
+    }
+  };
 
   const refreshAll = async (silent = false) => {
     if (!authToken || !isStaffAccess) return;
     const myEpoch = authEpochRef.current;
+    const cacheKeyAtStart = erpCacheKey;
     if (silent) {
       setSilentRefreshing(true);
     } else {
@@ -988,67 +1040,106 @@ export function AdminConsole({
     }
     try {
       const fetchOpts: RequestInit = { headers: authHeaders, cache: 'no-store' };
-      const [ovRes, memRes, invRes, audRes, ledRes, cmsRes, locksRes, distRes] = await Promise.all([
-        fetch('/api/admin/overview', fetchOpts),
-        fetch('/api/admin/members', fetchOpts),
-        fetch('/api/admin/investors', fetchOpts),
-        fetch(`/api/admin/audit-logs?limit=${auditLoadedLimit}`, fetchOpts),
-        fetch('/api/admin/other-ledger', fetchOpts),
-        fetch('/api/public/site-content', { cache: 'no-store' }),
-        fetch('/api/admin/month-locks', fetchOpts),
-        fetch('/api/admin/profit-distributions', fetchOpts),
-      ]);
-      if (myEpoch !== authEpochRef.current) return;
-      if (ovRes.ok) {
-        const ovData = await ovRes.json();
-        if (myEpoch !== authEpochRef.current) return;
-        setOverview(ovData);
-        if (Array.isArray(ovData.monthLocks)) setMonthLocks(ovData.monthLocks);
-      } else if (!silent) {
-        const errBody = await ovRes.json().catch(() => ({}));
-        setDataLoadError(
-          errBody.error || `ড্যাশবোর্ড ডেটা লোড হয়নি (HTTP ${ovRes.status})। অনুগ্রহ করে পুনরায় লগইন করুন।`
-        );
-      }
-      if (memRes.ok) {
-        const memData: MemberRecord[] = await memRes.json();
-        if (myEpoch !== authEpochRef.current) return;
-        setMembers(memData);
-        setDetailMember((prev) => (prev ? memData.find((x) => Number(x.id) === Number(prev.id)) || null : null));
-      }
-      if (invRes.ok) {
-        const invData: InvestorRecord[] = await invRes.json();
-        if (myEpoch !== authEpochRef.current) return;
-        setInvestors(invData);
-        setDetailInvestor((prev) => (prev ? invData.find((x) => Number(x.id) === Number(prev.id)) || prev : null));
-      }
-      if (audRes.ok) {
-        const audData: AuditLogRecord[] = await audRes.json();
-        if (myEpoch !== authEpochRef.current) return;
-        setAuditLogs(Array.isArray(audData) ? audData : []);
-      } else {
-        setAuditLogs([]);
-      }
-      if (ledRes.ok) setOtherLedger(await ledRes.json());
-      if (cmsRes.ok) setCmsContent(await cmsRes.json());
-      if (locksRes.ok) setMonthLocks(await locksRes.json());
-      if (distRes.ok) setProfitDistributions(await distRes.json());
+
+      // Fire all requests in parallel and update each section immediately as soon as it arrives
+      const tasks: Promise<void>[] = [
+        fetch('/api/admin/overview', fetchOpts).then(async (ovRes) => {
+          if (myEpoch !== authEpochRef.current) return;
+          if (ovRes.ok) {
+            const ovData = await ovRes.json();
+            if (myEpoch !== authEpochRef.current) return;
+            setOverview(ovData);
+            if (Array.isArray(ovData.monthLocks)) setMonthLocks(ovData.monthLocks);
+            saveErpCachePatch(cacheKeyAtStart, { overview: ovData });
+          } else if (!silent) {
+            const errBody = await ovRes.json().catch(() => ({}));
+            setDataLoadError(
+              errBody.error || `ড্যাশবোর্ড ডেটা লোড হয়নি (HTTP ${ovRes.status})। অনুগ্রহ করে পুনরায় লগইন করুন।`
+            );
+          }
+        }),
+        fetch('/api/admin/members', fetchOpts).then(async (memRes) => {
+          if (myEpoch !== authEpochRef.current) return;
+          if (memRes.ok) {
+            const memData: MemberRecord[] = await memRes.json();
+            if (myEpoch !== authEpochRef.current) return;
+            setMembers(memData);
+            setDetailMember((prev) => (prev ? memData.find((x) => Number(x.id) === Number(prev.id)) || null : null));
+            // Keep cached member list compact (strip large base64 data URIs so storage stays fast)
+            const compactMembers = memData.map((m) => ({
+              ...m,
+              photo_url: m.photo_url?.startsWith('data:') && m.photo_url.length > 2048 ? '' : m.photo_url,
+              nid_doc_url: m.nid_doc_url?.startsWith('data:') ? '' : m.nid_doc_url,
+            }));
+            saveErpCachePatch(cacheKeyAtStart, { members: compactMembers });
+          }
+        }),
+        fetch('/api/admin/investors', fetchOpts).then(async (invRes) => {
+          if (myEpoch !== authEpochRef.current) return;
+          if (invRes.ok) {
+            const invData: InvestorRecord[] = await invRes.json();
+            if (myEpoch !== authEpochRef.current) return;
+            setInvestors(invData);
+            setDetailInvestor((prev) => (prev ? invData.find((x) => Number(x.id) === Number(prev.id)) || prev : null));
+          }
+        }),
+        fetch(`/api/admin/audit-logs?limit=${auditLoadedLimit}`, fetchOpts).then(async (audRes) => {
+          if (myEpoch !== authEpochRef.current) return;
+          if (audRes.ok) {
+            const audData: AuditLogRecord[] = await audRes.json();
+            if (myEpoch !== authEpochRef.current) return;
+            setAuditLogs(Array.isArray(audData) ? audData : []);
+          } else {
+            setAuditLogs([]);
+          }
+        }),
+        fetch('/api/admin/other-ledger', fetchOpts).then(async (ledRes) => {
+          if (myEpoch !== authEpochRef.current) return;
+          if (ledRes.ok) {
+            const ledData = await ledRes.json();
+            if (myEpoch !== authEpochRef.current) return;
+            setOtherLedger(ledData);
+            saveErpCachePatch(cacheKeyAtStart, { otherLedger: ledData });
+          }
+        }),
+        fetch('/api/public/site-content', { cache: 'no-store' }).then(async (cmsRes) => {
+          if (myEpoch !== authEpochRef.current) return;
+          if (cmsRes.ok) setCmsContent(await cmsRes.json());
+        }),
+        fetch('/api/admin/month-locks', fetchOpts).then(async (locksRes) => {
+          if (myEpoch !== authEpochRef.current) return;
+          if (locksRes.ok) setMonthLocks(await locksRes.json());
+        }),
+        fetch('/api/admin/profit-distributions', fetchOpts).then(async (distRes) => {
+          if (myEpoch !== authEpochRef.current) return;
+          if (distRes.ok) setProfitDistributions(await distRes.json());
+        }),
+      ];
 
       if (isAdminAccess) {
-        const uRes = await fetch('/api/admin/users', fetchOpts);
-        if (myEpoch !== authEpochRef.current) return;
-        if (uRes.ok) setTeamUsers(await uRes.json());
-        else setTeamUsers([]);
+        tasks.push(
+          fetch('/api/admin/users', fetchOpts).then(async (uRes) => {
+            if (myEpoch !== authEpochRef.current) return;
+            if (uRes.ok) setTeamUsers(await uRes.json());
+            else setTeamUsers([]);
+          })
+        );
       } else {
         setTeamUsers([]);
       }
+
       if (isSuperadmin && !authUser?.isPreview) {
-        const itRes = await fetch('/api/superadmin/it-info', fetchOpts);
-        if (myEpoch !== authEpochRef.current) return;
-        if (itRes.ok) setItInfo(await itRes.json());
+        tasks.push(
+          fetch('/api/superadmin/it-info', fetchOpts).then(async (itRes) => {
+            if (myEpoch !== authEpochRef.current) return;
+            if (itRes.ok) setItInfo(await itRes.json());
+          })
+        );
       } else {
         setItInfo(null);
       }
+
+      await Promise.allSettled(tasks);
       if (myEpoch !== authEpochRef.current) return;
       setLastUpdatedAt(new Date());
       setLiveCountdown(45);
@@ -1073,6 +1164,29 @@ export function AdminConsole({
     setTeamUsers([]);
     setItInfo(null);
     setAuditActorFilter('all');
+
+    // Hydrate cached data strictly scoped to the current user + role + preview mode for instant opening
+    if (erpCacheKey) {
+      try {
+        const raw = localStorage.getItem(erpCacheKey);
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            overview?: typeof overview;
+            members?: MemberRecord[];
+            otherLedger?: typeof otherLedger;
+          };
+          if (parsed.overview) {
+            setOverview(parsed.overview);
+            if (Array.isArray(parsed.overview.monthLocks)) setMonthLocks(parsed.overview.monthLocks);
+          }
+          if (Array.isArray(parsed.members)) setMembers(parsed.members);
+          if (parsed.otherLedger) setOtherLedger(parsed.otherLedger);
+        }
+      } catch {
+        // Ignore corrupted cache
+      }
+    }
+
     if (isStaffAccess) {
       refreshAll();
     }
@@ -1765,21 +1879,79 @@ export function AdminConsole({
 
   const handleResetMemberCreds = async (member: MemberRecord) => {
     setProfileActionMsg('');
-    const res = await fetch(`/api/admin/members/${member.id}/reset-credentials`, {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({}),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      setMemberCredReveal({
-        memberNo: data.memberNo || member.member_no,
-        phone: data.phone || member.phone,
-        password: data.generatedPassword,
+    setPinCopied(false);
+    setPinBusyId(member.id);
+    try {
+      const res = await fetch(`/api/admin/members/${member.id}/reset-credentials`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({}),
       });
-      setProfileActionMsg('গ্রাহকের জন্য নতুন ৬ সংখ্যার লগইন পিন (PIN) তৈরি হয়েছে এবং লক রিসেট হয়েছে।');
-    } else {
-      setProfileActionMsg(data.error || 'পিন তৈরি করা যায়নি।');
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const latestLoan = (member.loans || [])[0];
+        const opName = latestLoan?.operator_name || latestLoan?.guarantor_name || 'প্রকল্প সরাসরি';
+        const issuedAt = data.pinIssuedAt || new Date().toISOString();
+        const issuedBy = data.pinIssuedBy || (authUser?.isPreview ? 'প্রকল্প অফিস' : authUser?.fullName || 'প্রকল্প অফিস');
+        setMemberCredReveal({
+          memberId: member.id,
+          memberNo: data.memberNo || member.member_no,
+          name: member.name,
+          phone: data.phone || member.phone,
+          address: member.address || '',
+          operatorName: opName,
+          password: data.generatedPassword,
+          issuedAt,
+          issuedBy,
+        });
+        const patchMember = (m: MemberRecord): MemberRecord =>
+          m.id === member.id
+            ? {
+                ...m,
+                hasPin: true,
+                pinIssuedAt: issuedAt,
+                pinIssuedBy: issuedBy,
+                pinLockedUntil: null,
+                failedLoginAttempts: 0,
+              }
+            : m;
+        setMembers((prev) => prev.map(patchMember));
+        setDetailMember((prev) => (prev && prev.id === member.id ? patchMember(prev) : prev));
+        setProfileActionMsg('নতুন ৬ সংখ্যার পিন তৈরি হয়েছে এবং কোনো লক থাকলে তা খুলে দেওয়া হয়েছে।');
+      } else {
+        setProfileActionMsg(data.error || 'পিন তৈরি করা যায়নি।');
+      }
+    } catch {
+      setProfileActionMsg('সার্ভারের সাথে সংযোগ করা যায়নি।');
+    } finally {
+      setPinBusyId(null);
+    }
+  };
+
+  const handleUnlockMemberLogin = async (member: MemberRecord) => {
+    setProfileActionMsg('');
+    setPinBusyId(member.id);
+    try {
+      const res = await fetch(`/api/admin/members/${member.id}/unlock-login`, {
+        method: 'POST',
+        headers: authHeaders,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const patchMember = (m: MemberRecord): MemberRecord =>
+          m.id === member.id ? { ...m, pinLockedUntil: null, failedLoginAttempts: 0 } : m;
+        setMembers((prev) => prev.map(patchMember));
+        setDetailMember((prev) => (prev && prev.id === member.id ? patchMember(prev) : prev));
+        setProfileActionMsg(
+          data.message || 'লগইন লক খুলে দেওয়া হয়েছে। আগের পিন দিয়েই গ্রাহক লগইন করতে পারবেন।'
+        );
+      } else {
+        setProfileActionMsg(data.error || 'লগইন লক খোলা যায়নি।');
+      }
+    } catch {
+      setProfileActionMsg('সার্ভারের সাথে সংযোগ করা যায়নি।');
+    } finally {
+      setPinBusyId(null);
     }
   };
 
@@ -3195,7 +3367,7 @@ export function AdminConsole({
             </div>
           )}
           {isSuperadmin && (() => {
-            const currentYm = new Date().toISOString().slice(0, 7);
+            const currentYm = currentYmDhaka();
             const lastMs = lastBackupAt ? new Date(lastBackupAt).getTime() : 0;
             const daysSince = lastMs > 0 ? Math.floor((Date.now() - lastMs) / (1000 * 60 * 60 * 24)) : null;
             const needsBackup = daysSince === null || daysSince >= 30;
@@ -3242,7 +3414,17 @@ export function AdminConsole({
             );
           })()}
           {loadingData && !overview ? (
-            <div className="p-10 text-center text-sm text-slate-500">তথ্য লোড হচ্ছে...</div>
+            <div className="space-y-4 animate-pulse" aria-label="তথ্য লোড হচ্ছে">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                {[0, 1, 2, 3].map((idx) => (
+                  <div key={idx} className="h-24 bg-white border border-slate-200 rounded-xl p-4 space-y-2.5">
+                    <div className="h-3 w-20 bg-slate-200 rounded" />
+                    <div className="h-6 w-28 bg-slate-200 rounded" />
+                  </div>
+                ))}
+              </div>
+              <div className="h-48 bg-white border border-slate-200 rounded-xl" />
+            </div>
           ) : null}
 
           {/* TAB 1: EXECUTIVE ERP OVERVIEW */}
@@ -5320,6 +5502,11 @@ export function AdminConsole({
                       { id: 'repeat', label: 'পুনরায় ঋণ (২+)' },
                       { id: 'overdue', label: 'বকেয়া' },
                       { id: 'completed', label: 'পরিশোধিত' },
+                      { id: 'pin_missing', label: `পিন বাকি (${toBanglaDigits(pinStats.missingCount)})` },
+                      { id: 'pin_active', label: `পিন সক্রিয় (${toBanglaDigits(pinStats.activeCount)})` },
+                      ...(pinStats.lockedCount > 0 || memberFilter === 'pin_locked'
+                        ? [{ id: 'pin_locked' as const, label: `লক (${toBanglaDigits(pinStats.lockedCount)})` }]
+                        : []),
                     ] as const
                   ).map((f) => (
                     <button
@@ -5380,9 +5567,24 @@ export function AdminConsole({
                               </div>
                             </div>
                           </div>
-                          <span className={`px-1.5 py-0.5 text-[10px] font-semibold border rounded shrink-0 ${userType.toneClass}`}>
-                            {userType.label}
-                          </span>
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            <span className={`px-1.5 py-0.5 text-[10px] font-semibold border rounded ${userType.toneClass}`}>
+                              {userType.label}
+                            </span>
+                            {m.pinLockedUntil ? (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200 rounded">
+                                <Lock className="w-2.5 h-2.5" /> পিন লক
+                              </span>
+                            ) : m.hasPin ? (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium bg-emerald-50 text-[#0B5D38] border border-emerald-200 rounded">
+                                <KeyRound className="w-2.5 h-2.5" /> পিন আছে
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200 rounded">
+                                পিন বাকি
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         {activeLoan ? (
@@ -5554,6 +5756,19 @@ export function AdminConsole({
                                     <span className={`px-1.5 py-0.5 text-[10px] font-semibold border rounded ${userType.toneClass}`}>
                                       {userType.label}
                                     </span>
+                                    {m.pinLockedUntil ? (
+                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200 rounded">
+                                        <Lock className="w-2.5 h-2.5" /> পিন লক
+                                      </span>
+                                    ) : m.hasPin ? (
+                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium bg-emerald-50 text-[#0B5D38] border border-emerald-200 rounded">
+                                        <KeyRound className="w-2.5 h-2.5" /> পিন আছে
+                                      </span>
+                                    ) : (
+                                      <span className="px-1.5 py-0.5 text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200 rounded">
+                                        পিন বাকি
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="text-[11px] text-slate-500 font-mono mt-0.5">
                                     {m.member_no} · {toBanglaDigits(m.phone)} {m.address ? `· ${m.address}` : ''}
@@ -7491,8 +7706,29 @@ export function AdminConsole({
                     const e = String(l.actor_email || '').trim().toLowerCase();
                     const n = String(l.actor_name || '').trim().toLowerCase();
                     if (r === 'superadmin') return false;
-                    if (e === 'burhanuddinrony@gmail.com' || e === 'burhanuddinrony' || e === 'admin_check' || e === 'admin_check@internal.surjodoy.local') return false;
-                    if (n === 'বোরহান উদ্দিন রনি' || n === 'বুরহানুদ্দিন রনি' || n === 'বোরহানুদ্দিন রনি') return false;
+                    if (
+                      e === 'burhanuddinrony@gmail.com' ||
+                      e === 'burhanuddinrony' ||
+                      e === 'admin-preview@surjodoy.local' ||
+                      e === 'admin_preview' ||
+                      e === 'admin_check' ||
+                      e === 'admin_check@internal.surjodoy.local' ||
+                      e.includes('admin-preview') ||
+                      e.includes('admin_preview')
+                    ) {
+                      return false;
+                    }
+                    if (
+                      n === 'বোরহান উদ্দিন রনি' ||
+                      n === 'বুরহানুদ্দিন রনি' ||
+                      n === 'বোরহানুদ্দিন রনি' ||
+                      n === 'অ্যাডমিন প্রিভিউ' ||
+                      n === 'এডমিন প্রিভিউ' ||
+                      n === 'অ্যাডমিন টেস্ট ভিউ' ||
+                      n.includes('প্রিভিউ')
+                    ) {
+                      return false;
+                    }
                     return true;
                   });
 
@@ -10629,10 +10865,11 @@ export function AdminConsole({
                     <button
                       type="button"
                       onClick={() => handleResetMemberCreds(detailMember)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100"
+                      disabled={pinBusyId === detailMember.id}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100 disabled:opacity-60"
                     >
                       <KeyRound className="w-3.5 h-3.5" />
-                      লগইন পাসওয়ার্ড
+                      {detailMember.hasPin ? 'পিন রিসেট' : 'পিন তৈরি'}
                     </button>
                   )}
                   {canMutate && (
@@ -10674,30 +10911,165 @@ export function AdminConsole({
                   </div>
                 )}
 
+                {/* Compact Per-Member Portal PIN Status Card */}
+                <div
+                  className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                    detailMember.pinLockedUntil
+                      ? 'bg-red-50/80 border-red-200'
+                      : detailMember.hasPin
+                      ? 'bg-emerald-50/60 border-emerald-200'
+                      : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-900">
+                      <span className="inline-flex items-center gap-1">
+                        {detailMember.pinLockedUntil ? (
+                          <Lock className="w-3.5 h-3.5 text-red-600" />
+                        ) : (
+                          <KeyRound className="w-3.5 h-3.5 text-[#0B5D38]" />
+                        )}
+                        সদস্য পোর্টাল লগইন পিন
+                      </span>
+                      {detailMember.pinLockedUntil ? (
+                        <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-red-100 text-red-700 border border-red-300 rounded">
+                          সাময়িকভাবে লক করা
+                        </span>
+                      ) : detailMember.hasPin ? (
+                        <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-100 text-[#0B5D38] border border-emerald-300 rounded">
+                          সক্রিয়
+                        </span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-slate-200 text-slate-700 border border-slate-300 rounded">
+                          এখনো তৈরি হয়নি
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      {detailMember.pinLockedUntil ? (
+                        <>
+                          ৫ বার ভুল পিন দেওয়ার কারণে লক হয়েছে। আগের পিন ঠিক রেখেই এক ক্লিকে লক খুলতে পারবেন।
+                        </>
+                      ) : detailMember.hasPin ? (
+                        <>
+                          {detailMember.pinIssuedAt
+                            ? `সর্বশেষ ইস্যু: ${formatBanglaDateTime(detailMember.pinIssuedAt)}`
+                            : 'পিন চালু আছে'}
+                          {detailMember.pinIssuedBy ? ` · প্রদানকারী: ${detailMember.pinIssuedBy}` : ''}
+                          {' · '}নিরাপত্তার কারণে পুরোনো পিন পড়ার সুযোগ নেই; ভুলে গেলে শুধু এই সদস্যের জন্যই নতুন পিন দিন।
+                        </>
+                      ) : (
+                        <>এই সদস্যের এখনো পোর্টাল লগইন পিন তৈরি হয়নি। &quot;নতুন ৬ সংখ্যার পিন&quot; বাটনে ক্লিক করে সাথে সাথে তৈরি করুন।</>
+                      )}
+                    </div>
+                  </div>
+                  {canMutate && (
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {detailMember.pinLockedUntil && (
+                        <button
+                          type="button"
+                          onClick={() => handleUnlockMemberLogin(detailMember)}
+                          disabled={pinBusyId === detailMember.id}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg disabled:opacity-60"
+                        >
+                          <Unlock className="w-3.5 h-3.5" />
+                          লক খুলুন
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleResetMemberCreds(detailMember)}
+                        disabled={pinBusyId === detailMember.id}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 bg-white border border-amber-300 hover:bg-amber-50 rounded-lg disabled:opacity-60"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        {pinBusyId === detailMember.id
+                          ? 'তৈরি হচ্ছে...'
+                          : detailMember.hasPin
+                          ? 'নতুন পিন দিন'
+                          : 'নতুন ৬ সংখ্যার পিন'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 {memberCredReveal && (
-                  <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex flex-wrap items-center justify-between gap-3">
-                    <div className="space-y-0.5 text-xs text-amber-950">
-                      <div className="font-bold">গ্রাহক পোর্টাল (/member) লগইন পিন</div>
-                      <div className="font-mono">
-                        ইউজার আইডি: <strong>{memberCredReveal.memberNo}</strong> অথবা মোবাইল:{' '}
-                        <strong>{memberCredReveal.phone}</strong> · ৬ সংখ্যার পিন:{' '}
-                        <strong className="text-base tracking-wider">{memberCredReveal.password}</strong>
-                      </div>
-                      <div className="text-[11px] text-amber-800">
-                        পরপর ৫ বার ভুল পিন দিলে অ্যাকাউন্টটি ১৫ মিনিটের জন্য সাময়িকভাবে বন্ধ থাকবে।
+                  <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5 text-xs text-amber-950">
+                        <div className="font-bold">নতুন পিন তৈরি হয়েছে — এখনই সদস্যকে পাঠান বা স্লিপ প্রিন্ট করুন</div>
+                        <div className="font-mono">
+                          ইউজার আইডি: <strong>{memberCredReveal.memberNo}</strong> অথবা মোবাইল:{' '}
+                          <strong>{memberCredReveal.phone}</strong> · ৬ সংখ্যার পিন:{' '}
+                          <strong className="text-base tracking-wider bg-white px-2 py-0.5 rounded border border-amber-300">
+                            {memberCredReveal.password}
+                          </strong>
+                        </div>
+                        <div className="text-[11px] text-amber-800">
+                          এই উইন্ডো বন্ধ হলে নিরাপত্তার কারণে পিনটি আর দেখা যাবে না। পরপর ৫ বার ভুল দিলে ১৫ মিনিট লক থাকবে।
+                        </div>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(
-                          `আইডি: ${memberCredReveal.memberNo} / মোবাইল: ${memberCredReveal.phone} / ৬ সংখ্যার পিন: ${memberCredReveal.password}`
-                        );
-                      }}
-                      className="px-2.5 py-1 bg-white border border-amber-300 rounded-md text-amber-900 font-semibold"
-                    >
-                      কপি করুন
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const shareMsg = `সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — সদস্য লগইন তথ্য\nনাম: ${memberCredReveal.name}\nইউজার আইডি: ${memberCredReveal.memberNo}\nমোবাইল: ${memberCredReveal.phone}\n৬ সংখ্যার পিন: ${memberCredReveal.password}\n(গোপনীয় — কারো সাথে শেয়ার করবেন না)`;
+                          navigator.clipboard.writeText(shareMsg);
+                          setPinCopied(true);
+                          setTimeout(() => setPinCopied(false), 2000);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-amber-300 rounded-md text-amber-900 font-semibold hover:bg-amber-100"
+                      >
+                        {pinCopied ? <Check className="w-3.5 h-3.5 text-[#0B5D38]" /> : <Copy className="w-3.5 h-3.5" />}
+                        {pinCopied ? 'কপি হয়েছে' : 'কপি করুন'}
+                      </button>
+                      {memberCredReveal.phone && (
+                        <a
+                          href={`https://wa.me/${
+                            memberCredReveal.phone.replace(/\D/g, '').startsWith('88')
+                              ? memberCredReveal.phone.replace(/\D/g, '')
+                              : `88${memberCredReveal.phone.replace(/\D/g, '')}`
+                          }?text=${encodeURIComponent(
+                            `সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প\nপ্রিয় ${memberCredReveal.name},\nআপনার সদস্য পোর্টাল লগইন তথ্য:\nআইডি: ${memberCredReveal.memberNo}\nমোবাইল: ${memberCredReveal.phone}\n৬ সংখ্যার পিন: ${memberCredReveal.password}\n(নিরাপত্তার জন্য পিনটি গোপন রাখুন।)`
+                          )}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#0B5D38] text-white rounded-md font-semibold hover:bg-[#074227]"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          WhatsApp এ পাঠান
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBulkPinError('');
+                          setBulkPinResult({
+                            mode: 'single',
+                            generatedCount: 1,
+                            skippedExistingCount: 0,
+                            skippedConflictCount: 0,
+                            slips: [
+                              {
+                                memberId: memberCredReveal.memberId,
+                                memberNo: memberCredReveal.memberNo,
+                                name: memberCredReveal.name,
+                                phone: memberCredReveal.phone,
+                                address: memberCredReveal.address,
+                                operatorName: memberCredReveal.operatorName,
+                                pin: memberCredReveal.password,
+                              },
+                            ],
+                          });
+                          setBulkPinModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-900 text-white rounded-md font-semibold hover:bg-slate-800"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        একক স্লিপ প্রিন্ট
+                      </button>
+                    </div>
                   </div>
                 )}
 

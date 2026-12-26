@@ -74,6 +74,11 @@ export interface MemberRecord {
   joined_at: string;
   loans?: LoanRecord[];
   recentInstallments?: InstallmentRecord[];
+  hasPin?: boolean;
+  pinIssuedAt?: string | null;
+  pinIssuedBy?: string | null;
+  pinLockedUntil?: string | null;
+  failedLoginAttempts?: number;
 }
 
 export interface MonthLockRecord {

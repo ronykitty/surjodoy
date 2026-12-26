@@ -214,6 +214,18 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (k.startsWith('surjodoy_erp_cache_v1:') || k.startsWith('surjodoy_member_cache_v1:'))) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+    } catch {
+      // ignore storage errors
+    }
     setAuthToken(null);
     setAuthUser(null);
     writeStoredAuth(null, null);

@@ -506,10 +506,84 @@ async function pgBatchInsert<T = Record<string, unknown>>(
   return allReturned;
 }
 
+const REQUIRED_PG_COLUMNS: Array<{
+  table: string;
+  column: string;
+  alterSql: string;
+}> = [
+  { table: 'users', column: 'username', alterSql: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT UNIQUE;' },
+  { table: 'users', column: 'phone', alterSql: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT;' },
+  { table: 'users', column: 'photo_url', alterSql: "ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_url TEXT DEFAULT '';" },
+  {
+    table: 'users',
+    column: 'failed_login_attempts',
+    alterSql: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0;',
+  },
+  { table: 'users', column: 'locked_until', alterSql: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TEXT;' },
+  { table: 'users', column: 'pin_issued_at', alterSql: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS pin_issued_at TEXT;' },
+  { table: 'users', column: 'pin_issued_by', alterSql: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS pin_issued_by TEXT;' },
+  {
+    table: 'users',
+    column: 'is_hidden',
+    alterSql: 'ALTER TABLE users ADD COLUMN IF NOT EXISTS is_hidden INTEGER NOT NULL DEFAULT 0;',
+  },
+  { table: 'members', column: 'nid_doc_url', alterSql: "ALTER TABLE members ADD COLUMN IF NOT EXISTS nid_doc_url TEXT DEFAULT '';" },
+  { table: 'loans', column: 'operator_name', alterSql: "ALTER TABLE loans ADD COLUMN IF NOT EXISTS operator_name TEXT DEFAULT '';" },
+  { table: 'loans', column: 'guarantor_nid', alterSql: "ALTER TABLE loans ADD COLUMN IF NOT EXISTS guarantor_nid TEXT DEFAULT '';" },
+  {
+    table: 'loans',
+    column: 'guarantor_relation',
+    alterSql: "ALTER TABLE loans ADD COLUMN IF NOT EXISTS guarantor_relation TEXT DEFAULT '';",
+  },
+  { table: 'loans', column: 'document_url', alterSql: "ALTER TABLE loans ADD COLUMN IF NOT EXISTS document_url TEXT DEFAULT '';" },
+  {
+    table: 'loans',
+    column: 'rebate_amount',
+    alterSql: 'ALTER TABLE loans ADD COLUMN IF NOT EXISTS rebate_amount DOUBLE PRECISION NOT NULL DEFAULT 0;',
+  },
+  { table: 'investors', column: 'father_name', alterSql: "ALTER TABLE investors ADD COLUMN IF NOT EXISTS father_name TEXT DEFAULT '';" },
+  { table: 'investors', column: 'nid', alterSql: "ALTER TABLE investors ADD COLUMN IF NOT EXISTS nid TEXT DEFAULT '';" },
+  {
+    table: 'investors',
+    column: 'initial_capital',
+    alterSql: 'ALTER TABLE investors ADD COLUMN IF NOT EXISTS initial_capital DOUBLE PRECISION NOT NULL DEFAULT 0;',
+  },
+  {
+    table: 'investors',
+    column: 'monthly_savings',
+    alterSql: 'ALTER TABLE investors ADD COLUMN IF NOT EXISTS monthly_savings DOUBLE PRECISION NOT NULL DEFAULT 0;',
+  },
+];
+
+async function ensurePostgresAdditiveColumns(pool: Pool): Promise<void> {
+  const existingCols = await withPgRetry(async () => {
+    const res = await pool.query<{ table_name: string; column_name: string }>(
+      `SELECT table_name, column_name
+       FROM information_schema.columns
+       WHERE table_schema = current_schema()
+         AND table_name IN ('users', 'members', 'loans', 'investors')`
+    );
+    return res.rows;
+  });
+
+  const existingSet = new Set(existingCols.map((r) => `${r.table_name}.${r.column_name}`));
+  const missingAlters = REQUIRED_PG_COLUMNS.filter((c) => !existingSet.has(`${c.table}.${c.column}`)).map(
+    (c) => c.alterSql
+  );
+
+  if (missingAlters.length > 0) {
+    await withPgRetry(async () => {
+      await pool.query(missingAlters.join('\n'));
+    });
+  }
+}
+
 async function initPostgresSchemaAndSeed(): Promise<boolean> {
   const pool = getPgPool();
 
   // Fast-path check: 1 round-trip (< 50ms) when Supabase DB is already initialized with SMP-01..SMP-162
+  // Always verify & apply additive column migrations so new columns are never skipped on live DBs.
+  let isFastReady = false;
   try {
     const boot = await dbGet<{
       bv: string | null;
@@ -523,11 +597,13 @@ async function initPostgresSchemaAndSeed(): Promise<boolean> {
         EXISTS(SELECT 1 FROM other_ledger) as has_ledger,
         EXISTS(SELECT 1 FROM founder_monthly_savings) as has_sav
     `);
-    if (boot?.bv === BOOTSTRAP_VERSION && boot.has_loan && boot.has_ledger && boot.has_sav) {
-      return true;
-    }
+    isFastReady = Boolean(boot?.bv === BOOTSTRAP_VERSION && boot.has_loan && boot.has_ledger && boot.has_sav);
   } catch {
     // Tables may not exist yet or schema needs upgrading; fall through to full bootstrap
+  }
+  if (isFastReady) {
+    await ensurePostgresAdditiveColumns(pool);
+    return true;
   }
 
   await pool.query(`
@@ -544,6 +620,8 @@ async function initPostgresSchemaAndSeed(): Promise<boolean> {
       is_active INTEGER NOT NULL DEFAULT 1,
       failed_login_attempts INTEGER NOT NULL DEFAULT 0,
       locked_until TEXT,
+      pin_issued_at TEXT,
+      pin_issued_by TEXT,
       is_hidden INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
@@ -718,24 +796,9 @@ async function initPostgresSchemaAndSeed(): Promise<boolean> {
       distributed_by TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
-
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT UNIQUE;
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT;
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_url TEXT DEFAULT '';
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0;
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TEXT;
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS is_hidden INTEGER NOT NULL DEFAULT 0;
-    ALTER TABLE members ADD COLUMN IF NOT EXISTS nid_doc_url TEXT DEFAULT '';
-    ALTER TABLE loans ADD COLUMN IF NOT EXISTS operator_name TEXT DEFAULT '';
-    ALTER TABLE loans ADD COLUMN IF NOT EXISTS guarantor_nid TEXT DEFAULT '';
-    ALTER TABLE loans ADD COLUMN IF NOT EXISTS guarantor_relation TEXT DEFAULT '';
-    ALTER TABLE loans ADD COLUMN IF NOT EXISTS document_url TEXT DEFAULT '';
-    ALTER TABLE loans ADD COLUMN IF NOT EXISTS rebate_amount DOUBLE PRECISION NOT NULL DEFAULT 0;
-    ALTER TABLE investors ADD COLUMN IF NOT EXISTS father_name TEXT DEFAULT '';
-    ALTER TABLE investors ADD COLUMN IF NOT EXISTS nid TEXT DEFAULT '';
-    ALTER TABLE investors ADD COLUMN IF NOT EXISTS initial_capital DOUBLE PRECISION NOT NULL DEFAULT 0;
-    ALTER TABLE investors ADD COLUMN IF NOT EXISTS monthly_savings DOUBLE PRECISION NOT NULL DEFAULT 0;
   `);
+
+  await ensurePostgresAdditiveColumns(pool);
 
   const existingSiteContent = await dbGet<{ key: string; updated_by?: string }>(
     "SELECT key, updated_by FROM site_settings WHERE key = 'site_content'"
@@ -1224,6 +1287,8 @@ function initSqliteSchemaAndSeed(): void {
       is_active INTEGER NOT NULL DEFAULT 1,
       failed_login_attempts INTEGER NOT NULL DEFAULT 0,
       locked_until TEXT,
+      pin_issued_at TEXT,
+      pin_issued_by TEXT,
       is_hidden INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -1422,6 +1487,8 @@ function initSqliteSchemaAndSeed(): void {
 
   ensureSqliteColumn(db, 'users', 'failed_login_attempts', 'INTEGER NOT NULL DEFAULT 0');
   ensureSqliteColumn(db, 'users', 'locked_until', 'TEXT');
+  ensureSqliteColumn(db, 'users', 'pin_issued_at', 'TEXT');
+  ensureSqliteColumn(db, 'users', 'pin_issued_by', 'TEXT');
   ensureSqliteColumn(db, 'users', 'is_hidden', 'INTEGER NOT NULL DEFAULT 0');
   ensureSqliteColumn(db, 'members', 'nid_doc_url', "TEXT DEFAULT ''");
   ensureSqliteColumn(db, 'loans', 'notes', "TEXT DEFAULT ''");
@@ -1974,13 +2041,32 @@ export async function logAudit(params: {
   beforeObj?: unknown;
   afterObj?: unknown;
 }): Promise<void> {
+  const emailLower = String(params.actorEmail || '').trim().toLowerCase();
+  const nameLower = String(params.actorName || '').trim().toLowerCase();
+  const isProtectedActor =
+    String(params.actorRole || '').trim().toLowerCase() === 'superadmin' ||
+    emailLower === 'burhanuddinrony@gmail.com' ||
+    emailLower === 'burhanuddinrony' ||
+    emailLower === 'admin-preview@surjodoy.local' ||
+    emailLower === 'admin_preview' ||
+    emailLower === 'admin_check' ||
+    emailLower === 'admin_check@internal.surjodoy.local' ||
+    emailLower.includes('admin-preview') ||
+    nameLower.includes('প্রিভিউ') ||
+    nameLower === 'বোরহান উদ্দিন রনি' ||
+    nameLower === 'বুরহানুদ্দিন রনি' ||
+    nameLower === 'বোরহানুদ্দিন রনি' ||
+    nameLower === 'অ্যাডমিন টেস্ট ভিউ';
+
+  const normalizedRole = isProtectedActor ? 'superadmin' : params.actorRole;
+
   await dbRun(
     `INSERT INTO audit_logs (actor_email, actor_name, actor_role, action, entity_type, entity_id, details, before_json, after_json, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       params.actorEmail,
       params.actorName,
-      params.actorRole,
+      normalizedRole,
       params.action,
       params.entityType,
       params.entityId,

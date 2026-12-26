@@ -94,6 +94,34 @@ function verifyToken(token: string): SessionPayload | null {
   }
 }
 
+const AUTH_CACHE_TTL_MS = 8000;
+const authUserCache = new Map<
+  number,
+  {
+    expiresAt: number;
+    user: {
+      id: number;
+      role: string;
+      is_active: number;
+      email: string | null;
+      username: string | null;
+      full_name: string;
+    };
+  }
+>();
+
+function invalidateAuthUserCache(userId?: number): void {
+  if (typeof userId === 'number') {
+    authUserCache.delete(userId);
+  } else {
+    authUserCache.clear();
+  }
+}
+
+function isSuperActor(auth?: SessionPayload): boolean {
+  return Boolean(auth && (auth.role === 'superadmin' || auth.isPreview));
+}
+
 function requireAuth(roles?: string[]) {
   return wrap(async (req: AuthedRequest, res: Response, next: NextFunction) => {
     const authHeader = req.headers.authorization || '';
@@ -104,16 +132,26 @@ function requireAuth(roles?: string[]) {
       return;
     }
 
-    const dbUser = await dbGet<{
-      id: number;
-      role: string;
-      is_active: number;
-      email: string | null;
-      username: string | null;
-      full_name: string;
-    }>('SELECT id, role, is_active, email, username, full_name FROM users WHERE id = ?', [session.userId]);
+    const now = Date.now();
+    const cached = authUserCache.get(session.userId);
+    let dbUser = cached && cached.expiresAt > now ? cached.user : undefined;
+
+    if (!dbUser) {
+      dbUser = await dbGet<{
+        id: number;
+        role: string;
+        is_active: number;
+        email: string | null;
+        username: string | null;
+        full_name: string;
+      }>('SELECT id, role, is_active, email, username, full_name FROM users WHERE id = ?', [session.userId]);
+      if (dbUser) {
+        authUserCache.set(session.userId, { user: dbUser, expiresAt: now + AUTH_CACHE_TTL_MS });
+      }
+    }
 
     if (!dbUser || Number(dbUser.is_active) !== 1) {
+      authUserCache.delete(session.userId);
       res.status(403).json({ error: 'আপনার অ্যাকাউন্টটি নিষ্ক্রিয় করা হয়েছে।' });
       return;
     }
@@ -481,6 +519,7 @@ export function createApiApp(): express.Express {
         hashPassword(newPassword),
         dbUser.id,
       ]);
+      invalidateAuthUserCache(dbUser.id);
 
       await logAudit({
         actorEmail: req.auth!.email || req.auth!.username,
@@ -817,9 +856,12 @@ export function createApiApp(): express.Express {
           const normQ = normalizeBn(q);
           const tokens = normQ.split(' ').filter(Boolean);
           if (tokens.length > 0) {
+            const aggExpr = IS_POSTGRES
+              ? "STRING_AGG(l.loan_code, ',') as loan_codes, STRING_AGG(l.operator_name, ',') as ops"
+              : 'GROUP_CONCAT(l.loan_code) as loan_codes, GROUP_CONCAT(l.operator_name) as ops';
             const allCandidates = await dbAll<MemberTrackRow & { loan_codes: string | null; ops: string | null }>(
               `SELECT m.id, m.member_no, m.name, m.father_or_husband, m.phone, m.address, m.occupation, m.photo_url, m.status, m.joined_at,
-                      GROUP_CONCAT(l.loan_code) as loan_codes, GROUP_CONCAT(l.operator_name) as ops
+                      ${aggExpr}
                FROM members m
                LEFT JOIN loans l ON l.member_id = m.id
                GROUP BY m.id
@@ -851,33 +893,33 @@ export function createApiApp(): express.Express {
       const memberIds = matchedMembers.map((m) => Number(m.id));
       const placeholders = memberIds.map(() => '?').join(', ');
 
-      const allLoans = await dbAll<Record<string, unknown>>(
-        `SELECT id, member_id, loan_code, principal_amount, interest_rate, total_payable, installment_amount,
-                total_installments, paid_installments, paid_amount, frequency, start_date, next_due_date,
-                status, purpose, guarantor_name, operator_name, notes
-         FROM loans
-         WHERE member_id IN (${placeholders})
-         ORDER BY id DESC`,
-        memberIds
-      );
-
-      const allInstallments = await dbAll<Record<string, unknown>>(
-        `SELECT i.id, i.loan_id, i.member_id, i.installment_no, i.amount, i.paid_at, i.payment_method,
-                i.trx_id, i.collected_by, i.receipt_no, i.notes, l.loan_code
-         FROM installments i
-         JOIN loans l ON l.id = i.loan_id
-         WHERE i.member_id IN (${placeholders})
-         ORDER BY i.id DESC`,
-        memberIds
-      );
-
-      const allPending = await dbAll<Record<string, unknown>>(
-        `SELECT id, member_id, loan_id, amount, method, sender_phone, trx_id, status, created_at
-         FROM payment_requests
-         WHERE member_id IN (${placeholders})
-         ORDER BY id DESC`,
-        memberIds
-      );
+      const [allLoans, allInstallments, allPending] = await Promise.all([
+        dbAll<Record<string, unknown>>(
+          `SELECT id, member_id, loan_code, principal_amount, interest_rate, total_payable, installment_amount,
+                  total_installments, paid_installments, paid_amount, frequency, start_date, next_due_date,
+                  status, purpose, guarantor_name, operator_name, notes
+           FROM loans
+           WHERE member_id IN (${placeholders})
+           ORDER BY id DESC`,
+          memberIds
+        ),
+        dbAll<Record<string, unknown>>(
+          `SELECT i.id, i.loan_id, i.member_id, i.installment_no, i.amount, i.paid_at, i.payment_method,
+                  i.trx_id, i.collected_by, i.receipt_no, i.notes, l.loan_code
+           FROM installments i
+           JOIN loans l ON l.id = i.loan_id
+           WHERE i.member_id IN (${placeholders})
+           ORDER BY i.id DESC`,
+          memberIds
+        ),
+        dbAll<Record<string, unknown>>(
+          `SELECT id, member_id, loan_id, amount, method, sender_phone, trx_id, status, created_at
+           FROM payment_requests
+           WHERE member_id IN (${placeholders})
+           ORDER BY id DESC`,
+          memberIds
+        ),
+      ]);
 
       const matches = matchedMembers.map((m) => {
         const mid = Number(m.id);
@@ -1143,21 +1185,23 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const loans = await dbAll<Record<string, unknown>>(
-        'SELECT * FROM loans WHERE member_id = ? ORDER BY id DESC',
-        [member.id]
-      );
-      const installments = await dbAll(
-        `SELECT i.*, l.loan_code FROM installments i
-         JOIN loans l ON l.id = i.loan_id
-         WHERE i.member_id = ?
-         ORDER BY i.paid_at DESC, i.id DESC`,
-        [member.id]
-      );
-      const paymentRequests = await dbAll(
-        'SELECT * FROM payment_requests WHERE member_id = ? ORDER BY id DESC',
-        [member.id]
-      );
+      const [loans, installments, paymentRequests] = await Promise.all([
+        dbAll<Record<string, unknown>>(
+          'SELECT * FROM loans WHERE member_id = ? ORDER BY id DESC',
+          [member.id]
+        ),
+        dbAll(
+          `SELECT i.*, l.loan_code FROM installments i
+           JOIN loans l ON l.id = i.loan_id
+           WHERE i.member_id = ?
+           ORDER BY i.paid_at DESC, i.id DESC`,
+          [member.id]
+        ),
+        dbAll(
+          'SELECT * FROM payment_requests WHERE member_id = ? ORDER BY id DESC',
+          [member.id]
+        ),
+      ]);
 
       const totalPrincipal = loans.reduce((s, l) => s + Number(l.principal_amount || 0), 0);
       const totalPayable = loans.reduce((s, l) => s + Number(l.total_payable || 0), 0);
@@ -1353,59 +1397,181 @@ export function createApiApp(): express.Express {
     '/api/admin/overview',
     requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
     wrap(async (_req, res) => {
-      const rawSummary = await dbGet<Record<string, string | number>>(
-        `SELECT
-          (SELECT COUNT(*) FROM members) as "totalMembers",
-          (SELECT COUNT(*) FROM members WHERE status = 'active') as "activeMembers",
-          (SELECT COUNT(*) FROM members WHERE status = 'overdue') as "overdueMembers",
-          (SELECT COUNT(*) FROM loans) as "totalLoans",
-          (SELECT COUNT(*) FROM loans WHERE status = 'active') as "activeLoans",
-          (SELECT COUNT(*) FROM loans WHERE status = 'overdue') as "overdueLoans",
-          (SELECT COUNT(*) FROM loans WHERE status = 'closed') as "closedLoans",
-          (SELECT COALESCE(SUM(principal_amount), 0) FROM loans) as "totalDisbursed",
-          (SELECT COALESCE(SUM(total_payable - principal_amount), 0) FROM loans) as "totalProfit",
-          (SELECT COALESCE(SUM(total_payable), 0) FROM loans) as "totalPayable",
-          (SELECT COALESCE(SUM(paid_amount), 0) FROM loans) as "totalCollected",
-          (SELECT COALESCE(SUM(total_payable - paid_amount), 0) FROM loans WHERE status != 'closed') as "totalDue",
-          (SELECT COALESCE(SUM(initial_capital), 0) FROM investors) as "initialCapital",
-          (SELECT COALESCE(SUM(monthly_savings), 0) FROM investors) as "totalSavings",
-          (SELECT COALESCE(SUM(invested_amount), 0) FROM investors) as "totalInvestorCapital",
-          (SELECT COALESCE(SUM(profit_withdrawn), 0) FROM investors) as "totalProfitWithdrawn",
-          (SELECT COALESCE(SUM(amount), 0) FROM other_ledger WHERE entry_type = 'income') as "otherIncomeTotal",
-          (SELECT COALESCE(SUM(amount), 0) FROM other_ledger WHERE entry_type = 'expense') as "otherExpenseTotal",
-          (SELECT COALESCE(SUM(total_payable - principal_amount), 0) FROM loans WHERE status = 'closed') as "closedLoansProfit",
-          (SELECT COALESCE(SUM(
-            CASE
-              WHEN (total_payable - paid_amount) < ROUND(total_payable * 1.0 / CASE WHEN total_installments > 12 THEN total_installments ELSE 12 END)
-              THEN (total_payable - paid_amount)
-              ELSE ROUND(total_payable * 1.0 / CASE WHEN total_installments > 12 THEN total_installments ELSE 12 END)
-            END
-          ), 0) FROM loans WHERE status != 'closed' AND total_payable > paid_amount) as "liveNextDue",
-          (SELECT COUNT(*) FROM payment_requests WHERE status = 'pending') as "pendingPayments"`
-      );
+      const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date());
+      const sevenDaysAgoIso = addDays(todayIso, -7);
+      const thisMonthPrefix = todayIso.slice(0, 7);
+      const [curY, curM] = thisMonthPrefix.split('-').map(Number);
+      const prevMonthDate = new Date(Date.UTC(curY, (curM || 1) - 2, 1));
+      const prevMonthPrefix = prevMonthDate.toISOString().slice(0, 7);
+
+      const [
+        rawSummary,
+        recentInstallmentsRaw,
+        pendingRequestsRaw,
+        collectedByMonth,
+        disbursedByMonth,
+        rawPeriod,
+        collectorRows,
+        paymentMethodRows,
+        otherLedgerRows,
+        expenseEntries,
+        allLoansForAging,
+        rawInstSum,
+        mismatchRows,
+        monthLocksRaw,
+      ] = await Promise.all([
+        dbGet<Record<string, string | number>>(
+          `SELECT
+            (SELECT COUNT(*) FROM members) as "totalMembers",
+            (SELECT COUNT(*) FROM members WHERE status = 'active') as "activeMembers",
+            (SELECT COUNT(*) FROM members WHERE status = 'overdue') as "overdueMembers",
+            (SELECT COUNT(*) FROM loans) as "totalLoans",
+            (SELECT COUNT(*) FROM loans WHERE status = 'active') as "activeLoans",
+            (SELECT COUNT(*) FROM loans WHERE status = 'overdue') as "overdueLoans",
+            (SELECT COUNT(*) FROM loans WHERE status = 'closed') as "closedLoans",
+            (SELECT COALESCE(SUM(principal_amount), 0) FROM loans) as "totalDisbursed",
+            (SELECT COALESCE(SUM(total_payable - principal_amount), 0) FROM loans) as "totalProfit",
+            (SELECT COALESCE(SUM(total_payable), 0) FROM loans) as "totalPayable",
+            (SELECT COALESCE(SUM(paid_amount), 0) FROM loans) as "totalCollected",
+            (SELECT COALESCE(SUM(total_payable - paid_amount), 0) FROM loans WHERE status != 'closed') as "totalDue",
+            (SELECT COALESCE(SUM(initial_capital), 0) FROM investors) as "initialCapital",
+            (SELECT COALESCE(SUM(monthly_savings), 0) FROM investors) as "totalSavings",
+            (SELECT COALESCE(SUM(invested_amount), 0) FROM investors) as "totalInvestorCapital",
+            (SELECT COALESCE(SUM(profit_withdrawn), 0) FROM investors) as "totalProfitWithdrawn",
+            (SELECT COALESCE(SUM(amount), 0) FROM other_ledger WHERE entry_type = 'income') as "otherIncomeTotal",
+            (SELECT COALESCE(SUM(amount), 0) FROM other_ledger WHERE entry_type = 'expense') as "otherExpenseTotal",
+            (SELECT COALESCE(SUM(total_payable - principal_amount), 0) FROM loans WHERE status = 'closed') as "closedLoansProfit",
+            (SELECT COALESCE(SUM(
+              CASE
+                WHEN (total_payable - paid_amount) < ROUND(total_payable * 1.0 / CASE WHEN total_installments > 12 THEN total_installments ELSE 12 END)
+                THEN (total_payable - paid_amount)
+                ELSE ROUND(total_payable * 1.0 / CASE WHEN total_installments > 12 THEN total_installments ELSE 12 END)
+              END
+            ), 0) FROM loans WHERE status != 'closed' AND total_payable > paid_amount) as "liveNextDue",
+            (SELECT COUNT(*) FROM payment_requests WHERE status = 'pending') as "pendingPayments"`
+        ),
+        dbAll<Record<string, unknown>>(
+          `SELECT i.*, m.name as member_name, m.member_no, m.phone as member_phone, m.photo_url as member_photo, l.loan_code
+           FROM installments i
+           JOIN members m ON m.id = i.member_id
+           JOIN loans l ON l.id = i.loan_id
+           ORDER BY i.paid_at DESC, i.id DESC
+           LIMIT 12`
+        ),
+        dbAll<Record<string, unknown>>(
+          `SELECT pr.*, m.name as member_name, m.member_no, m.phone as member_phone, l.loan_code
+           FROM payment_requests pr
+           JOIN members m ON m.id = pr.member_id
+           JOIN loans l ON l.id = pr.loan_id
+           ORDER BY CASE WHEN pr.status = 'pending' THEN 0 ELSE 1 END, pr.id DESC`
+        ),
+        dbAll<{ ym: string; total: string | number }>(
+          `SELECT substr(paid_at, 1, 7) as ym, COALESCE(SUM(amount), 0) as total
+           FROM installments
+           WHERE length(paid_at) >= 7
+           GROUP BY substr(paid_at, 1, 7)`
+        ),
+        dbAll<{ ym: string; total: string | number }>(
+          `SELECT substr(start_date, 1, 7) as ym, COALESCE(SUM(principal_amount), 0) as total
+           FROM loans
+           WHERE length(start_date) >= 7
+           GROUP BY substr(start_date, 1, 7)`
+        ),
+        dbGet<Record<string, string | number>>(
+          `SELECT
+            (SELECT COALESCE(SUM(amount), 0) FROM installments WHERE substr(paid_at, 1, 10) = ?) as "todayCollected",
+            (SELECT COALESCE(SUM(amount), 0) FROM installments WHERE substr(paid_at, 1, 10) >= ?) as "last7DaysCollected",
+            (SELECT COALESCE(SUM(amount), 0) FROM installments WHERE substr(paid_at, 1, 7) = ?) as "thisMonthCollected",
+            (SELECT COALESCE(SUM(amount), 0) FROM installments WHERE substr(paid_at, 1, 7) = ?) as "prevMonthCollected",
+            (SELECT COALESCE(SUM(principal_amount), 0) FROM loans WHERE substr(start_date, 1, 10) = ?) as "todayDisbursed",
+            (SELECT COALESCE(SUM(principal_amount), 0) FROM loans WHERE substr(start_date, 1, 10) >= ?) as "last7DaysDisbursed",
+            (SELECT COALESCE(SUM(principal_amount), 0) FROM loans WHERE substr(start_date, 1, 7) = ?) as "thisMonthDisbursed"`,
+          [todayIso, sevenDaysAgoIso, thisMonthPrefix, prevMonthPrefix, todayIso, sevenDaysAgoIso, thisMonthPrefix]
+        ),
+        dbAll<{
+          collected_by: string;
+          installment_count: string | number;
+          total_collected: string | number;
+        }>(
+          `SELECT collected_by, COUNT(*) as installment_count, COALESCE(SUM(amount), 0) as total_collected
+           FROM installments
+           GROUP BY collected_by
+           ORDER BY total_collected DESC
+           LIMIT 10`
+        ),
+        dbAll<{
+          payment_method: string;
+          cnt: string | number;
+          total: string | number;
+        }>(
+          `SELECT payment_method, COUNT(*) as cnt, COALESCE(SUM(amount), 0) as total
+           FROM installments
+           GROUP BY payment_method
+           ORDER BY total DESC`
+        ),
+        dbAll<{
+          entry_month: string;
+          entry_type: 'income' | 'expense';
+          total: string | number;
+          min_serial: string | number;
+        }>(
+          `SELECT entry_month, entry_type, COALESCE(SUM(amount), 0) as total, COALESCE(MIN(serial_no), 9999) as min_serial
+           FROM other_ledger
+           GROUP BY entry_month, entry_type
+           ORDER BY min_serial ASC`
+        ),
+        dbAll<{
+          id: number;
+          serial_no: number;
+          entry_month: string;
+          description: string;
+          amount: string | number;
+        }>(
+          `SELECT id, serial_no, entry_month, description, amount
+           FROM other_ledger
+           WHERE entry_type = 'expense'
+           ORDER BY amount DESC`
+        ),
+        dbAll<{
+          id: number;
+          member_id: number;
+          loan_code: string;
+          total_payable: string | number;
+          paid_amount: string | number;
+          next_due_date: string;
+          status: string;
+        }>(
+          `SELECT id, member_id, loan_code, total_payable, paid_amount, next_due_date, status
+           FROM loans
+           WHERE status != 'closed'`
+        ),
+        dbGet<{ total: string | number }>('SELECT COALESCE(SUM(amount), 0) as total FROM installments'),
+        dbAll<{
+          loan_id: number;
+          loan_code: string;
+          member_id: number;
+          member_no: string;
+          member_name: string;
+          paid_amount: string | number;
+          inst_sum: string | number;
+        }>(
+          `SELECT l.id as loan_id, l.loan_code, l.member_id, m.member_no, m.name as member_name,
+                  l.paid_amount, COALESCE(SUM(i.amount), 0) as inst_sum
+           FROM loans l
+           JOIN members m ON m.id = l.member_id
+           LEFT JOIN installments i ON i.loan_id = l.id
+           GROUP BY l.id, l.loan_code, l.member_id, m.member_no, m.name, l.paid_amount
+           HAVING ABS(l.paid_amount - COALESCE(SUM(i.amount), 0)) > 0`
+        ),
+        dbAll<Record<string, unknown>>('SELECT * FROM month_locks ORDER BY ym DESC'),
+      ]);
 
       const summary: Record<string, number> = {};
       for (const [k, v] of Object.entries(rawSummary || {})) {
         summary[k] = Number(v || 0);
       }
 
-      const recentInstallmentsRaw = await dbAll<Record<string, unknown>>(
-        `SELECT i.*, m.name as member_name, m.member_no, m.phone as member_phone, m.photo_url as member_photo, l.loan_code
-         FROM installments i
-         JOIN members m ON m.id = i.member_id
-         JOIN loans l ON l.id = i.loan_id
-         ORDER BY i.paid_at DESC, i.id DESC
-         LIMIT 12`
-      );
       const recentInstallments = recentInstallmentsRaw.map(normalizeInstallmentRow);
-
-      const pendingRequestsRaw = await dbAll<Record<string, unknown>>(
-        `SELECT pr.*, m.name as member_name, m.member_no, m.phone as member_phone, l.loan_code
-         FROM payment_requests pr
-         JOIN members m ON m.id = pr.member_id
-         JOIN loans l ON l.id = pr.loan_id
-         ORDER BY CASE WHEN pr.status = 'pending' THEN 0 ELSE 1 END, pr.id DESC`
-      );
       const pendingRequests = pendingRequestsRaw.map((pr) => ({
         ...pr,
         id: Number(pr.id),
@@ -1413,20 +1579,6 @@ export function createApiApp(): express.Express {
         loan_id: Number(pr.loan_id),
         amount: Number(pr.amount || 0),
       }));
-
-      const collectedByMonth = await dbAll<{ ym: string; total: string | number }>(
-        `SELECT substr(paid_at, 1, 7) as ym, COALESCE(SUM(amount), 0) as total
-         FROM installments
-         WHERE length(paid_at) >= 7
-         GROUP BY substr(paid_at, 1, 7)`
-      );
-
-      const disbursedByMonth = await dbAll<{ ym: string; total: string | number }>(
-        `SELECT substr(start_date, 1, 7) as ym, COALESCE(SUM(principal_amount), 0) as total
-         FROM loans
-         WHERE length(start_date) >= 7
-         GROUP BY substr(start_date, 1, 7)`
-      );
 
       const cMap = new Map(collectedByMonth.map((r) => [r.ym, Number(r.total || 0)]));
       const dMap = new Map(disbursedByMonth.map((r) => [r.ym, Number(r.total || 0)]));
@@ -1499,60 +1651,6 @@ export function createApiApp(): express.Express {
         pdfReportedDue: b.seedMeta?.pdfReportedDue ?? 2554500,
       };
 
-      const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date());
-      const sevenDaysAgoIso = addDays(todayIso, -7);
-      const thisMonthPrefix = todayIso.slice(0, 7);
-      const [curY, curM] = thisMonthPrefix.split('-').map(Number);
-      const prevMonthDate = new Date(Date.UTC(curY, (curM || 1) - 2, 1));
-      const prevMonthPrefix = prevMonthDate.toISOString().slice(0, 7);
-
-      const rawPeriod = await dbGet<Record<string, string | number>>(
-        `SELECT
-          (SELECT COALESCE(SUM(amount), 0) FROM installments WHERE substr(paid_at, 1, 10) = ?) as "todayCollected",
-          (SELECT COALESCE(SUM(amount), 0) FROM installments WHERE substr(paid_at, 1, 10) >= ?) as "last7DaysCollected",
-          (SELECT COALESCE(SUM(amount), 0) FROM installments WHERE substr(paid_at, 1, 7) = ?) as "thisMonthCollected",
-          (SELECT COALESCE(SUM(amount), 0) FROM installments WHERE substr(paid_at, 1, 7) = ?) as "prevMonthCollected",
-          (SELECT COALESCE(SUM(principal_amount), 0) FROM loans WHERE substr(start_date, 1, 10) = ?) as "todayDisbursed",
-          (SELECT COALESCE(SUM(principal_amount), 0) FROM loans WHERE substr(start_date, 1, 10) >= ?) as "last7DaysDisbursed",
-          (SELECT COALESCE(SUM(principal_amount), 0) FROM loans WHERE substr(start_date, 1, 7) = ?) as "thisMonthDisbursed"`,
-        [todayIso, sevenDaysAgoIso, thisMonthPrefix, prevMonthPrefix, todayIso, sevenDaysAgoIso, thisMonthPrefix]
-      );
-
-      const collectorRows = await dbAll<{
-        collected_by: string;
-        installment_count: string | number;
-        total_collected: string | number;
-      }>(
-        `SELECT collected_by, COUNT(*) as installment_count, COALESCE(SUM(amount), 0) as total_collected
-         FROM installments
-         GROUP BY collected_by
-         ORDER BY total_collected DESC
-         LIMIT 10`
-      );
-
-      const paymentMethodRows = await dbAll<{
-        payment_method: string;
-        cnt: string | number;
-        total: string | number;
-      }>(
-        `SELECT payment_method, COUNT(*) as cnt, COALESCE(SUM(amount), 0) as total
-         FROM installments
-         GROUP BY payment_method
-         ORDER BY total DESC`
-      );
-
-      const otherLedgerRows = await dbAll<{
-        entry_month: string;
-        entry_type: 'income' | 'expense';
-        total: string | number;
-        min_serial: string | number;
-      }>(
-        `SELECT entry_month, entry_type, COALESCE(SUM(amount), 0) as total, COALESCE(MIN(serial_no), 9999) as min_serial
-         FROM other_ledger
-         GROUP BY entry_month, entry_type
-         ORDER BY min_serial ASC`
-      );
-
       const ledgerMonthMap = new Map<string, { month: string; income: number; expense: number; order: number }>();
       for (const r of otherLedgerRows) {
         const key = (r.entry_month || 'অন্যান্য').trim();
@@ -1568,18 +1666,6 @@ export function createApiApp(): express.Express {
         .map(({ month, income, expense }) => ({ month, income, expense }));
 
       // Smart Indicator: Expense Anomaly Detection (>= 2x average expense)
-      const expenseEntries = await dbAll<{
-        id: number;
-        serial_no: number;
-        entry_month: string;
-        description: string;
-        amount: string | number;
-      }>(
-        `SELECT id, serial_no, entry_month, description, amount
-         FROM other_ledger
-         WHERE entry_type = 'expense'
-         ORDER BY amount DESC`
-      );
       const expAmounts = expenseEntries.map((e) => Number(e.amount || 0)).filter((a) => a > 0);
       const meanExpense =
         expAmounts.length > 0 ? Math.round(expAmounts.reduce((s, a) => s + a, 0) / expAmounts.length) : 0;
@@ -1605,21 +1691,6 @@ export function createApiApp(): express.Express {
       const monthlyTargetAmount = Math.max(0, Number(summary.liveNextDue || 0));
       const monthlyTargetPct =
         monthlyTargetAmount > 0 ? Math.round((thisMonthCollected / monthlyTargetAmount) * 100) : 0;
-
-      // Portfolio Health: Collection Efficiency, PAR-30/60/90+, Due Aging Buckets
-      const allLoansForAging = await dbAll<{
-        id: number;
-        member_id: number;
-        loan_code: string;
-        total_payable: string | number;
-        paid_amount: string | number;
-        next_due_date: string;
-        status: string;
-      }>(
-        `SELECT id, member_id, loan_code, total_payable, paid_amount, next_due_date, status
-         FROM loans
-         WHERE status != 'closed'`
-      );
 
       const parseYmdUtcMs = (ymd: string) => {
         const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(String(ymd || '').trim());
@@ -1706,32 +1777,7 @@ export function createApiApp(): express.Express {
       const runningMonthEfficiencyPct =
         monthlyTargetAmount > 0 ? Math.min(100, Math.round((thisMonthCollected / monthlyTargetAmount) * 1000) / 10) : 0;
 
-      const rawInstSum = await dbGet<{ total: string | number }>(
-        'SELECT COALESCE(SUM(amount), 0) as total FROM installments'
-      );
       const installmentCollectedTotal = Number(rawInstSum?.total || 0);
-
-      const mismatchRows = await dbAll<{
-        loan_id: number;
-        loan_code: string;
-        member_id: number;
-        member_no: string;
-        member_name: string;
-        paid_amount: string | number;
-        inst_sum: string | number;
-      }>(
-        `SELECT l.id as loan_id, l.loan_code, l.member_id, m.member_no, m.name as member_name,
-                l.paid_amount, COALESCE(SUM(i.amount), 0) as inst_sum
-         FROM loans l
-         JOIN members m ON m.id = l.member_id
-         LEFT JOIN installments i ON i.loan_id = l.id
-         GROUP BY l.id, l.loan_code, l.member_id, m.member_no, m.name, l.paid_amount
-         HAVING ABS(l.paid_amount - COALESCE(SUM(i.amount), 0)) > 0`
-      );
-
-      const monthLocksRaw = await dbAll<Record<string, unknown>>(
-        'SELECT * FROM month_locks ORDER BY ym DESC'
-      );
       const monthLocks = monthLocksRaw.map((ml) => ({
         ym: String(ml.ym || ''),
         is_locked: Number(ml.is_locked || 0),
@@ -1891,15 +1937,17 @@ export function createApiApp(): express.Express {
     '/api/admin/other-ledger',
     requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
     wrap(async (_req, res) => {
-      const incomeRaw = await dbAll<Record<string, unknown>>(
-        "SELECT * FROM other_ledger WHERE entry_type = 'income' ORDER BY serial_no DESC, id DESC"
-      );
-      const expenseRaw = await dbAll<Record<string, unknown>>(
-        "SELECT * FROM other_ledger WHERE entry_type = 'expense' ORDER BY serial_no DESC, id DESC"
-      );
-      const founderSavRaw = await dbAll<Record<string, unknown>>(
-        'SELECT id, month_label as month, faysal, noman, tajul, ikbal, mikail FROM founder_monthly_savings ORDER BY sort_order ASC, id ASC'
-      );
+      const [incomeRaw, expenseRaw, founderSavRaw] = await Promise.all([
+        dbAll<Record<string, unknown>>(
+          "SELECT * FROM other_ledger WHERE entry_type = 'income' ORDER BY serial_no DESC, id DESC"
+        ),
+        dbAll<Record<string, unknown>>(
+          "SELECT * FROM other_ledger WHERE entry_type = 'expense' ORDER BY serial_no DESC, id DESC"
+        ),
+        dbAll<Record<string, unknown>>(
+          'SELECT id, month_label as month, faysal, noman, tajul, ikbal, mikail FROM founder_monthly_savings ORDER BY sort_order ASC, id ASC'
+        ),
+      ]);
 
       res.json({
         income: incomeRaw.map((r) => ({ ...r, id: Number(r.id), serial_no: Number(r.serial_no || 0), amount: Number(r.amount || 0) })),
@@ -2221,11 +2269,31 @@ export function createApiApp(): express.Express {
     '/api/admin/members',
     requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
     wrap(async (_req, res) => {
-      const members = await dbAll<Record<string, unknown>>('SELECT * FROM members ORDER BY id ASC');
-      const loans = await dbAll<Record<string, unknown>>('SELECT * FROM loans ORDER BY id DESC');
-      const installments = await dbAll<Record<string, unknown>>(
-        'SELECT * FROM installments ORDER BY paid_at DESC, id DESC LIMIT 10000'
-      );
+      const [members, loans, installments, memberUsers] = await Promise.all([
+        dbAll<Record<string, unknown>>('SELECT * FROM members ORDER BY id ASC'),
+        dbAll<Record<string, unknown>>('SELECT * FROM loans ORDER BY id DESC'),
+        dbAll<Record<string, unknown>>(
+          'SELECT * FROM installments ORDER BY paid_at DESC, id DESC LIMIT 10000'
+        ),
+        dbAll<{
+          username: string | null;
+          phone: string | null;
+          password_hash: string | null;
+          failed_login_attempts: number | string | null;
+          locked_until: string | null;
+          pin_issued_at: string | null;
+          pin_issued_by: string | null;
+        }>(
+          "SELECT username, phone, password_hash, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by FROM users WHERE role = 'member'"
+        ),
+      ]);
+
+      const userByUsername = new Map<string, (typeof memberUsers)[number]>();
+      const userByPhone = new Map<string, (typeof memberUsers)[number]>();
+      for (const u of memberUsers) {
+        if (u.username) userByUsername.set(u.username.toLowerCase(), u);
+        if (u.phone && u.phone.trim()) userByPhone.set(u.phone.trim(), u);
+      }
 
       const loansByMember = new Map<number, Array<Record<string, unknown>>>();
       for (const rawLoan of loans) {
@@ -2245,13 +2313,27 @@ export function createApiApp(): express.Express {
         instByMember.set(mid, arr);
       }
 
+      const nowMs = Date.now();
       const result = members.map((m) => {
         const mid = Number(m.id);
+        const memberNo = String(m.member_no || '').toLowerCase();
+        const phone = String(m.phone || '').trim();
+        const matchedUser =
+          (memberNo ? userByUsername.get(memberNo) : undefined) ||
+          (phone ? userByPhone.get(phone) : undefined);
+        const rawLockedUntil = matchedUser?.locked_until || null;
+        const isCurrentlyLocked =
+          Boolean(rawLockedUntil) && new Date(String(rawLockedUntil)).getTime() > nowMs;
         return {
           ...m,
           id: mid,
           loans: loansByMember.get(mid) || [],
           recentInstallments: instByMember.get(mid) || [],
+          hasPin: Boolean(matchedUser?.password_hash),
+          pinIssuedAt: matchedUser?.pin_issued_at || null,
+          pinIssuedBy: matchedUser?.pin_issued_by || null,
+          pinLockedUntil: isCurrentlyLocked ? rawLockedUntil : null,
+          failedLoginAttempts: Number(matchedUser?.failed_login_attempts || 0),
         };
       });
       res.json(result);
@@ -2329,7 +2411,7 @@ export function createApiApp(): express.Express {
           occupation?.trim() || '',
           photoUrl?.trim() || '',
           joinedAt,
-          req.auth!.role === 'superadmin' ? 'system' : req.auth!.email || req.auth!.username,
+          isSuperActor(req.auth) ? 'system' : req.auth!.email || req.auth!.username,
         ]
       );
 
@@ -2689,6 +2771,7 @@ export function createApiApp(): express.Express {
           "DELETE FROM users WHERE role = 'member' AND LOWER(COALESCE(username, '')) = LOWER(?)",
           [memberNo]
         );
+        invalidateAuthUserCache();
       }
       await dbRun('DELETE FROM members WHERE id = ?', [memberId]);
 
@@ -2754,15 +2837,19 @@ export function createApiApp(): express.Express {
         return;
       }
 
+      const issuedAt = new Date().toISOString();
+      const issuedBy = isSuperActor(req.auth) ? 'প্রকল্প অফিস' : req.auth!.fullName;
+
       if (existingUser) {
         await dbRun(
-          'UPDATE users SET password_hash = ?, full_name = ?, photo_url = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL WHERE id = ?',
-          [hashed, member.name, member.photo_url || '', existingUser.id]
+          'UPDATE users SET password_hash = ?, full_name = ?, photo_url = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL, pin_issued_at = ?, pin_issued_by = ? WHERE id = ?',
+          [hashed, member.name, member.photo_url || '', issuedAt, issuedBy, existingUser.id]
         );
+        invalidateAuthUserCache(existingUser.id);
       } else {
         await dbRun(
-          `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until)
-           VALUES (?, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL)`,
+          `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by)
+           VALUES (?, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL, ?, ?)`,
           [
             member.email || null,
             member.member_no.toLowerCase(),
@@ -2770,8 +2857,11 @@ export function createApiApp(): express.Express {
             hashed,
             member.name,
             member.photo_url || '',
+            issuedAt,
+            issuedBy,
           ]
         );
+        invalidateAuthUserCache();
       }
 
       await logAudit({
@@ -2788,6 +2878,61 @@ export function createApiApp(): express.Express {
         memberNo: member.member_no,
         phone: member.phone,
         generatedPassword: rawPassword,
+        pinIssuedAt: issuedAt,
+        pinIssuedBy: issuedBy,
+      });
+    })
+  );
+
+  // Admin: Unlock a locked member login without changing their existing PIN
+  app.post(
+    '/api/admin/members/:id/unlock-login',
+    requireAuth(['superadmin', 'admin', 'staff']),
+    wrap(async (req: AuthedRequest, res) => {
+      const memberId = Number(req.params.id);
+      const member = await dbGet<{
+        id: number;
+        member_no: string;
+        name: string;
+        phone: string;
+      }>('SELECT id, member_no, name, phone FROM members WHERE id = ?', [memberId]);
+
+      if (!member) {
+        res.status(404).json({ error: 'গ্রাহক পাওয়া যায়নি।' });
+        return;
+      }
+
+      const existingUser = await dbGet<{ id: number; role: string }>(
+        `SELECT id, role FROM users
+         WHERE role = 'member' AND (LOWER(COALESCE(username, '')) = LOWER(?) OR (phone IS NOT NULL AND phone != '' AND phone = ?))
+         LIMIT 1`,
+        [member.member_no, member.phone]
+      );
+
+      if (!existingUser) {
+        res.status(404).json({ error: 'এই গ্রাহকের এখনো কোনো লগইন পিন তৈরি করা হয়নি।' });
+        return;
+      }
+
+      await dbRun(
+        'UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?',
+        [existingUser.id]
+      );
+      invalidateAuthUserCache(existingUser.id);
+
+      await logAudit({
+        actorEmail: req.auth!.email || req.auth!.username,
+        actorName: req.auth!.fullName,
+        actorRole: req.auth!.role,
+        action: 'UNLOCK_MEMBER_LOGIN',
+        entityType: 'member',
+        entityId: member.member_no,
+        details: `গ্রাহক ${member.name} (${member.member_no}) এর লগইন লক খুলে দেওয়া হয়েছে (আগের পিন অপরিবর্তিত)।`,
+      });
+
+      res.json({
+        ok: true,
+        message: 'গ্রাহকের লগইন লক খুলে দেওয়া হয়েছে। আগের পিন দিয়েই তিনি লগইন করতে পারবেন।',
       });
     })
   );
@@ -2847,6 +2992,9 @@ export function createApiApp(): express.Express {
       let skippedExistingCount = 0;
       let skippedConflictCount = 0;
 
+      const bulkIssuedAt = new Date().toISOString();
+      const bulkIssuedBy = isSuperActor(req.auth) ? 'প্রকল্প অফিস' : req.auth!.fullName;
+
       for (const m of allMembers) {
         const uByName = byUsername.get(m.member_no.toLowerCase());
         const uByPhone = m.phone?.trim() ? byPhone.get(m.phone.trim()) : undefined;
@@ -2866,17 +3014,17 @@ export function createApiApp(): express.Express {
 
         if (matchedUser) {
           await dbRun(
-            'UPDATE users SET password_hash = ?, full_name = ?, photo_url = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL WHERE id = ?',
-            [hashed, m.name, m.photo_url || '', matchedUser.id]
+            'UPDATE users SET password_hash = ?, full_name = ?, photo_url = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL, pin_issued_at = ?, pin_issued_by = ? WHERE id = ?',
+            [hashed, m.name, m.photo_url || '', bulkIssuedAt, bulkIssuedBy, matchedUser.id]
           );
         } else {
           const insertedPhone = m.phone?.trim() || null;
           const insertedEmail = m.email?.trim() || null;
           try {
             const newId = await dbInsert(
-              `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until)
-               VALUES (?, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL)`,
-              [insertedEmail, m.member_no.toLowerCase(), insertedPhone, hashed, m.name, m.photo_url || '']
+              `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by)
+               VALUES (?, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL, ?, ?)`,
+              [insertedEmail, m.member_no.toLowerCase(), insertedPhone, hashed, m.name, m.photo_url || '', bulkIssuedAt, bulkIssuedBy]
             );
             const created = {
               id: newId,
@@ -2891,9 +3039,9 @@ export function createApiApp(): express.Express {
             // Retry without email in case duplicate member email collides with UNIQUE constraint
             try {
               const newId = await dbInsert(
-                `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until)
-                 VALUES (NULL, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL)`,
-                [m.member_no.toLowerCase(), insertedPhone, hashed, m.name, m.photo_url || '']
+                `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by)
+                 VALUES (NULL, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL, ?, ?)`,
+                [m.member_no.toLowerCase(), insertedPhone, hashed, m.name, m.photo_url || '', bulkIssuedAt, bulkIssuedBy]
               );
               const created = {
                 id: newId,
@@ -2923,6 +3071,7 @@ export function createApiApp(): express.Express {
       }
 
       if (slips.length > 0) {
+        invalidateAuthUserCache();
         await logAudit({
           actorEmail: req.auth!.email || req.auth!.username,
           actorName: req.auth!.fullName,
@@ -3208,7 +3357,7 @@ export function createApiApp(): express.Express {
             paidAt,
             paymentMethod || 'cash',
             trxId?.trim() || '',
-            req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName,
+            isSuperActor(req.auth) ? 'প্রকল্প অফিস' : req.auth!.fullName,
             receiptNo,
             notes?.trim() || (rebate > 0 ? `আগেভাগে নিষ্পত্তি (ছাড় ৳${rebate})` : 'আগেভাগে চূড়ান্ত নিষ্পত্তি'),
           ]
@@ -3378,7 +3527,7 @@ export function createApiApp(): express.Express {
           targetPaidAt,
           paymentMethod || 'cash',
           trxId?.trim() || '',
-          req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName,
+          isSuperActor(req.auth) ? 'প্রকল্প অফিস' : req.auth!.fullName,
           receiptNo,
           notes?.trim() || `${newPaidInst} নং কিস্তি আদায়`,
         ]
@@ -3474,7 +3623,7 @@ export function createApiApp(): express.Express {
         }
       }
 
-      const collector = req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName;
+      const collector = isSuperActor(req.auth) ? 'প্রকল্প অফিস' : req.auth!.fullName;
       const receipts: Array<{
         loanId: number;
         memberId: number;
@@ -3765,7 +3914,7 @@ export function createApiApp(): express.Express {
       }
 
       const reviewedAt = new Date().toISOString();
-      const visibleReviewer = req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName;
+      const visibleReviewer = isSuperActor(req.auth) ? 'প্রকল্প অফিস' : req.auth!.fullName;
       await dbRun('UPDATE payment_requests SET status = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?', [
         decision,
         visibleReviewer,
@@ -3798,7 +3947,7 @@ export function createApiApp(): express.Express {
           const newPaidInst = Math.min(Number(loan.total_installments), Number(loan.paid_installments) + kistiSteps);
           const isClosed = newPaidAmount >= Number(loan.total_payable) || newPaidInst >= Number(loan.total_installments);
           const freqDays = loan.frequency === 'daily' ? 1 : loan.frequency === 'monthly' ? 30 : 7;
-          const nextDue = isClosed ? loan.next_due_date : addDays(new Date().toISOString().slice(0, 10), freqDays);
+          const nextDue = isClosed ? loan.next_due_date : addDays(todayIsoDhaka(), freqDays);
           const receiptNo = `ONL-${Date.now().toString().slice(-6)}-${newPaidInst}`;
 
           await dbRun(
@@ -3890,7 +4039,7 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const actor = req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName;
+      const actor = isSuperActor(req.auth) ? 'প্রকল্প অফিস' : req.auth!.fullName;
       const nowIso = new Date().toISOString();
       const isLockedInt = lock ? 1 : 0;
       const cleanNote = String(note || '').trim();
@@ -4009,7 +4158,7 @@ export function createApiApp(): express.Express {
         breakdown[0].amount += poolAmt - sumDistributed;
       }
 
-      const distributor = req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName;
+      const distributor = isSuperActor(req.auth) ? 'প্রকল্প অফিস' : req.auth!.fullName;
       const createdAt = new Date().toISOString();
       const insertedId = await dbInsert(
         `INSERT INTO profit_distributions (period_label, total_pool, breakdown_json, note, distributed_by, created_at)
@@ -4083,17 +4232,20 @@ export function createApiApp(): express.Express {
     '/api/admin/investors',
     requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
     wrap(async (_req, res) => {
-      const investors = await dbAll<Record<string, unknown>>(
-        'SELECT * FROM investors ORDER BY invested_amount DESC'
-      );
-      const txs = await dbAll<Record<string, unknown>>('SELECT * FROM investor_transactions ORDER BY id DESC');
-      const users = await dbAll<{ id: number; password_hash: string | null }>(
-        'SELECT id, password_hash FROM users'
-      );
-      const loansRaw = await dbAll<Record<string, unknown>>(
-        'SELECT id, principal_amount, status, operator_name, guarantor_name FROM loans'
-      );
+      const [investors, txs, users, loansRaw] = await Promise.all([
+        dbAll<Record<string, unknown>>('SELECT * FROM investors ORDER BY invested_amount DESC'),
+        dbAll<Record<string, unknown>>('SELECT * FROM investor_transactions ORDER BY id DESC'),
+        dbAll<{ id: number; password_hash: string | null }>('SELECT id, password_hash FROM users'),
+        dbAll<Record<string, unknown>>('SELECT id, principal_amount, status, operator_name, guarantor_name FROM loans'),
+      ]);
       const userPassMap = new Map(users.map((u) => [Number(u.id), Boolean(u.password_hash)]));
+      const txsByInvestor = new Map<number, ReturnType<typeof normalizeInvestorTxRow>[]>();
+      for (const rawTx of txs) {
+        const tx = normalizeInvestorTxRow(rawTx);
+        const arr = txsByInvestor.get(tx.investor_id) || [];
+        arr.push(tx);
+        txsByInvestor.set(tx.investor_id, arr);
+      }
 
       const OPERATOR_TOKENS: Record<string, string[]> = {
         faysal_founder: ['ফয়সাল', 'ফয়সাল', 'faysal'],
@@ -4124,9 +4276,7 @@ export function createApiApp(): express.Express {
           operatedCompletedCount,
           operatedActiveCount,
           operatedPrincipalTotal,
-          transactions: txs
-            .map(normalizeInvestorTxRow)
-            .filter((t) => t.investor_id === inv.id),
+          transactions: txsByInvestor.get(inv.id) || [],
         };
       });
       res.json(enriched);
@@ -4371,7 +4521,7 @@ export function createApiApp(): express.Express {
       }
 
       const txDate = new Date().toISOString().slice(0, 10);
-      const visibleRecBy = req.auth!.role === 'superadmin' ? 'প্রকল্প অফিস' : req.auth!.fullName;
+      const visibleRecBy = isSuperActor(req.auth) ? 'প্রকল্প অফিস' : req.auth!.fullName;
       await dbRun(
         `INSERT INTO investor_transactions (investor_id, tx_type, amount, note, tx_date, recorded_by)
          VALUES (?, ?, ?, ?, ?, ?)`,
@@ -4772,10 +4922,12 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      // Collect all superadmin / hidden account identifiers so none can ever leak
+      // Collect all superadmin / preview / hidden account identifiers so none can ever leak
       const hiddenIdentifiers = new Set<string>([
         SUPERADMIN_EMAIL.toLowerCase(),
         'burhanuddinrony',
+        'admin-preview@surjodoy.local',
+        'admin_preview',
         'admin_check',
         'admin_check@internal.surjodoy.local',
       ]);
@@ -4783,6 +4935,9 @@ export function createApiApp(): express.Express {
         'বোরহান উদ্দিন রনি',
         'বুরহানুদ্দিন রনি',
         'বোরহানুদ্দিন রনি',
+        'অ্যাডমিন প্রিভিউ',
+        'এডমিন প্রিভিউ',
+        'অ্যাডমিন টেস্ট ভিউ',
       ]);
 
       try {
@@ -4835,6 +4990,7 @@ export function createApiApp(): express.Express {
         `SELECT * FROM audit_logs
          WHERE LOWER(TRIM(COALESCE(actor_role, ''))) != 'superadmin'
            AND LOWER(TRIM(COALESCE(actor_email, ''))) != LOWER(?)
+           AND LOWER(TRIM(COALESCE(actor_email, ''))) != 'admin-preview@surjodoy.local'
          ORDER BY id DESC LIMIT ?`,
         [SUPERADMIN_EMAIL, Math.min(5000, limit + 500)]
       );
@@ -4845,8 +5001,10 @@ export function createApiApp(): express.Express {
           const email = String(row.actor_email || '').trim().toLowerCase();
           const name = String(row.actor_name || '').trim().toLowerCase();
           if (role === 'superadmin') return false;
-          if (email && hiddenIdentifiers.has(email)) return false;
-          if (name && hiddenNames.has(name)) return false;
+          if (email && (hiddenIdentifiers.has(email) || email.includes('admin-preview') || email.includes('admin_preview'))) {
+            return false;
+          }
+          if (name && (hiddenNames.has(name) || name.includes('প্রিভিউ'))) return false;
           return true;
         })
         .slice(0, limit);
@@ -4916,6 +5074,7 @@ export function createApiApp(): express.Express {
           'UPDATE users SET password_hash = ?, role = ?, is_active = 1, is_hidden = 1, failed_login_attempts = 0, locked_until = NULL WHERE id = ?',
           [hashed, 'admin', existing.id]
         );
+        invalidateAuthUserCache(existing.id);
       } else {
         await dbInsert(
           `INSERT INTO users (email, username, phone, password_hash, full_name, role, permissions_json, is_active, is_hidden, failed_login_attempts, locked_until)
@@ -5083,6 +5242,7 @@ export function createApiApp(): express.Express {
           targetId,
         ]);
       }
+      invalidateAuthUserCache(targetId);
 
       await logAudit({
         actorEmail: req.auth!.email || req.auth!.username,
@@ -5135,6 +5295,7 @@ export function createApiApp(): express.Express {
 
       await dbRun('UPDATE investors SET user_id = NULL WHERE user_id = ?', [targetId]);
       await dbRun('DELETE FROM users WHERE id = ?', [targetId]);
+      invalidateAuthUserCache(targetId);
 
       await logAudit({
         actorEmail: req.auth!.email || req.auth!.username,
@@ -5195,6 +5356,7 @@ export function createApiApp(): express.Express {
         'UPDATE users SET password_hash = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL WHERE id = ?',
         [hashPassword(nextPass), target.id]
       );
+      invalidateAuthUserCache(target.id);
 
       await logAudit({
         actorEmail: req.auth!.email || req.auth!.username,
@@ -5527,18 +5689,21 @@ CREATE TABLE IF NOT EXISTS profit_distributions (
     })
   );
 
-  // Express JSON error handler (ensures API never falls back to HTML error page)
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    console.error('API Error:', err);
+  // Express JSON error handler (ensures API never falls back to HTML error page or leaks raw DB errors)
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    console.error('API Error:', req.method, req.originalUrl, err);
     if (!res.headersSent) {
       const rawMsg = err instanceof Error ? err.message : '';
       const isPoolExhausted = /EMAXCONNSESSION|MaxClientsInSessionMode|max clients reached|remaining connection slots/i.test(
         rawMsg
       );
+      const isLoginRoute = req.originalUrl.startsWith('/api/auth/');
       res.status(isPoolExhausted ? 503 : 500).json({
         error: isPoolExhausted
-          ? 'ডাটাবেজ সংযোগ পুল সাময়িকভাবে ব্যস্ত। ২ সেকেন্ড পর পুনরায় চেষ্টা করুন অথবা Vercel-এ Supabase পুলার পোর্ট 6543 ব্যবহার নিশ্চিত করুন।'
-          : rawMsg || 'সার্ভারে অভ্যন্তরীণ ত্রুটি ঘটেছে।',
+          ? 'ডাটাবেজ সংযোগ সাময়িকভাবে ব্যস্ত। কিছুক্ষণ পর আবার চেষ্টা করুন।'
+          : isLoginRoute
+            ? 'এই মুহূর্তে লগইন সম্পন্ন করা যায়নি। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।'
+            : 'সার্ভারে সাময়িক ত্রুটি ঘটেছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।',
       });
     }
   });
