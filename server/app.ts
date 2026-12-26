@@ -17,6 +17,7 @@ import {
   initDatabase,
   loadPdfSeed,
   logAudit,
+  logMemberActivity,
   runReadOnlySql,
   verifyPassword,
 } from './db.ts';
@@ -191,6 +192,30 @@ function todayYmDhaka(): string {
 
 function todayIsoDhaka(): string {
   return new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+function detectDeviceType(userAgent?: string): 'Mobile' | 'Tablet' | 'Desktop' {
+  const ua = String(userAgent || '').toLowerCase();
+  if (/ipad|tablet|playbook|silk/.test(ua)) return 'Tablet';
+  if (/mobi|android|iphone|ipod|blackberry|opera mini|iemobile/.test(ua)) return 'Mobile';
+  return 'Desktop';
+}
+
+const memberActivityDedupe = new Map<string, number>();
+const MEMBER_ACTIVITY_DEDUPE_MS = 10 * 60 * 1000;
+
+function shouldLogDedupedMemberActivity(memberId: number, action: string): boolean {
+  const key = `${memberId}:${action}`;
+  const now = Date.now();
+  const prev = memberActivityDedupe.get(key) || 0;
+  if (now - prev < MEMBER_ACTIVITY_DEDUPE_MS) return false;
+  memberActivityDedupe.set(key, now);
+  if (memberActivityDedupe.size > 2000) {
+    for (const [k, ts] of memberActivityDedupe) {
+      if (now - ts > MEMBER_ACTIVITY_DEDUPE_MS) memberActivityDedupe.delete(k);
+    }
+  }
+  return true;
 }
 
 async function getMonthLockStatus(ym: string): Promise<{
@@ -680,6 +705,26 @@ export function createApiApp(): express.Express {
         fullName: user.full_name,
       });
 
+      if (user.role === 'member') {
+        const linkedMember = await dbGet<{ id: number; member_no: string; name: string }>(
+          `SELECT id, member_no, name FROM members
+           WHERE UPPER(member_no) = UPPER(?)
+              OR (phone != '' AND phone = ?)
+              OR (email != '' AND LOWER(email) = LOWER(?))
+           LIMIT 1`,
+          [user.username || '__none__', user.phone || '__none__', user.email || '__none__']
+        );
+        void logMemberActivity({
+          memberId: linkedMember ? Number(linkedMember.id) : null,
+          memberNo: linkedMember?.member_no || user.username || '',
+          memberName: linkedMember?.name || user.full_name,
+          action: 'MEMBER_LOGIN',
+          details: 'সদস্য পোর্টালে লগইন করেছেন',
+          deviceType: detectDeviceType(req.headers['user-agent']),
+          activityDate: todayIsoDhaka(),
+        });
+      }
+
       res.json({
         token,
         user: {
@@ -693,6 +738,37 @@ export function createApiApp(): express.Express {
           permissions: JSON.parse(user.permissions_json || '{}'),
         },
       });
+    })
+  );
+
+  // Anonymous Daily Site Visitor Counter (excludes /admin; deduplicated per browser per Dhaka day)
+  app.post(
+    '/api/public/visit',
+    wrap(async (req, res) => {
+      const { visitorKey, page } = (req.body || {}) as { visitorKey?: string; page?: string };
+      const cleanKey = typeof visitorKey === 'string' ? visitorKey.trim() : '';
+      if (!/^[a-zA-Z0-9_-]{8,80}$/.test(cleanKey)) {
+        res.status(400).json({ ok: false });
+        return;
+      }
+      const allowedPages = new Set(['/', '/member', '/investor', '/track']);
+      const cleanPage = typeof page === 'string' && allowedPages.has(page.trim()) ? page.trim() : '/';
+      const visitDate = todayIsoDhaka();
+      const deviceType = detectDeviceType(req.headers['user-agent']);
+      const nowIso = new Date().toISOString();
+
+      await dbRun(
+        `INSERT INTO site_visits (visitor_key, visit_date, page, device_type, hit_count, first_seen_at, last_seen_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?)
+         ON CONFLICT(visitor_key, visit_date) DO UPDATE SET
+           hit_count = site_visits.hit_count + 1,
+           page = excluded.page,
+           device_type = excluded.device_type,
+           last_seen_at = excluded.last_seen_at`,
+        [cleanKey, visitDate, cleanPage, deviceType, nowIso, nowIso]
+      );
+
+      res.json({ ok: true });
     })
   );
 
@@ -806,6 +882,17 @@ export function createApiApp(): express.Express {
         if (!ownMember) {
           res.status(404).json({ error: 'আপনার লগইন অ্যাকাউন্টের সাথে কোনো সদস্য রেকর্ড যুক্ত পাওয়া যায়নি।' });
           return;
+        }
+        if (shouldLogDedupedMemberActivity(Number(ownMember.id), 'MEMBER_TRACK')) {
+          void logMemberActivity({
+            memberId: Number(ownMember.id),
+            memberNo: ownMember.member_no,
+            memberName: ownMember.name,
+            action: 'MEMBER_TRACK',
+            details: 'নিজের কিস্তি যাচাই করেছেন',
+            deviceType: detectDeviceType(req.headers['user-agent']),
+            activityDate: todayIsoDhaka(),
+          });
         }
         matchedMembers = [ownMember];
       } else {
@@ -1151,6 +1238,18 @@ export function createApiApp(): express.Express {
         details: `${loan.loan_code} এর বিপরীতে ৳${numAmount} (${method.toUpperCase()}, TrxID: ${trxId.trim().toUpperCase()}) পেমেন্ট অনুরোধ জমা হয়েছে।`,
       });
 
+      if (req.auth!.role === 'member') {
+        void logMemberActivity({
+          memberId: numMemberId,
+          memberNo: req.auth!.username || '',
+          memberName: req.auth!.fullName || 'সদস্য',
+          action: 'PAYMENT_REQUEST',
+          details: `${loan.loan_code} এর জন্য ৳${numAmount} (${method.toUpperCase()}) পেমেন্ট অনুরোধ জমা দিয়েছেন`,
+          deviceType: detectDeviceType(req.headers['user-agent']),
+          activityDate: todayIsoDhaka(),
+        });
+      }
+
       res.status(201).json({
         id: insertedId,
         message: 'আপনার পেমেন্ট অনুরোধটি সফলভাবে জমা হয়েছে। অ্যাডমিন অনুমোদনের পর কিস্তি আপডেট হবে।',
@@ -1183,6 +1282,21 @@ export function createApiApp(): express.Express {
       if (!member) {
         res.json({ member: null, loans: [], installments: [], paymentRequests: [] });
         return;
+      }
+
+      if (
+        req.auth!.role === 'member' &&
+        shouldLogDedupedMemberActivity(Number(member.id), 'MEMBER_PORTAL_VIEW')
+      ) {
+        void logMemberActivity({
+          memberId: Number(member.id),
+          memberNo: String(member.member_no || ''),
+          memberName: String(member.name || req.auth!.fullName || 'সদস্য'),
+          action: 'MEMBER_PORTAL_VIEW',
+          details: 'নিজের ড্যাশবোর্ড ও হিসাব দেখেছেন',
+          deviceType: detectDeviceType(req.headers['user-agent']),
+          activityDate: todayIsoDhaka(),
+        });
       }
 
       const [loans, installments, paymentRequests] = await Promise.all([
@@ -1388,6 +1502,176 @@ export function createApiApp(): express.Express {
         },
         transactions,
         fundSummary,
+      });
+    })
+  );
+
+  // Admin: Visitor & Member Login/Activity Analytics
+  app.get(
+    '/api/admin/visitor-analytics',
+    requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
+    wrap(async (_req, res) => {
+      const todayIso = todayIsoDhaka();
+      const monthPrefix = `${todayYmDhaka()}%`;
+      const weekDates: string[] = [];
+      const baseMs = Date.parse(`${todayIso}T00:00:00Z`);
+      for (let i = 6; i >= 0; i--) {
+        weekDates.push(new Date(baseMs - i * 86400 * 1000).toISOString().slice(0, 10));
+      }
+      const weekStartIso = weekDates[0];
+      const monthStartIso = new Date(baseMs - 29 * 86400 * 1000).toISOString().slice(0, 10);
+
+      const [
+        todayVisitRow,
+        weekVisitRow,
+        monthVisitRow,
+        totalsRow,
+        dailyVisitRows,
+        dailyLoginRows,
+        todayLoginRow,
+        uniqueMembersRow,
+        totalMembersRow,
+        deviceRows,
+        recentActivities,
+        allLoginActivities,
+      ] = await Promise.all([
+        dbGet<{ cnt: number | string }>('SELECT COUNT(*) as cnt FROM site_visits WHERE visit_date = ?', [todayIso]),
+        dbGet<{ cnt: number | string }>(
+          'SELECT COUNT(DISTINCT visitor_key) as cnt FROM site_visits WHERE visit_date >= ?',
+          [weekStartIso]
+        ),
+        dbGet<{ cnt: number | string }>(
+          'SELECT COUNT(DISTINCT visitor_key) as cnt FROM site_visits WHERE visit_date LIKE ?',
+          [monthPrefix]
+        ),
+        dbGet<{ uniq: number | string; days: number | string; hits: number | string }>(
+          'SELECT COUNT(DISTINCT visitor_key) as uniq, COUNT(*) as days, COALESCE(SUM(hit_count), 0) as hits FROM site_visits'
+        ),
+        dbAll<{ visit_date: string; visitors: number | string; hits: number | string }>(
+          `SELECT visit_date, COUNT(*) as visitors, COALESCE(SUM(hit_count), 0) as hits
+           FROM site_visits
+           WHERE visit_date >= ?
+           GROUP BY visit_date`,
+          [weekStartIso]
+        ),
+        dbAll<{ activity_date: string; logins: number | string }>(
+          `SELECT activity_date, COUNT(*) as logins
+           FROM member_activity_logs
+           WHERE action = 'MEMBER_LOGIN' AND activity_date >= ?
+           GROUP BY activity_date`,
+          [weekStartIso]
+        ),
+        dbGet<{ cnt: number | string }>(
+          "SELECT COUNT(*) as cnt FROM member_activity_logs WHERE action = 'MEMBER_LOGIN' AND activity_date = ?",
+          [todayIso]
+        ),
+        dbGet<{ cnt: number | string }>(
+          "SELECT COUNT(DISTINCT member_id) as cnt FROM member_activity_logs WHERE action = 'MEMBER_LOGIN' AND member_id IS NOT NULL"
+        ),
+        dbGet<{ cnt: number | string }>('SELECT COUNT(*) as cnt FROM members'),
+        dbAll<{ device_type: string; cnt: number | string }>(
+          'SELECT device_type, COUNT(*) as cnt FROM site_visits WHERE visit_date >= ? GROUP BY device_type',
+          [monthStartIso]
+        ),
+        dbAll<{
+          id: number;
+          member_id: number | null;
+          member_no: string;
+          member_name: string;
+          action: string;
+          details: string;
+          device_type: string;
+          activity_date: string;
+          created_at: string;
+        }>('SELECT * FROM member_activity_logs ORDER BY id DESC LIMIT 40'),
+        dbAll<{
+          member_id: number | null;
+          member_no: string;
+          member_name: string;
+          action: string;
+          device_type: string;
+          activity_date: string;
+          created_at: string;
+        }>('SELECT member_id, member_no, member_name, action, device_type, activity_date, created_at FROM member_activity_logs ORDER BY id DESC LIMIT 500'),
+      ]);
+
+      const visitMap = new Map(
+        dailyVisitRows.map((r) => [r.visit_date, { visitors: Number(r.visitors || 0), hits: Number(r.hits || 0) }])
+      );
+      const loginMap = new Map(dailyLoginRows.map((r) => [r.activity_date, Number(r.logins || 0)]));
+      const dailySeries = weekDates.map((d) => ({
+        date: d,
+        visitors: visitMap.get(d)?.visitors || 0,
+        memberLogins: loginMap.get(d) || 0,
+        hits: visitMap.get(d)?.hits || 0,
+      }));
+
+      const deviceBreakdown = { mobile: 0, tablet: 0, desktop: 0 };
+      for (const dr of deviceRows) {
+        const dt = String(dr.device_type || '').toLowerCase();
+        if (dt === 'mobile') deviceBreakdown.mobile += Number(dr.cnt || 0);
+        else if (dt === 'tablet') deviceBreakdown.tablet += Number(dr.cnt || 0);
+        else deviceBreakdown.desktop += Number(dr.cnt || 0);
+      }
+
+      const memberSummaryMap = new Map<
+        string,
+        {
+          memberId: number | null;
+          memberNo: string;
+          memberName: string;
+          lastActiveAt: string;
+          lastAction: string;
+          deviceType: string;
+          loginCount: number;
+          totalActions: number;
+          daysSinceActive: number;
+        }
+      >();
+      const todayUtcMs = Date.parse(`${todayIso}T00:00:00Z`);
+      for (const row of allLoginActivities) {
+        const key = row.member_id ? `id:${row.member_id}` : `no:${row.member_no || row.member_name}`;
+        const existing = memberSummaryMap.get(key);
+        const rowDateMs = Date.parse(`${row.activity_date || todayIso}T00:00:00Z`);
+        const daysSince = Number.isFinite(rowDateMs)
+          ? Math.max(0, Math.round((todayUtcMs - rowDateMs) / 86400000))
+          : 0;
+        if (!existing) {
+          memberSummaryMap.set(key, {
+            memberId: row.member_id ? Number(row.member_id) : null,
+            memberNo: row.member_no || '',
+            memberName: row.member_name || 'সদস্য',
+            lastActiveAt: row.created_at,
+            lastAction: row.action,
+            deviceType: row.device_type || 'Desktop',
+            loginCount: row.action === 'MEMBER_LOGIN' ? 1 : 0,
+            totalActions: 1,
+            daysSinceActive: daysSince,
+          });
+        } else {
+          existing.totalActions += 1;
+          if (row.action === 'MEMBER_LOGIN') existing.loginCount += 1;
+        }
+      }
+
+      res.json({
+        todayVisits: Number(todayVisitRow?.cnt || 0),
+        weekVisits: Number(weekVisitRow?.cnt || 0),
+        monthVisits: Number(monthVisitRow?.cnt || 0),
+        totalUniqueVisitors: Number(totalsRow?.uniq || 0),
+        totalVisitDays: Number(totalsRow?.days || 0),
+        totalPageHits: Number(totalsRow?.hits || 0),
+        todayMemberLogins: Number(todayLoginRow?.cnt || 0),
+        uniqueMembersLoggedIn: Number(uniqueMembersRow?.cnt || 0),
+        totalMembers: Number(totalMembersRow?.cnt || 0),
+        dailySeries,
+        deviceBreakdown,
+        recentActivities: recentActivities.map((a) => ({
+          ...a,
+          id: Number(a.id),
+          member_id: a.member_id ? Number(a.member_id) : null,
+        })),
+        memberSummary: Array.from(memberSummaryMap.values()).slice(0, 40),
       });
     })
   );

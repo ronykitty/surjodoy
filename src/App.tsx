@@ -191,6 +191,34 @@ export default function App() {
     };
   }, [authToken]);
 
+  // Anonymous daily visitor ping (excludes /admin so staff browsing does not skew counts)
+  useEffect(() => {
+    if (view === 'admin') return;
+    try {
+      const storageKey = 'surjodoy_visitor_id';
+      let visitorKey = window.localStorage.getItem(storageKey) || '';
+      if (!/^[a-zA-Z0-9_-]{8,80}$/.test(visitorKey)) {
+        visitorKey =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? `v_${crypto.randomUUID().replace(/-/g, '')}`
+            : `v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+        window.localStorage.setItem(storageKey, visitorKey);
+      }
+      const pagePath = view === 'member' ? '/member' : view === 'investor' ? '/investor' : trackQuery ? '/track' : '/';
+      const pingSessionKey = `surjodoy_visit_ping:${pagePath}:${new Date().toISOString().slice(0, 10)}`;
+      if (window.sessionStorage.getItem(pingSessionKey) === '1') return;
+      window.sessionStorage.setItem(pingSessionKey, '1');
+      void fetch('/api/public/visit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ visitorKey, page: pagePath }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {
+      // Ignore storage / network errors for analytics ping
+    }
+  }, [view, trackQuery]);
+
   const navigateTo = (nextView: RouteView, path: string) => {
     if (window.location.pathname !== path) {
       window.history.pushState({}, '', path);

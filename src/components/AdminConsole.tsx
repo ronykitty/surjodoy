@@ -80,6 +80,7 @@ import {
   ProfitDistributionRecord,
   SiteContent,
   TeamUserRecord,
+  VisitorAnalytics,
 } from '../types';
 import { AvatarImg } from './AvatarImg';
 import {
@@ -318,6 +319,10 @@ export function AdminConsole({
     loanChargeRules: Array<{ range: string; fee: number }>;
   } | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
+  const [visitorAnalytics, setVisitorAnalytics] = useState<VisitorAnalytics | null>(null);
+  const [activityFilter, setActivityFilter] = useState<
+    'all' | 'MEMBER_LOGIN' | 'MEMBER_PORTAL_VIEW' | 'MEMBER_TRACK' | 'PAYMENT_REQUEST'
+  >('all');
   const [auditSearch, setAuditSearch] = useState('');
   const [auditActionFilter, setAuditActionFilter] = useState('all');
   const [auditActorFilter, setAuditActorFilter] = useState('all');
@@ -1113,6 +1118,10 @@ export function AdminConsole({
         fetch('/api/admin/profit-distributions', fetchOpts).then(async (distRes) => {
           if (myEpoch !== authEpochRef.current) return;
           if (distRes.ok) setProfitDistributions(await distRes.json());
+        }),
+        fetch('/api/admin/visitor-analytics', fetchOpts).then(async (vaRes) => {
+          if (myEpoch !== authEpochRef.current) return;
+          if (vaRes.ok) setVisitorAnalytics(await vaRes.json());
         }),
       ];
 
@@ -4736,6 +4745,314 @@ export function AdminConsole({
                   </div>
                 </div>
               </div>
+
+              {/* Visitor & Member Login/Activity History Card */}
+              {visitorAnalytics && (() => {
+                const maxVisitors = Math.max(
+                  1,
+                  ...visitorAnalytics.dailySeries.map((d) => Math.max(d.visitors, d.memberLogins))
+                );
+                const neverLoggedIn = Math.max(
+                  0,
+                  visitorAnalytics.totalMembers - visitorAnalytics.uniqueMembersLoggedIn
+                );
+                const filteredActs =
+                  activityFilter === 'all'
+                    ? visitorAnalytics.recentActivities
+                    : visitorAnalytics.recentActivities.filter((a) => a.action === activityFilter);
+                const actionLabelMap: Record<string, { label: string; tone: string }> = {
+                  MEMBER_LOGIN: {
+                    label: 'পোর্টাল লগইন',
+                    tone: 'bg-emerald-50 text-[#0B5D38] border-emerald-200',
+                  },
+                  MEMBER_PORTAL_VIEW: {
+                    label: 'হিসাব দেখেছেন',
+                    tone: 'bg-sky-50 text-sky-800 border-sky-200',
+                  },
+                  MEMBER_TRACK: {
+                    label: 'কিস্তি যাচাই',
+                    tone: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+                  },
+                  PAYMENT_REQUEST: {
+                    label: 'পেমেন্ট অনুরোধ',
+                    tone: 'bg-amber-50 text-amber-900 border-amber-200',
+                  },
+                };
+                const totalDeviceCount =
+                  visitorAnalytics.deviceBreakdown.mobile +
+                  visitorAnalytics.deviceBreakdown.tablet +
+                  visitorAnalytics.deviceBreakdown.desktop;
+
+                return (
+                  <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-5">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                          <Eye className="w-4 h-4 text-[#0B5D38]" />
+                          ভিজিটর ও সদস্য অ্যাক্টিভিটি সারসংক্ষেপ
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          কতজন গ্রাহক ও ভিজিটর প্রতিদিন সাইটে আসছেন এবং সদস্যরা লগইন করে কী করছেন তার লাইভ হিসাব
+                        </p>
+                      </div>
+                      {totalDeviceCount > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                          <span>মোবাইল: <strong className="font-mono">{toBanglaDigits(visitorAnalytics.deviceBreakdown.mobile)}</strong></span>
+                          <span className="text-slate-300">|</span>
+                          <span>কম্পিউটার: <strong className="font-mono">{toBanglaDigits(visitorAnalytics.deviceBreakdown.desktop)}</strong></span>
+                          {visitorAnalytics.deviceBreakdown.tablet > 0 && (
+                            <>
+                              <span className="text-slate-300">|</span>
+                              <span>ট্যাব: <strong className="font-mono">{toBanglaDigits(visitorAnalytics.deviceBreakdown.tablet)}</strong></span>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                      <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                        <div className="text-[11px] text-[#0B5D38] font-semibold">আজকের ভিজিটর</div>
+                        <div className="text-2xl font-bold font-mono text-[#0B5D38] mt-1">
+                          {toBanglaDigits(visitorAnalytics.todayVisits)}
+                        </div>
+                        <div className="text-[10px] text-emerald-800/80 mt-0.5">ইউনিক ব্রাউজার</div>
+                      </div>
+                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                        <div className="text-[11px] text-slate-600 font-semibold">গত ৭ দিনের ভিজিটর</div>
+                        <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
+                          {toBanglaDigits(visitorAnalytics.weekVisits)}
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">
+                          চলতি মাসে: {toBanglaDigits(visitorAnalytics.monthVisits)} জন
+                        </div>
+                      </div>
+                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                        <div className="text-[11px] text-slate-600 font-semibold">সর্বমোট ভিজিটর</div>
+                        <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
+                          {toBanglaDigits(visitorAnalytics.totalUniqueVisitors)}
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">
+                          মোট ভিজিট: {toBanglaDigits(visitorAnalytics.totalPageHits)} বার
+                        </div>
+                      </div>
+                      <div className="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200">
+                        <div className="text-[11px] text-sky-800 font-semibold">আজকের সদস্য লগইন</div>
+                        <div className="text-2xl font-bold font-mono text-sky-900 mt-1">
+                          {toBanglaDigits(visitorAnalytics.todayMemberLogins)}
+                        </div>
+                        <div className="text-[10px] text-sky-700 mt-0.5">সদস্য পোর্টাল প্রবেশ</div>
+                      </div>
+                      <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 col-span-2 sm:col-span-1">
+                        <div className="text-[11px] text-amber-900 font-semibold">সক্রিয় সদস্য</div>
+                        <div className="text-2xl font-bold font-mono text-amber-950 mt-1">
+                          {toBanglaDigits(visitorAnalytics.uniqueMembersLoggedIn)}{' '}
+                          <span className="text-xs font-normal text-amber-800">
+                            / {toBanglaDigits(visitorAnalytics.totalMembers)}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-amber-800 mt-0.5">
+                          এখনো লগইন করেননি: {toBanglaDigits(neverLoggedIn)} জন
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 7-day Visitors vs Member Logins mini bar chart */}
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="font-bold text-slate-800">গত ৭ দিনের ভিজিটর ও সদস্য লগইন প্রবণতা</span>
+                        <div className="flex items-center gap-3 text-slate-600">
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-2.5 h-2.5 rounded-sm bg-[#0B5D38]" /> ভিজিটর
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-2.5 h-2.5 rounded-sm bg-sky-500" /> সদস্য লগইন
+                          </span>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-7 gap-2 items-end h-24 pt-2">
+                        {visitorAnalytics.dailySeries.map((day) => {
+                          const vPct = Math.round((day.visitors / maxVisitors) * 100);
+                          const lPct = Math.round((day.memberLogins / maxVisitors) * 100);
+                          const shortDate = formatBanglaDate(day.date).split(',')[0];
+                          return (
+                            <div
+                              key={day.date}
+                              className="flex flex-col items-center gap-1 h-full justify-end"
+                              title={`${formatBanglaDate(day.date)} · ভিজিটর: ${toBanglaDigits(day.visitors)} জন · লগইন: ${toBanglaDigits(day.memberLogins)} বার`}
+                            >
+                              <div className="text-[9px] font-mono text-slate-600">
+                                {toBanglaDigits(day.visitors)}/{toBanglaDigits(day.memberLogins)}
+                              </div>
+                              <div className="w-full max-w-[34px] flex items-end justify-center gap-1 h-14">
+                                <div
+                                  className="w-3 bg-[#0B5D38] rounded-t transition-all"
+                                  style={{ height: `${Math.max(day.visitors > 0 ? 12 : 4, vPct)}%` }}
+                                />
+                                <div
+                                  className="w-3 bg-sky-500 rounded-t transition-all"
+                                  style={{ height: `${Math.max(day.memberLogins > 0 ? 12 : 4, lPct)}%` }}
+                                />
+                              </div>
+                              <div className="text-[9px] text-slate-500 truncate max-w-full">
+                                {shortDate.replace(/\s+\d{4}$/, '')}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      {/* Recent Member Actions */}
+                      <div className="border border-slate-200 rounded-xl overflow-hidden flex flex-col">
+                        <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-900">সদস্যদের সাম্প্রতিক কার্যক্রম</span>
+                          <div className="flex flex-wrap gap-1">
+                            {(
+                              [
+                                { id: 'all', label: 'সব' },
+                                { id: 'MEMBER_LOGIN', label: 'লগইন' },
+                                { id: 'MEMBER_PORTAL_VIEW', label: 'ড্যাশবোর্ড' },
+                                { id: 'MEMBER_TRACK', label: 'যাচাই' },
+                                { id: 'PAYMENT_REQUEST', label: 'পেমেন্ট' },
+                              ] as const
+                            ).map((chip) => (
+                              <button
+                                key={chip.id}
+                                type="button"
+                                onClick={() => setActivityFilter(chip.id)}
+                                className={`px-2 py-0.5 text-[10px] font-semibold rounded border transition-colors ${
+                                  activityFilter === chip.id
+                                    ? 'bg-[#0B5D38] text-white border-[#0B5D38]'
+                                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                                }`}
+                              >
+                                {chip.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
+                          {filteredActs.length === 0 ? (
+                            <div className="p-6 text-center text-xs text-slate-500">
+                              এখনো কোনো সদস্য কার্যক্রম রেকর্ড হয়নি। সদস্যরা লগইন করলেই এখানে দেখা যাবে।
+                            </div>
+                          ) : (
+                            filteredActs.map((act) => {
+                              const meta = actionLabelMap[act.action] || {
+                                label: act.action,
+                                tone: 'bg-slate-100 text-slate-700 border-slate-200',
+                              };
+                              const matchedMem = act.member_id
+                                ? members.find((m) => Number(m.id) === Number(act.member_id))
+                                : undefined;
+                              return (
+                                <div key={act.id} className="px-3.5 py-2.5 text-xs flex items-start justify-between gap-2 hover:bg-slate-50/70">
+                                  <div className="min-w-0 space-y-0.5">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      {matchedMem ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => openMemberProfile(matchedMem)}
+                                          className="font-bold text-slate-900 hover:text-[#0B5D38] hover:underline"
+                                        >
+                                          {act.member_name}
+                                        </button>
+                                      ) : (
+                                        <span className="font-bold text-slate-900">{act.member_name}</span>
+                                      )}
+                                      {act.member_no && (
+                                        <span className="font-mono text-[10px] text-slate-500">({act.member_no})</span>
+                                      )}
+                                      <span className={`px-1.5 py-0.5 text-[10px] font-semibold border rounded ${meta.tone}`}>
+                                        {meta.label}
+                                      </span>
+                                    </div>
+                                    <div className="text-[11px] text-slate-600">{act.details}</div>
+                                  </div>
+                                  <div className="text-right shrink-0 text-[10px] text-slate-500">
+                                    <div>{formatBanglaDateTime(act.created_at)}</div>
+                                    <div className="mt-0.5 font-medium text-slate-600">
+                                      {act.device_type === 'Mobile' ? 'মোবাইল' : act.device_type === 'Tablet' ? 'ট্যাব' : 'কম্পিউটার'}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Most Recently Active Members Summary */}
+                      <div className="border border-slate-200 rounded-xl overflow-hidden flex flex-col">
+                        <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-900">কোন সদস্য কবে এসেছেন</span>
+                          <span className="text-[10px] text-slate-500 font-medium">
+                            সর্বমোট {toBanglaDigits(visitorAnalytics.memberSummary.length)} জন সক্রিয়
+                          </span>
+                        </div>
+                        <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
+                          {visitorAnalytics.memberSummary.length === 0 ? (
+                            <div className="p-6 text-center text-xs text-slate-500">
+                              এখনো কোনো সদস্য লগইন করেননি।
+                            </div>
+                          ) : (
+                            visitorAnalytics.memberSummary.map((ms, idx) => {
+                              const matchedMem = ms.memberId
+                                ? members.find((m) => Number(m.id) === Number(ms.memberId))
+                                : undefined;
+                              return (
+                                <div key={`${ms.memberId ?? ms.memberNo}-${idx}`} className="px-3.5 py-2.5 text-xs flex items-center justify-between gap-2 hover:bg-slate-50/70">
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      {matchedMem ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => openMemberProfile(matchedMem)}
+                                          className="font-bold text-slate-900 hover:text-[#0B5D38] hover:underline"
+                                        >
+                                          {ms.memberName}
+                                        </button>
+                                      ) : (
+                                        <span className="font-bold text-slate-900">{ms.memberName}</span>
+                                      )}
+                                      {ms.memberNo && (
+                                        <span className="font-mono text-[10px] text-slate-500">{ms.memberNo}</span>
+                                      )}
+                                    </div>
+                                    <div className="text-[10px] text-slate-500 mt-0.5">
+                                      মোট লগইন: <strong className="font-mono text-slate-700">{toBanglaDigits(ms.loginCount)}</strong> বার · মোট ভিজিট: <strong className="font-mono text-slate-700">{toBanglaDigits(ms.totalActions)}</strong>
+                                    </div>
+                                  </div>
+                                  <div className="text-right shrink-0">
+                                    <span
+                                      className={`inline-block px-2 py-0.5 text-[10px] font-semibold rounded border ${
+                                        ms.daysSinceActive === 0
+                                          ? 'bg-emerald-50 text-[#0B5D38] border-emerald-200'
+                                          : ms.daysSinceActive <= 7
+                                          ? 'bg-sky-50 text-sky-800 border-sky-200'
+                                          : 'bg-slate-100 text-slate-600 border-slate-200'
+                                      }`}
+                                    >
+                                      {ms.daysSinceActive === 0
+                                        ? 'আজ সক্রিয়'
+                                        : `${toBanglaDigits(ms.daysSinceActive)} দিন আগে`}
+                                    </span>
+                                    <div className="text-[10px] text-slate-500 mt-0.5">
+                                      {formatBanglaDateTime(ms.lastActiveAt)}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
 
@@ -10886,21 +11203,24 @@ export function AdminConsole({
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteMemberTarget(detailMember)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 mr-2"
                       title="গ্রাহক ও তার সকল ঋণ সম্পূর্ণ মুছে সিরিয়াল নম্বর খালি করুন"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       গ্রাহক মুছুন
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setDetailMember(null)}
-                    className="p-1.5 text-slate-600 hover:text-red-700 hover:bg-red-50 bg-white border border-slate-300 rounded-lg shrink-0"
-                    aria-label="বন্ধ করুন"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="pl-3 ml-2 border-l border-slate-200 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setDetailMember(null)}
+                      className="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 bg-white border border-slate-300 rounded-lg shrink-0"
+                      aria-label="বন্ধ করুন"
+                      title="প্রোফাইল বন্ধ করুন"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
 

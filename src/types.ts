@@ -269,3 +269,53 @@ export interface SiteContent {
     banglaQrImageUrl?: string;
   };
 }
+
+export interface VisitorActivityItem {
+  id: number;
+  member_id: number | null;
+  member_no: string;
+  member_name: string;
+  action: 'MEMBER_LOGIN' | 'MEMBER_PORTAL_VIEW' | 'MEMBER_TRACK' | 'PAYMENT_REQUEST' | string;
+  details: string;
+  device_type: string;
+  activity_date: string;
+  created_at: string;
+}
+
+export interface VisitorMemberSummaryItem {
+  memberId: number | null;
+  memberNo: string;
+  memberName: string;
+  lastActiveAt: string;
+  lastAction: string;
+  deviceType: string;
+  loginCount: number;
+  totalActions: number;
+  daysSinceActive: number;
+}
+
+export interface VisitorAnalytics {
+  todayVisits: number;
+  weekVisits: number;
+  monthVisits: number;
+  totalUniqueVisitors: number;
+  totalVisitDays: number;
+  totalPageHits: number;
+  todayMemberLogins: number;
+  uniqueMembersLoggedIn: number;
+  totalMembers: number;
+  dailySeries: Array<{
+    date: string;
+    visitors: number;
+    memberLogins: number;
+    hits: number;
+  }>;
+  deviceBreakdown: {
+    mobile: number;
+    tablet: number;
+    desktop: number;
+  };
+  recentActivities: VisitorActivityItem[];
+  memberSummary: VisitorMemberSummaryItem[];
+}
+

@@ -576,6 +576,34 @@ async function ensurePostgresAdditiveColumns(pool: Pool): Promise<void> {
       await pool.query(missingAlters.join('\n'));
     });
   }
+
+  await withPgRetry(async () => {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS site_visits (
+        id BIGSERIAL PRIMARY KEY,
+        visitor_key TEXT NOT NULL,
+        visit_date TEXT NOT NULL,
+        page TEXT NOT NULL DEFAULT '/',
+        device_type TEXT NOT NULL DEFAULT 'Desktop',
+        hit_count INTEGER NOT NULL DEFAULT 1,
+        first_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(visitor_key, visit_date)
+      );
+
+      CREATE TABLE IF NOT EXISTS member_activity_logs (
+        id BIGSERIAL PRIMARY KEY,
+        member_id BIGINT,
+        member_no TEXT DEFAULT '',
+        member_name TEXT NOT NULL,
+        action TEXT NOT NULL,
+        details TEXT NOT NULL DEFAULT '',
+        device_type TEXT NOT NULL DEFAULT 'Desktop',
+        activity_date TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+  });
 }
 
 async function initPostgresSchemaAndSeed(): Promise<boolean> {
@@ -755,6 +783,30 @@ async function initPostgresSchemaAndSeed(): Promise<boolean> {
       recipient_phone TEXT NOT NULL,
       message TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'queued',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS site_visits (
+      id BIGSERIAL PRIMARY KEY,
+      visitor_key TEXT NOT NULL,
+      visit_date TEXT NOT NULL,
+      page TEXT NOT NULL DEFAULT '/',
+      device_type TEXT NOT NULL DEFAULT 'Desktop',
+      hit_count INTEGER NOT NULL DEFAULT 1,
+      first_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(visitor_key, visit_date)
+    );
+
+    CREATE TABLE IF NOT EXISTS member_activity_logs (
+      id BIGSERIAL PRIMARY KEY,
+      member_id BIGINT,
+      member_no TEXT DEFAULT '',
+      member_name TEXT NOT NULL,
+      action TEXT NOT NULL,
+      details TEXT NOT NULL DEFAULT '',
+      device_type TEXT NOT NULL DEFAULT 'Desktop',
+      activity_date TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -1432,6 +1484,30 @@ function initSqliteSchemaAndSeed(): void {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS site_visits (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      visitor_key TEXT NOT NULL,
+      visit_date TEXT NOT NULL,
+      page TEXT NOT NULL DEFAULT '/',
+      device_type TEXT NOT NULL DEFAULT 'Desktop',
+      hit_count INTEGER NOT NULL DEFAULT 1,
+      first_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+      last_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(visitor_key, visit_date)
+    );
+
+    CREATE TABLE IF NOT EXISTS member_activity_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      member_id INTEGER,
+      member_no TEXT DEFAULT '',
+      member_name TEXT NOT NULL,
+      action TEXT NOT NULL,
+      details TEXT NOT NULL DEFAULT '',
+      device_type TEXT NOT NULL DEFAULT 'Desktop',
+      activity_date TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS founder_monthly_savings (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       month_label TEXT UNIQUE NOT NULL,
@@ -2076,4 +2152,33 @@ export async function logAudit(params: {
       new Date().toISOString(),
     ]
   );
+}
+
+export async function logMemberActivity(params: {
+  memberId?: number | null;
+  memberNo?: string;
+  memberName: string;
+  action: 'MEMBER_LOGIN' | 'MEMBER_PORTAL_VIEW' | 'MEMBER_TRACK' | 'PAYMENT_REQUEST';
+  details: string;
+  deviceType: string;
+  activityDate: string;
+}): Promise<void> {
+  try {
+    await dbRun(
+      `INSERT INTO member_activity_logs (member_id, member_no, member_name, action, details, device_type, activity_date, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        params.memberId ?? null,
+        params.memberNo || '',
+        params.memberName,
+        params.action,
+        params.details,
+        params.deviceType || 'Desktop',
+        params.activityDate,
+        new Date().toISOString(),
+      ]
+    );
+  } catch {
+    // Non-fatal: activity tracking must never block core member flows
+  }
 }
