@@ -9,6 +9,7 @@ import {
   Download,
   KeyRound,
   LogOut,
+  Phone,
   Printer,
   Save,
   ShieldCheck,
@@ -495,6 +496,20 @@ export function MemberPortal({
                   </button>
                 </div>
                 <SurjodoyAutoSeal refCode={member.member_no} size="sm" />
+                {(() => {
+                  const officePhone = (siteContent.contact.phone || '').trim();
+                  const cleanTel = officePhone.replace(/[^\d+]/g, '');
+                  if (!cleanTel) return null;
+                  return (
+                    <a
+                      href={`tel:${cleanTel}`}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-xl shadow-xs transition-colors whitespace-nowrap"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      অফিসে কল করুন
+                    </a>
+                  );
+                })()}
               </div>
             </div>
 
@@ -508,29 +523,63 @@ export function MemberPortal({
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-white border border-slate-200 rounded-xl p-4">
                 <div className="text-xs text-slate-500">সর্বমোট গৃহীত ঋণ</div>
-                <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                <div className="text-2xl font-bold font-num tabular-nums text-slate-900 mt-1">
                   {toBanglaDigits(loans.length)}টি
                 </div>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-4">
                 <div className="text-xs text-slate-500">মোট গৃহীত আসল</div>
-                <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                <div className="text-2xl font-bold font-num tabular-nums text-slate-900 mt-1">
                   {formatBDT(totalPrincipal)}
                 </div>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-4">
                 <div className="text-xs text-slate-500">সর্বমোট পরিশোধিত</div>
-                <div className="text-2xl font-bold font-mono tabular-nums text-[#0B5D38] mt-1">
+                <div className="text-2xl font-bold font-num tabular-nums text-[#0B5D38] mt-1">
                   {formatBDT(totalPaid)}
                 </div>
               </div>
               <div className="bg-white border border-slate-200 rounded-xl p-4">
                 <div className="text-xs text-slate-500">বর্তমান মোট বকেয়া</div>
-                <div className="text-2xl font-bold font-mono tabular-nums text-[#F58220] mt-1">
+                <div className="text-2xl font-bold font-num tabular-nums text-[#F58220] mt-1">
                   {formatBDT(totalDue)}
                 </div>
               </div>
             </div>
+
+            {/* Overall Repayment Progress Bar */}
+            {totalPayable > 0 && (() => {
+              const overallPct = Math.min(100, Math.round((totalPaid / totalPayable) * 100));
+              return (
+                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-slate-900">মোট ঋণ পরিশোধের অগ্রগতি</span>
+                    <span className="font-num tabular-nums font-bold text-[#0B5D38]">
+                      {toBanglaDigits(overallPct)}% সম্পন্ন
+                    </span>
+                  </div>
+                  <div className="h-3 w-full bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        totalDue <= 0 ? 'bg-[#0B5D38]' : 'bg-gradient-to-r from-[#0B5D38] to-[#F58220]'
+                      }`}
+                      style={{ width: `${overallPct}%` }}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-num tabular-nums text-slate-600">
+                    <span>
+                      শোধ হয়েছে: <strong className="text-[#0B5D38]">{formatBDT(totalPaid)}</strong>
+                    </span>
+                    <span>
+                      মোট প্রদেয়: <strong className="text-slate-900">{formatBDT(totalPayable)}</strong>
+                    </span>
+                    <span>
+                      বাকি: <strong className="text-[#C25E00]">{formatBDT(totalDue)}</strong>
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Upcoming / Overdue Installment Alert Banner */}
             {(() => {

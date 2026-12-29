@@ -894,27 +894,30 @@ export function PortfolioDonutChart({
   onSelectSlice?: (slice: 'active' | 'closed' | 'overdue') => void;
 }) {
   const [hoveredSlice, setHoveredSlice] = useState<'active' | 'closed' | 'overdue' | null>(null);
-  const total = Math.max(1, activeLoans + closedLoans + overdueLoans);
+  // Server's activeLoans includes overdue loans (status = 'active'), so separate them to prevent double-counting
+  const safeOverdue = Math.max(0, Math.min(activeLoans, overdueLoans));
+  const regularActive = Math.max(0, activeLoans - safeOverdue);
+  const realTotal = regularActive + closedLoans + safeOverdue;
+  const total = Math.max(1, realTotal);
   const r = 46;
   const circ = 2 * Math.PI * r;
 
-  const activeLen = (activeLoans / total) * circ;
+  const activeLen = (regularActive / total) * circ;
   const closedLen = (closedLoans / total) * circ;
-  const overdueLen = (overdueLoans / total) * circ;
+  const overdueLen = (safeOverdue / total) * circ;
 
-  const regularPct = Math.round(((activeLoans + closedLoans) / total) * 100);
-  const realTotal = activeLoans + closedLoans + overdueLoans;
+  const regularPct = Math.round(((regularActive + closedLoans) / total) * 100);
   const centerValue =
     hoveredSlice === 'active'
-      ? `${toBanglaDigits(Math.round((activeLoans / total) * 100))}%`
+      ? `${toBanglaDigits(Math.round((regularActive / total) * 100))}%`
       : hoveredSlice === 'closed'
       ? `${toBanglaDigits(Math.round((closedLoans / total) * 100))}%`
       : hoveredSlice === 'overdue'
-      ? `${toBanglaDigits(Math.round((overdueLoans / total) * 100))}%`
+      ? `${toBanglaDigits(Math.round((safeOverdue / total) * 100))}%`
       : `${toBanglaDigits(realTotal)}টি`;
   const centerLabel =
     hoveredSlice === 'active'
-      ? 'চলমান ঋণ'
+      ? 'চলমান (নিয়মিত)'
       : hoveredSlice === 'closed'
       ? 'পরিশোধিত'
       : hoveredSlice === 'overdue'
@@ -987,10 +990,10 @@ export function PortfolioDonutChart({
         >
           <span className="flex items-center gap-2 text-slate-700 font-medium">
             <span className="w-2.5 h-2.5 rounded-full bg-[#0B5D38]" />
-            চলমান ঋণ
+            চলমান (নিয়মিত)
           </span>
           <span className="font-num tabular-nums font-bold text-slate-900">
-            {toBanglaDigits(activeLoans)}টি ({toBanglaDigits(Math.round((activeLoans / total) * 100))}%)
+            {toBanglaDigits(regularActive)}টি ({toBanglaDigits(Math.round((regularActive / total) * 100))}%)
           </span>
         </button>
         <button
@@ -1020,11 +1023,11 @@ export function PortfolioDonutChart({
             মেয়াদোত্তীর্ণ বকেয়া
           </span>
           <span className="font-num tabular-nums font-bold text-red-700">
-            {toBanglaDigits(overdueLoans)}টি ({toBanglaDigits(Math.round((overdueLoans / total) * 100))}%)
+            {toBanglaDigits(safeOverdue)}টি ({toBanglaDigits(Math.round((safeOverdue / total) * 100))}%)
           </span>
         </button>
         <div className="flex items-center justify-between pt-2 px-2.5 text-[11px] text-slate-500">
-          <span>নিয়মিত হার (মেয়াদোত্তীর্ণ নয় এমন ঋণ)</span>
+          <span>মোট চলমান (বকেয়াসহ): {toBanglaDigits(activeLoans)}টি · নিয়মিত হার</span>
           <span className="font-num tabular-nums font-semibold text-slate-700">{toBanglaDigits(regularPct)}%</span>
         </div>
       </div>
@@ -1042,6 +1045,7 @@ export function FundUtilizationChart({
   totalPayable,
   totalCollected,
   totalDue,
+  overdueDueAmount = 0,
   currentBalance,
 }: {
   totalCapital: number;
@@ -1049,6 +1053,7 @@ export function FundUtilizationChart({
   totalPayable: number;
   totalCollected: number;
   totalDue: number;
+  overdueDueAmount?: number;
   currentBalance: number;
 }) {
   const maxVal = Math.max(100000, totalPayable, totalDisbursed, totalCollected, totalCapital, totalDue);
@@ -1062,8 +1067,11 @@ export function FundUtilizationChart({
     {
       label: 'অনাদায়ী স্থিতি (Outstanding)',
       amount: totalDue,
-      color: 'bg-amber-500',
-      note: 'মাঠে প্রাপ্য কিস্তি — মেয়াদোত্তীর্ণ নয়',
+      color: overdueDueAmount > 0 ? 'bg-amber-600' : 'bg-amber-500',
+      note:
+        overdueDueAmount > 0
+          ? `বকেয়াসহ মোট অনাদায়ী · এর মধ্যে ${formatBDT(overdueDueAmount)} মেয়াদোত্তীর্ণ`
+          : 'মাঠে প্রাপ্য কিস্তি (সব নিয়মিত)',
     },
     {
       label: 'হাতে নগদ স্থিতি',
@@ -1434,18 +1442,29 @@ export function PaymentMethodAndLedgerChart({
               );
             })}
           </div>
-          <div className="flex items-center justify-between gap-1 pl-12 pt-2">
-            {safeLedger.map((item, idx) => (
-              <div
-                key={`${item.month}-lbl-${idx}`}
-                title={item.month}
-                className={`flex-1 min-w-0 text-center text-[10px] whitespace-nowrap ${
-                  hoverLedgerIdx === idx ? 'font-bold text-slate-900' : 'text-slate-500'
-                }`}
-              >
-                {splitMonthLabel(item.month).name}
-              </div>
-            ))}
+          <div className="flex items-start justify-between gap-1 pl-12 pt-2">
+            {(() => {
+              let prevYear = '';
+              return safeLedger.map((item, idx) => {
+                const { name, year } = splitMonthLabel(item.month);
+                const showYear = Boolean(year) && (idx === 0 || name === 'জানু' || year !== prevYear);
+                if (year) prevYear = year;
+                return (
+                  <div
+                    key={`${item.month}-lbl-${idx}`}
+                    title={item.month}
+                    className={`flex-1 min-w-0 text-center leading-tight ${
+                      hoverLedgerIdx === idx ? 'font-bold text-slate-900' : 'text-slate-500'
+                    }`}
+                  >
+                    <div className="text-[10px] whitespace-nowrap">{name}</div>
+                    {showYear && (
+                      <div className="text-[9px] text-slate-400 font-num">{toBanglaDigits(year)}</div>
+                    )}
+                  </div>
+                );
+              });
+            })()}
           </div>
         </ChartFrame>
       </div>

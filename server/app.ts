@@ -1993,17 +1993,119 @@ export function createApiApp(): express.Express {
         pdfReportedDue: b.seedMeta?.pdfReportedDue ?? 2554500,
       };
 
-      const ledgerMonthMap = new Map<string, { month: string; income: number; expense: number; order: number }>();
-      for (const r of otherLedgerRows) {
-        const key = (r.entry_month || 'অন্যান্য').trim();
-        const cur = ledgerMonthMap.get(key) || { month: key, income: 0, expense: 0, order: Number(r.min_serial || 9999) };
+      const bnShortMonths = ['জানু', 'ফেব্রু', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে'];
+      const monthMatchers: Array<{ idx: number; patterns: RegExp[] }> = [
+        { idx: 0, patterns: [/^জানু/, /^jan/i] },
+        { idx: 1, patterns: [/^ফেব্রু/, /^ফেব/, /^feb/i] },
+        { idx: 2, patterns: [/^মার্চ/, /^mar/i] },
+        { idx: 3, patterns: [/^এপ্রি/, /^apr/i] },
+        { idx: 4, patterns: [/^মে($|\s|[-/'’])/, /^may/i] },
+        { idx: 5, patterns: [/^জুন/, /^jun/i] },
+        { idx: 6, patterns: [/^জুলা/, /^jul/i] },
+        { idx: 7, patterns: [/^আগ/, /^aug/i] },
+        { idx: 8, patterns: [/^সেপ্টে/, /^সেপ/, /^sep/i] },
+        { idx: 9, patterns: [/^অক্টো/, /^oct/i] },
+        { idx: 10, patterns: [/^নভে/, /^nov/i] },
+        { idx: 11, patterns: [/^ডিসে/, /^ডিস/, /^dec/i] },
+      ];
+      const bnDigitToEn = (s: string) =>
+        s.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
+      const enDigitToBn = (s: string) =>
+        s.replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)] || d);
+
+      const parseLedgerMonth = (rawLabel: string): { monthIdx: number | null; explicitYear: number | null } => {
+        const cleaned = String(rawLabel || '')
+          .replace(/[\^‌‍]/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!cleaned || cleaned === 'অন্যান্য') return { monthIdx: null, explicitYear: null };
+        const en = bnDigitToEn(cleaned);
+        // Check ISO YYYY-MM first
+        const isoM = en.match(/^(\d{4})-(\d{1,2})$/);
+        if (isoM) {
+          const y = Number(isoM[1]);
+          const mm = Number(isoM[2]) - 1;
+          if (mm >= 0 && mm <= 11 && y >= 2020 && y <= 2099) {
+            return { monthIdx: mm, explicitYear: y };
+          }
+        }
+        let monthIdx: number | null = null;
+        for (const m of monthMatchers) {
+          if (m.patterns.some((re) => re.test(cleaned))) {
+            monthIdx = m.idx;
+            break;
+          }
+        }
+        if (monthIdx === null) return { monthIdx: null, explicitYear: null };
+        const yr4 = en.match(/\b(20\d{2})\b/);
+        if (yr4) return { monthIdx, explicitYear: Number(yr4[1]) };
+        const yr2 = en.match(/[-/'’\s](\d{2})\s*$/);
+        if (yr2) return { monthIdx, explicitYear: 2000 + Number(yr2[1]) };
+        return { monthIdx, explicitYear: null };
+      };
+
+      const sortedLedgerRows = [...otherLedgerRows].sort(
+        (a, b2) => Number(a.min_serial || 9999) - Number(b2.min_serial || 9999)
+      );
+      const currentDhakaYear = Number(thisMonthPrefix.slice(0, 4)) || 2026;
+      const baseSeedYear = currentDhakaYear - 1; // Historic ledger starts Jan 2025 -> Dec 2025 -> Jan 2026 -> Dec 2026
+      let inferredYear = baseSeedYear;
+      let prevMonthIdx = -1;
+
+      const ledgerMonthMap = new Map<
+        string,
+        { month: string; ym: string; income: number; expense: number; sortKey: number }
+      >();
+
+      for (const r of sortedLedgerRows) {
+        const rawKey = (r.entry_month || 'অন্যান্য').trim();
+        const parsed = parseLedgerMonth(rawKey);
+        if (parsed.monthIdx === null) {
+          const fallbackKey = 'other';
+          const cur = ledgerMonthMap.get(fallbackKey) || {
+            month: 'অন্যান্য',
+            ym: '9999-99',
+            income: 0,
+            expense: 0,
+            sortKey: 999999,
+          };
+          if (r.entry_type === 'income') cur.income += Number(r.total || 0);
+          else cur.expense += Number(r.total || 0);
+          ledgerMonthMap.set(fallbackKey, cur);
+          continue;
+        }
+
+        let year = parsed.explicitYear;
+        if (year === null) {
+          if (prevMonthIdx >= 0 && parsed.monthIdx < prevMonthIdx - 6) {
+            inferredYear += 1;
+          }
+          year = inferredYear;
+        } else {
+          inferredYear = Math.max(inferredYear, year);
+        }
+        prevMonthIdx = parsed.monthIdx;
+
+        const mmStr = String(parsed.monthIdx + 1).padStart(2, '0');
+        const ymKey = `${year}-${mmStr}`;
+        const yyBn = enDigitToBn(String(year).slice(-2));
+        const displayLabel = `${bnShortMonths[parsed.monthIdx]} '${yyBn}`;
+
+        const cur = ledgerMonthMap.get(ymKey) || {
+          month: displayLabel,
+          ym: ymKey,
+          income: 0,
+          expense: 0,
+          sortKey: year * 100 + (parsed.monthIdx + 1),
+        };
         if (r.entry_type === 'income') cur.income += Number(r.total || 0);
         else cur.expense += Number(r.total || 0);
-        cur.order = Math.min(cur.order, Number(r.min_serial || 9999));
-        ledgerMonthMap.set(key, cur);
+        ledgerMonthMap.set(ymKey, cur);
       }
+
       const otherLedgerMonthlySeries = Array.from(ledgerMonthMap.values())
-        .sort((a, b2) => a.order - b2.order)
+        .filter((x) => x.ym !== '9999-99')
+        .sort((a, b2) => a.sortKey - b2.sortKey)
         .slice(-12)
         .map(({ month, income, expense }) => ({ month, income, expense }));
 

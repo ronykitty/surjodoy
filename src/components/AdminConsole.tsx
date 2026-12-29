@@ -9,6 +9,8 @@ import {
   Calculator,
   Camera,
   Check,
+  ChevronDown,
+  ChevronRight,
   ClipboardList,
   Clock,
   Copy,
@@ -232,6 +234,9 @@ export function AdminConsole({
 
   // Workspace State
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
+  const [dashSubTab, setDashSubTab] = useState<'today' | 'accounts' | 'analytics'>('today');
+  const [systemNavOpen, setSystemNavOpen] = useState(false);
+  const [showRecoveryCurve, setShowRecoveryCurve] = useState(false);
   const [dashPeriod, setDashPeriod] = useState<'all' | 'month' | '7d' | 'today'>('all');
   const [showCashAudit, setShowCashAudit] = useState(false);
   const [globalActionMsg, setGlobalActionMsg] = useState('');
@@ -3266,22 +3271,23 @@ export function AdminConsole({
     id: AdminTab;
     label: string;
     icon: typeof LayoutDashboard;
+    group: 'daily' | 'accounts' | 'system';
     superOnly?: boolean;
     adminOnly?: boolean;
   }> = [
-    { id: 'overview', label: 'ড্যাশবোর্ড', icon: LayoutDashboard },
-    { id: 'members', label: 'গ্রাহক ও কিস্তি', icon: Users },
-    { id: 'collection', label: 'মাঠ কালেকশন', icon: ClipboardList },
-    { id: 'payments', label: `অনলাইন পেমেন্ট (${toBanglaDigits(pendingPayments.length)})`, icon: CreditCard },
-    { id: 'investors', label: 'উদ্যোক্তা ও পুঁজি', icon: Wallet },
-    { id: 'ledger', label: 'আয়-ব্যয় ও সঞ্চয়', icon: Database },
-    { id: 'import', label: 'বিজয় / PDF ইম্পোর্ট', icon: FileSpreadsheet },
-    { id: 'reports', label: 'রিপোর্ট ও প্রিন্ট', icon: FileText },
-    { id: 'audit', label: 'কার্যবিবরণী লগ', icon: Activity },
-    { id: 'readme', label: 'নির্দেশিকা (Read Me)', icon: BookOpen },
-    { id: 'cms', label: 'সাইট কন্টেন্ট (CMS)', icon: Globe, adminOnly: true },
-    { id: 'roles', label: 'টিম ও অ্যাক্সেস', icon: ShieldCheck, adminOnly: true },
-    { id: 'sql', label: 'ডাটাবেজ ও সিস্টেম', icon: Terminal, superOnly: true },
+    { id: 'overview', label: 'ড্যাশবোর্ড', icon: LayoutDashboard, group: 'daily' },
+    { id: 'members', label: 'গ্রাহক ও কিস্তি', icon: Users, group: 'daily' },
+    { id: 'collection', label: 'মাঠ কালেকশন', icon: ClipboardList, group: 'daily' },
+    { id: 'payments', label: `অনলাইন পেমেন্ট (${toBanglaDigits(pendingPayments.length)})`, icon: CreditCard, group: 'daily' },
+    { id: 'investors', label: 'উদ্যোক্তা ও পুঁজি', icon: Wallet, group: 'accounts' },
+    { id: 'ledger', label: 'আয়-ব্যয় ও সঞ্চয়', icon: Database, group: 'accounts' },
+    { id: 'reports', label: 'রিপোর্ট ও প্রিন্ট', icon: FileText, group: 'accounts' },
+    { id: 'import', label: 'বিজয় / PDF ইম্পোর্ট', icon: FileSpreadsheet, group: 'system' },
+    { id: 'audit', label: 'কার্যবিবরণী লগ', icon: Activity, group: 'system' },
+    { id: 'cms', label: 'সাইট কন্টেন্ট (CMS)', icon: Globe, group: 'system', adminOnly: true },
+    { id: 'roles', label: 'টিম ও অ্যাক্সেস', icon: ShieldCheck, group: 'system', adminOnly: true },
+    { id: 'sql', label: 'ডাটাবেজ ও সিস্টেম', icon: Terminal, group: 'system', superOnly: true },
+    { id: 'readme', label: 'নির্দেশিকা (Read Me)', icon: BookOpen, group: 'system' },
   ];
 
   const periodCollected =
@@ -3344,12 +3350,18 @@ export function AdminConsole({
           </button>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {navItems
-            .filter(
+        <nav className="flex-1 p-3 space-y-4 overflow-y-auto">
+          {(() => {
+            const visibleItems = navItems.filter(
               (item) => (!item.superOnly || isSuperadmin) && (!item.adminOnly || isAdminAccess)
-            )
-            .map((item) => {
+            );
+            const dailyItems = visibleItems.filter((i) => i.group === 'daily');
+            const accountItems = visibleItems.filter((i) => i.group === 'accounts');
+            const systemItems = visibleItems.filter((i) => i.group === 'system');
+            const isSystemActive = systemItems.some((i) => i.id === activeTab);
+            const showSystemItems = systemNavOpen || isSystemActive;
+
+            const renderNavBtn = (item: (typeof visibleItems)[number]) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
               return (
@@ -3360,7 +3372,7 @@ export function AdminConsole({
                     setActiveTab(item.id);
                     setMobileNavOpen(false);
                   }}
-                  className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-[#0B5D38] text-white shadow-xs'
                       : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
@@ -3370,7 +3382,82 @@ export function AdminConsole({
                   <span className="truncate">{item.label}</span>
                 </button>
               );
-            })}
+            };
+
+            return (
+              <>
+                <div className="space-y-1">
+                  <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    দৈনিক কাজ
+                  </div>
+                  {dailyItems.map(renderNavBtn)}
+                </div>
+
+                <div className="space-y-1 pt-2 border-t border-slate-100">
+                  <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    হিসাব
+                  </div>
+                  {accountItems.map(renderNavBtn)}
+                </div>
+
+                <div className="space-y-1 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setSystemNavOpen((v) => !v)}
+                    className="w-full flex items-center justify-between px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 hover:text-slate-900 rounded-md hover:bg-slate-50"
+                  >
+                    <span>সিস্টেম</span>
+                    {showSystemItems ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                  {showSystemItems && (
+                    <div className="space-y-1 pt-0.5">
+                      {systemItems.map(renderNavBtn)}
+                      <div className="mx-2 mt-2 p-2.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px] font-semibold text-slate-600">
+                          <span className="inline-flex items-center gap-1">
+                            <Type className="w-3 h-3" /> বাংলা ফন্ট
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowFontCompare(true)}
+                            className="text-[#0B5D38] hover:underline"
+                          >
+                            তুলনা
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1">
+                          {(
+                            [
+                              { id: 'noto', label: 'নোটো' },
+                              { id: 'anek', label: 'অনেক' },
+                              { id: 'hind', label: 'হিন্দ' },
+                            ] as const
+                          ).map((f) => (
+                            <button
+                              key={f.id}
+                              type="button"
+                              onClick={() => setFontPreset(f.id)}
+                              className={`py-1 rounded text-[10px] font-semibold transition-colors ${
+                                fontPreset === f.id
+                                  ? 'bg-slate-900 text-white'
+                                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                              }`}
+                            >
+                              {f.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </>
+            );
+          })()}
         </nav>
 
         <div className="p-4 border-t border-slate-200 space-y-2.5">
@@ -3699,69 +3786,200 @@ export function AdminConsole({
                     </button>
                   </div>
 
-                  {/* Font Switcher & Comparison Modal Trigger */}
-                  <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg text-[11px]">
-                    <span className="px-1.5 text-slate-500" title="বাংলা ফন্ট নির্বাচন">
-                      <Type className="w-3.5 h-3.5" />
-                    </span>
-                    {(
-                      [
-                        { id: 'noto', label: 'নোটো' },
-                        { id: 'anek', label: 'অনেক' },
-                        { id: 'hind', label: 'হিন্দ' },
-                      ] as const
-                    ).map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setFontPreset(f.id)}
-                        className={`px-2 py-1 rounded-md font-semibold transition-colors whitespace-nowrap ${
-                          fontPreset === f.id
-                            ? 'bg-slate-900 text-white'
-                            : 'text-slate-600 hover:bg-slate-100'
-                        }`}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => setShowFontCompare(true)}
-                      className="px-2 py-1 rounded-md text-[#0B5D38] hover:bg-emerald-50 font-semibold whitespace-nowrap"
-                    >
-                      তুলনা
-                    </button>
-                  </div>
-
-                  {/* Period Filter */}
-                  <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg">
-                    {(
-                      [
-                        { id: 'all', label: 'সব সময়' },
-                        { id: 'month', label: 'চলতি মাস' },
-                        { id: '7d', label: '৭ দিন' },
-                        { id: 'today', label: 'আজকে' },
-                      ] as const
-                    ).map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => setDashPeriod(p.id)}
-                        className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
-                          dashPeriod === p.id
-                            ? 'bg-[#0B5D38] text-white'
-                            : 'text-slate-600 hover:bg-slate-100'
-                        }`}
-                      >
-                        {p.label}
-                      </button>
-                    ))}
-                  </div>
+                  {dashSubTab !== 'today' && (
+                    <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg">
+                      {(
+                        [
+                          { id: 'all', label: 'সব সময়' },
+                          { id: 'month', label: 'চলতি মাস' },
+                          { id: '7d', label: '৭ দিন' },
+                          { id: 'today', label: 'আজকে' },
+                        ] as const
+                      ).map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setDashPeriod(p.id)}
+                          className={`px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                            dashPeriod === p.id
+                              ? 'bg-[#0B5D38] text-white'
+                              : 'text-slate-600 hover:bg-slate-100'
+                          }`}
+                        >
+                          {p.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
+              {/* 3-Tab Dashboard Switcher: আজ | হিসাব | বিশ্লেষণ */}
+              <div className="flex items-center gap-1.5 p-1 bg-slate-100 border border-slate-200 rounded-xl w-full sm:w-fit">
+                {(
+                  [
+                    {
+                      id: 'today',
+                      label: `আজ (${toBanglaDigits(runningMonthStats.unpaidMemberIds.size)} বাকি)`,
+                    },
+                    { id: 'accounts', label: 'হিসাব' },
+                    { id: 'analytics', label: 'বিশ্লেষণ' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setDashSubTab(tab.id)}
+                    className={`flex-1 sm:flex-none px-4 py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
+                      dashSubTab === tab.id
+                        ? 'bg-[#0B5D38] text-white shadow-xs'
+                        : 'text-slate-700 hover:bg-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* TODAY TAB: Running-Month Unpaid Members First (with 1-tap Call buttons) */}
+              {dashSubTab === 'today' && (() => {
+                const unpaidList: Array<{ member: MemberRecord; loan: LoanRecord; due: number }> = [];
+                const seenMembers = new Set<number>();
+                for (const m of members) {
+                  if (!runningMonthStats.unpaidMemberIds.has(m.id) || seenMembers.has(m.id)) continue;
+                  const activeLoan = (m.loans || []).find((l) => l.status !== 'closed');
+                  if (!activeLoan) continue;
+                  const due = Math.max(0, Number(activeLoan.total_payable || 0) - Number(activeLoan.paid_amount || 0));
+                  seenMembers.add(m.id);
+                  unpaidList.push({ member: m, loan: activeLoan, due });
+                }
+                unpaidList.sort((a, b) =>
+                  String(a.loan.next_due_date || '9999-12-31').localeCompare(
+                    String(b.loan.next_due_date || '9999-12-31')
+                  )
+                );
+
+                return (
+                  <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+                    <div className="px-4 py-3 bg-emerald-50/70 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-slate-900">
+                          চলতি মাসে জমা দেননি ({formatBanglaMonthYm(runningMonth)}) — {toBanglaDigits(unpaidList.length)} জন
+                        </h3>
+                        <p className="text-[11px] text-slate-600">
+                          এখান থেকেই সরাসরি কল করুন, WhatsApp রিমাইন্ডার পাঠান বা কিস্তি জমা নিন
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMemberFilter('unpaid_month');
+                          setMemberPage(1);
+                          setActiveTab('members');
+                        }}
+                        className="text-xs font-semibold text-[#0B5D38] hover:underline whitespace-nowrap"
+                      >
+                        পূর্ণ তালিকা ({toBanglaDigits(unpaidList.length)}) →
+                      </button>
+                    </div>
+                    {unpaidList.length === 0 ? (
+                      <div className="px-4 py-6 text-center text-xs font-semibold text-[#0B5D38]">
+                        অসাধারণ! এই মাসে চলমান সকল সদস্য কিস্তি জমা দিয়েছেন।
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100">
+                        {unpaidList.slice(0, 12).map(({ member, loan, due }) => {
+                          const cleanTel = String(member.phone || '').replace(/[^\d+]/g, '');
+                          const isLate = loan.status === 'overdue' || getNextDueCountdown(loan.next_due_date, loan.status).level === 'overdue';
+                          return (
+                            <div
+                              key={member.id}
+                              className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-slate-50"
+                            >
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => openMemberProfile(member)}
+                                    className="font-bold text-sm text-slate-900 hover:text-[#0B5D38] hover:underline text-left"
+                                  >
+                                    {member.name}
+                                  </button>
+                                  <span className="font-mono text-[11px] text-slate-500">{member.member_no}</span>
+                                  {isLate && (
+                                    <span className="px-1.5 py-0.5 text-[10px] font-bold bg-red-50 text-red-700 border border-red-200 rounded">
+                                      মেয়াদোত্তীর্ণ
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-xs text-slate-600 mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
+                                  <span>
+                                    কিস্তি:{' '}
+                                    <strong className="font-num tabular-nums text-slate-900">
+                                      {formatBDT(Math.min(due, Number(loan.installment_amount || 0)))}
+                                    </strong>
+                                  </span>
+                                  <span>তারিখ: {formatBanglaDate(loan.next_due_date)}</span>
+                                  {member.phone && <span className="font-mono">{toBanglaDigits(member.phone)}</span>}
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                {cleanTel && (
+                                  <a
+                                    href={`tel:${cleanTel}`}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg"
+                                  >
+                                    <Phone className="w-3.5 h-3.5" />
+                                    কল
+                                  </a>
+                                )}
+                                {member.phone && (
+                                  <a
+                                    href={buildInstallmentReminderWhatsAppUrl({
+                                      memberName: member.name,
+                                      memberNo: member.member_no,
+                                      phone: member.phone,
+                                      loanCode: loan.loan_code,
+                                      installmentAmount: Number(loan.installment_amount || 0),
+                                      nextDueDate: loan.next_due_date,
+                                      remainingAmount: due,
+                                      status: loan.status,
+                                    })}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
+                                  >
+                                    <MessageCircle className="w-3.5 h-3.5" />
+                                    WhatsApp
+                                  </a>
+                                )}
+                                {canMutate && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setModalError('');
+                                      setCollectTarget({ member, loan });
+                                      setCollectAmount(String(Math.min(due, Number(loan.installment_amount || 0))));
+                                      setCollectTrxId('');
+                                      setCollectNotes('');
+                                    }}
+                                    className="px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg whitespace-nowrap"
+                                  >
+                                    জমা নিন
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Today's Action Queue ("আজকের কাজ") */}
-              {(() => {
+              {dashSubTab === 'today' && (() => {
                 type DueTask = {
                   member: MemberRecord;
                   loan: LoanRecord;
@@ -4042,7 +4260,7 @@ export function AdminConsole({
               })()}
 
               {/* Row 0: Smart Indicators Strip */}
-              {overview.smartMetrics && (
+              {dashSubTab === 'accounts' && overview.smartMetrics && (
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div className="bg-gradient-to-br from-emerald-50/85 via-white to-amber-50/50 border-2 border-[#0B5D38]/30 rounded-xl p-4 space-y-2.5 shadow-xs">
                     <div className="flex items-center justify-between gap-2">
@@ -4155,17 +4373,18 @@ export function AdminConsole({
               )}
 
               {/* Row 1: 3 Featured Financial Balance Cards */}
+              {dashSubTab === 'accounts' && (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 <div className="bg-[#0B5D38] text-white rounded-xl p-5 flex flex-col justify-between">
                   <div>
                     <div className="text-xs text-emerald-100 font-medium">
                       প্রকল্পের মোট পুঁজি ও তহবিল (মূলধন + সঞ্চয়)
                     </div>
-                    <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums mt-2">
+                    <div className="text-2xl sm:text-3xl font-bold font-num tabular-nums mt-2">
                       {formatBDT(overview.summary.totalInvestorCapital)}
                     </div>
                   </div>
-                  <div className="text-[11px] text-emerald-100/90 mt-3 pt-3 border-t border-emerald-700/70 font-mono tabular-nums">
+                  <div className="text-[11px] text-emerald-100/90 mt-3 pt-3 border-t border-emerald-700/70 font-num tabular-nums">
                     মূলধন {formatBDT(overview.summary.initialCapital || 0)} + মাসিক সঞ্চয়{' '}
                     {formatBDT(overview.summary.totalSavings || 0)}
                   </div>
@@ -4182,7 +4401,7 @@ export function AdminConsole({
                         ? 'সর্বশেষ ৭ দিনের কিস্তি আদায়'
                         : 'আজকের কিস্তি আদায়'}
                     </div>
-                    <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-[#0B5D38] mt-2">
+                    <div className="text-2xl sm:text-3xl font-bold font-num tabular-nums text-[#0B5D38] mt-2">
                       {formatBDT(periodCollected)}
                     </div>
                     {dashPeriod === 'all' &&
@@ -4212,7 +4431,7 @@ export function AdminConsole({
                         হাতে নগদ ব্যালেন্স:
                       </span>
                       <strong
-                        className={`text-lg sm:text-xl font-extrabold font-mono ${
+                        className={`text-lg sm:text-xl font-extrabold font-num ${
                           (overview.summary.currentBalance || 0) < 0 ? 'text-red-700' : 'text-[#0B5D38]'
                         }`}
                       >
@@ -4227,31 +4446,26 @@ export function AdminConsole({
                         {showCashAudit ? 'লুকান' : 'হিসাব বিশ্লেষণ'}
                       </button>
                     </span>
-                    <span className="text-[11px] text-slate-500 font-mono">
+                    <span className="text-[11px] text-slate-500 font-num">
                       সর্বমোট: {formatBDT(overview.summary.totalCollected)}
                     </span>
                   </div>
                 </div>
 
                 {(() => {
-                  // লাল সতর্কতা শুধু তখনই, যখন সত্যিই মেয়াদোত্তীর্ণ ঋণ আছে।
-                  // স্বাভাবিক অনাদায়ী স্থিতি (কিস্তি এখনো ঠিক সময়ে আছে) নিরপেক্ষ রঙে দেখানো হয়।
                   const overdueN = Number(overview.summary.overdueLoans || 0);
                   const alert = overdueN > 0;
                   return (
                     <div
-                      className={`rounded-xl p-5 flex flex-col justify-between relative border-2 bg-gradient-to-br from-white via-white ${
-                        alert ? 'live-red-glow to-red-50/70 border-red-400' : 'to-amber-50/60 border-amber-300'
+                      className={`rounded-xl p-5 flex flex-col justify-between relative border ${
+                        alert ? 'bg-red-50/40 border-red-300' : 'bg-white border-amber-200'
                       }`}
                     >
                       <div>
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
-                            <span className="relative flex h-2.5 w-2.5 shrink-0">
-                              {alert && <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75" />}
-                              <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${alert ? 'bg-red-600' : 'bg-amber-500'}`} />
-                            </span>
-                            <span className={`text-xs sm:text-sm font-bold ${alert ? 'text-red-600' : 'text-amber-700'}`}>
+                            <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${alert ? 'bg-red-600' : 'bg-amber-500'}`} />
+                            <span className={`text-xs sm:text-sm font-bold ${alert ? 'text-red-700' : 'text-amber-800'}`}>
                               মাঠে অনাদায়ী স্থিতি (Outstanding)
                             </span>
                           </div>
@@ -4263,12 +4477,12 @@ export function AdminConsole({
                             {alert ? `মেয়াদোত্তীর্ণ ${toBanglaDigits(overdueN)}টি` : 'মেয়াদোত্তীর্ণ নেই'}
                           </span>
                         </div>
-                        <div className={`text-2xl sm:text-3xl font-bold font-mono tabular-nums mt-2 ${alert ? 'text-red-600' : 'text-slate-900'}`}>
+                        <div className={`text-2xl sm:text-3xl font-bold font-num tabular-nums mt-2 ${alert ? 'text-red-700' : 'text-slate-900'}`}>
                           {formatBDT(overview.summary.totalDue)}
                         </div>
                       </div>
                       <div
-                        className={`text-[11px] text-slate-600 mt-3 pt-3 border-t flex flex-wrap items-center justify-between gap-1 font-mono tabular-nums ${
+                        className={`text-[11px] text-slate-600 mt-3 pt-3 border-t flex flex-wrap items-center justify-between gap-1 font-num tabular-nums ${
                           alert ? 'border-red-200/70' : 'border-amber-200/70'
                         }`}
                       >
@@ -4281,8 +4495,10 @@ export function AdminConsole({
                   );
                 })()}
               </div>
+              )}
 
               {/* Running Month Active Loan Collection Tracker (Paid vs Unpaid) */}
+              {dashSubTab === 'today' && (
               <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -4315,7 +4531,7 @@ export function AdminConsole({
                     className="text-left p-4 rounded-xl border border-slate-200 bg-slate-50 hover:border-slate-300 transition-colors"
                   >
                     <div className="text-xs text-slate-600 font-medium">মোট চলমান কিস্তি</div>
-                    <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+                    <div className="text-2xl font-bold font-num tabular-nums text-slate-900 mt-1">
                       {toBanglaDigits(runningMonthStats.totalRunningMembers)} জন{' '}
                       <span className="text-xs font-normal text-slate-500">
                         ({toBanglaDigits(runningMonthStats.totalRunningLoans)}টি ঋণ)
@@ -4333,7 +4549,7 @@ export function AdminConsole({
                     className="text-left p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 transition-colors"
                   >
                     <div className="text-xs text-[#0B5D38] font-bold">রানিং মাসে জমা করেছে</div>
-                    <div className="text-2xl font-bold font-mono tabular-nums text-[#0B5D38] mt-1">
+                    <div className="text-2xl font-bold font-num tabular-nums text-[#0B5D38] mt-1">
                       {toBanglaDigits(runningMonthStats.paidMemberIds.size)} জন{' '}
                       <span className="text-xs font-normal text-emerald-800">
                         ({toBanglaDigits(runningMonthStats.paidLoansCount)}টি কিস্তি · তালিকা দেখুন →)
@@ -4348,29 +4564,26 @@ export function AdminConsole({
                       setMemberPage(1);
                       setActiveTab('members');
                     }}
-                    className="live-red-glow text-left p-4 rounded-xl border-2 border-red-400 bg-red-50/90 hover:bg-red-100/80 transition-colors"
+                    className="text-left p-4 rounded-xl border border-amber-300 bg-amber-50/70 hover:bg-amber-100/70 transition-colors"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-2 text-xs text-red-600 font-bold">
-                        <span className="relative flex h-2.5 w-2.5 shrink-0">
-                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75" />
-                          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-red-600" />
-                        </span>
+                      <span className="text-xs text-amber-900 font-bold">
                         রানিং মাসে জমা করেনি
                       </span>
-                      <span className="text-[10px] font-bold text-red-700 bg-red-100 px-1.5 py-0.5 rounded">বাকি</span>
+                      <span className="text-[10px] font-bold text-amber-900 bg-amber-200/80 px-1.5 py-0.5 rounded">বাকি</span>
                     </div>
-                    <div className="text-2xl font-bold font-mono tabular-nums text-red-600 mt-1">
+                    <div className="text-2xl font-bold font-num tabular-nums text-amber-900 mt-1">
                       {toBanglaDigits(runningMonthStats.unpaidMemberIds.size)} জন{' '}
-                      <span className="text-xs font-normal text-red-700">
+                      <span className="text-xs font-normal text-amber-800">
                         ({toBanglaDigits(runningMonthStats.unpaidLoansCount)}টি কিস্তি · তালিকা দেখুন →)
                       </span>
                     </div>
                   </button>
                 </div>
               </div>
+              )}
 
-              {showCashAudit && (() => {
+              {dashSubTab === 'accounts' && showCashAudit && (() => {
                 const cap = overview.summary.totalInvestorCapital || 0;
                 const col = overview.summary.totalCollected || 0;
                 const inc = overview.summary.otherIncomeTotal || 0;
@@ -4431,6 +4644,7 @@ export function AdminConsole({
               })()}
 
               {/* Row 2: 3 Cycle & Forecast Summary Cards */}
+              {dashSubTab === 'accounts' && (
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
                   <div className="flex items-center justify-between">
@@ -4549,26 +4763,30 @@ export function AdminConsole({
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     <div>
                       <div className="text-slate-500">সর্বমোট ঋণ হিসাব</div>
-                      <div className="font-mono tabular-nums text-lg font-bold text-slate-900 mt-0.5">
+                      <div className="font-num tabular-nums text-lg font-bold text-slate-900 mt-0.5">
                         {toBanglaDigits(overview.summary.totalLoans || 0)}টি
                       </div>
                     </div>
                     <div>
                       <div className="text-slate-500">অপেক্ষমাণ অনলাইন পেমেন্ট</div>
-                      <div className="font-mono tabular-nums text-lg font-bold text-[#F58220] mt-0.5">
+                      <div className="font-num tabular-nums text-lg font-bold text-[#F58220] mt-0.5">
                         {toBanglaDigits(pendingPayments.length)}টি
                       </div>
                     </div>
                   </div>
-                  <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs font-mono tabular-nums">
+                  <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs font-num tabular-nums">
                     <span className="text-[#0B5D38]">চলমান: {toBanglaDigits(overview.summary.activeLoans)}টি</span>
                     <span className="text-sky-700">পরিশোধিত: {toBanglaDigits(overview.summary.closedLoans)}টি</span>
-                    <span className="text-red-700">বিলম্বিত: {toBanglaDigits(overview.summary.overdueLoans || 0)}টি</span>
+                    <span className={overview.summary.overdueLoans ? 'text-red-700 font-semibold' : 'text-slate-500'}>
+                      বিলম্বিত: {toBanglaDigits(overview.summary.overdueLoans || 0)}টি
+                    </span>
                   </div>
                 </div>
               </div>
+              )}
 
-              {/* Row 3: Charts Row */}
+              {/* Row 3: Charts Row (Analytics) */}
+              {dashSubTab === 'analytics' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
                   <CashflowChart data={overview.monthlySeries} onSelectMonth={openMonthDrilldown} />
@@ -4591,10 +4809,11 @@ export function AdminConsole({
                   />
                 </div>
               </div>
+              )}
 
-              {/* Row 3A: Smart Running Month Donut & Recovery Trend Curve */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 flex flex-col justify-between">
+              {/* Row 3A: Smart Running Month Donut (Today) & Optional Recovery Curve Toggle (Analytics) */}
+              {dashSubTab === 'today' && (
+                <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
                   <div className="mb-4">
                     <h3 className="text-sm font-bold text-slate-900">রানিং মাসের কিস্তি আদায় অনুপাত</h3>
                     <p className="text-xs text-slate-500 mt-0.5">চলমান কিস্তির মধ্যে জমা বনাম বকেয়া হার</p>
@@ -4611,13 +4830,31 @@ export function AdminConsole({
                     }}
                   />
                 </div>
-                <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
-                  <MonthlyRecoveryCurveChart data={overview.monthlySeries} onSelectMonth={openMonthDrilldown} />
+              )}
+
+              {dashSubTab === 'analytics' && (
+                <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">বিস্তারিত মাসিক আদায় প্রবণতা কার্ভ</h3>
+                      <p className="text-[11px] text-slate-500">ওপরের বার চার্টের একই মাসিক তথ্যের লাইন-কার্ভ রূপ</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowRecoveryCurve((v) => !v)}
+                      className="px-3 py-1.5 text-xs font-semibold text-[#0B5D38] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg whitespace-nowrap"
+                    >
+                      {showRecoveryCurve ? 'লুকান' : 'কার্ভ দেখুন'}
+                    </button>
+                  </div>
+                  {showRecoveryCurve && (
+                    <MonthlyRecoveryCurveChart data={overview.monthlySeries} onSelectMonth={openMonthDrilldown} />
+                  )}
                 </div>
-              </div>
+              )}
 
               {/* Row 3A-2: Collection Efficiency & PAR-30/60/90+ Aging Table */}
-              {overview.portfolioHealth && (
+              {dashSubTab === 'analytics' && overview.portfolioHealth && (
                 <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -4733,6 +4970,7 @@ export function AdminConsole({
               )}
 
               {/* Row 3B: Fund Utilization & Recovery Progress Graph */}
+              {dashSubTab === 'accounts' && (
               <div className="bg-white border border-slate-200 rounded-xl p-6">
                 <FundUtilizationChart
                   totalCapital={overview.summary.totalInvestorCapital || 0}
@@ -4740,26 +4978,34 @@ export function AdminConsole({
                   totalPayable={overview.summary.totalPayable || 0}
                   totalCollected={overview.summary.totalCollected || 0}
                   totalDue={overview.summary.totalDue || 0}
+                  overdueDueAmount={(overview.portfolioHealth?.agingBuckets || [])
+                    .filter((b) => b.key !== 'current')
+                    .reduce((sum, b) => sum + Number(b.dueAmount || 0), 0)}
                   currentBalance={overview.summary.currentBalance || 0}
                 />
               </div>
+              )}
 
               {/* Row 3C: Payment Method & Other Income/Expense Monthly Analytics */}
+              {dashSubTab === 'analytics' && (
               <PaymentMethodAndLedgerChart
                 paymentMethodStats={overview.paymentMethodStats || []}
                 otherLedgerMonthlySeries={overview.otherLedgerMonthlySeries || []}
               />
+              )}
 
-              {/* Row 4: Founders Capital Split & Field Collector Performance */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-6">
+              {/* Row 4: Founders Capital Split (Accounts) & Field Collector Performance (Analytics) */}
+              {dashSubTab === 'accounts' && (
+                <div className="bg-white border border-slate-200 rounded-xl p-6">
                   <FounderCapitalBarChart
                     investors={investors}
                     onOpenInvestors={() => setActiveTab('investors')}
                   />
                 </div>
-
-                <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+              )}
+              {dashSubTab === 'analytics' && (
+              <div className="grid grid-cols-1 gap-6">
+                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
                   <CollectorPerformanceChart
                     collectors={overview.collectorStats || []}
                     onSelectCollector={openCollectorDrilldown}
@@ -4796,8 +5042,10 @@ export function AdminConsole({
                   </div>
                 </div>
               </div>
+              )}
 
               {/* Recent Installments & Pending Approvals */}
+              {dashSubTab === 'today' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
                   <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
@@ -4927,9 +5175,10 @@ export function AdminConsole({
                   </div>
                 </div>
               </div>
+              )}
 
               {/* Visitor & Member Login/Activity History Card */}
-              {visitorAnalytics && (() => {
+              {dashSubTab === 'analytics' && visitorAnalytics && (() => {
                 const maxVisitors = Math.max(
                   1,
                   ...visitorAnalytics.dailySeries.map((d) => Math.max(d.visitors, d.memberLogins))
