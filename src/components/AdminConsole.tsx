@@ -39,6 +39,7 @@ import {
   Plus,
   Printer,
   QrCode,
+  Radio,
   RefreshCw,
   Save,
   Search,
@@ -112,6 +113,7 @@ import { CredentialSheetModal } from './CredentialSheetModal';
 import { DATA_CHANGED_EVENT } from './LiveUpdateManager';
 import { LoanClearanceModal } from './LoanClearanceModal';
 import { PaidDueSeal, SurjodoyAutoSeal } from './OfficialSeal';
+import { PaymentMethodSetupPanel } from './PaymentMethodSetupPanel';
 import { PrintModal, PrintableReceiptData } from './PrintModal';
 import { PWAInstallButton } from './PWAInstallPrompt';
 import { QrCodeImg, downloadMemberQrPng } from './QrCodeImg';
@@ -729,10 +731,13 @@ export function AdminConsole({
   // Print Modal
   const [printData, setPrintData] = useState<PrintableReceiptData | null>(null);
 
-  // Site CMS State (Admin & Superadmin)
+  // Site CMS & Online Payment Setup State (Admin & Superadmin)
   const [cmsContent, setCmsContent] = useState<SiteContent>(CLIENT_DEFAULT_SITE_CONTENT);
   const [cmsSaving, setCmsSaving] = useState(false);
   const [cmsSaveMsg, setCmsSaveMsg] = useState('');
+  const [paymentSubTab, setPaymentSubTab] = useState<'requests' | 'setup'>('requests');
+  const [broadcastingUpdate, setBroadcastingUpdate] = useState(false);
+  const [broadcastMsg, setBroadcastMsg] = useState('');
   const [dataLoadError, setDataLoadError] = useState('');
 
   // Team Access & Password Management State
@@ -3348,7 +3353,7 @@ export function AdminConsole({
     }
   };
 
-  const handleSaveCms = async (e?: React.FormEvent) => {
+  const handleSaveCms = async (e?: React.FormEvent, alsoBroadcast = false) => {
     if (e) e.preventDefault();
     setCmsSaving(true);
     setCmsSaveMsg('');
@@ -3360,16 +3365,52 @@ export function AdminConsole({
       });
       const data = await res.json();
       if (!res.ok) {
-        setCmsSaveMsg(data.error || 'সাইট কন্টেন্ট সংরক্ষণ করা যায়নি।');
-      } else {
-        if (data.content) setCmsContent(data.content);
-        setCmsSaveMsg('হোমপেজের সকল তথ্য ও ছবি সফলভাবে সংরক্ষিত হয়েছে।');
-        refreshAll();
+        setCmsSaveMsg(data.error || 'তথ্য সংরক্ষণ করা যায়নি।');
+        return;
       }
+      if (data.content) setCmsContent(data.content);
+      if (alsoBroadcast) {
+        const bRes = await fetch('/api/admin/broadcast-update', {
+          method: 'POST',
+          headers: authHeaders,
+        });
+        if (bRes.ok) {
+          setCmsSaveMsg('পেমেন্ট তথ্য সফলভাবে সংরক্ষিত হয়েছে এবং সব ডিভাইসে আপডেট নোটিশ পাঠানো হয়েছে।');
+        } else {
+          setCmsSaveMsg('তথ্য সফলভাবে সংরক্ষিত হয়েছে (নোটিশ পাঠানো যায়নি)।');
+        }
+      } else {
+        setCmsSaveMsg('সকল তথ্য সফলভাবে সংরক্ষিত হয়েছে।');
+      }
+      refreshAll(true);
     } catch {
       setCmsSaveMsg('সার্ভার সংযোগে ত্রুটি হয়েছে।');
     } finally {
       setCmsSaving(false);
+    }
+  };
+
+  const handleBroadcastUpdate = async () => {
+    setBroadcastingUpdate(true);
+    setBroadcastMsg('');
+    try {
+      const res = await fetch('/api/admin/broadcast-update', {
+        method: 'POST',
+        headers: authHeaders,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setBroadcastMsg('সব ডিভাইসে লাল আপডেট নোটিশ পাঠানো হয়েছে!');
+        window.setTimeout(() => setBroadcastMsg(''), 4500);
+      } else {
+        setBroadcastMsg(data.error || 'নোটিশ পাঠানো যায়নি।');
+        window.setTimeout(() => setBroadcastMsg(''), 4500);
+      }
+    } catch {
+      setBroadcastMsg('সার্ভার সংযোগে ত্রুটি হয়েছে।');
+      window.setTimeout(() => setBroadcastMsg(''), 4500);
+    } finally {
+      setBroadcastingUpdate(false);
     }
   };
 
@@ -3945,7 +3986,24 @@ export function AdminConsole({
                       <RefreshCw className={`w-3 h-3 ${silentRefreshing ? 'animate-spin text-[#0B5D38]' : ''}`} />
                       রিফ্রেশ
                     </button>
+                    {['superadmin', 'admin'].includes(authUser.role) && (
+                      <button
+                        type="button"
+                        onClick={() => void handleBroadcastUpdate()}
+                        disabled={broadcastingUpdate}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 font-semibold whitespace-nowrap disabled:opacity-60"
+                        title="সব লগইন থাকা ফোন ও ল্যাপটপে লাল আপডেট নোটিশ পাঠান"
+                      >
+                        <Radio className="w-3 h-3" />
+                        {broadcastingUpdate ? 'পাঠানো হচ্ছে...' : 'আপডেট নোটিশ'}
+                      </button>
+                    )}
                   </div>
+                  {broadcastMsg && (
+                    <span className="text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 rounded-md px-2.5 py-1">
+                      {broadcastMsg}
+                    </span>
+                  )}
 
                   {dashSubTab !== 'today' && (
                     <div className="flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg">
@@ -7074,6 +7132,51 @@ export function AdminConsole({
 
           {/* TAB 3: ONLINE PAYMENTS */}
           {activeTab === 'payments' && overview && (
+            <div className="space-y-4">
+              {/* Sub-Tab Switcher: Requests vs Payment Method Setup */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentSubTab('requests')}
+                    className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                      paymentSubTab === 'requests'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    পেমেন্ট রিকোয়েস্ট ({toBanglaDigits(pendingPayments.length)})
+                  </button>
+                  {['superadmin', 'admin'].includes(authUser.role) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCmsSaveMsg('');
+                        setPaymentSubTab('setup');
+                      }}
+                      className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                        paymentSubTab === 'setup'
+                          ? 'bg-[#0B5D38] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      পেমেন্ট মেথড সেটআপ (বিকাশ / নগদ / ব্যাংক / বাংলা QR)
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {paymentSubTab === 'setup' && ['superadmin', 'admin'].includes(authUser.role) ? (
+                <PaymentMethodSetupPanel
+                  cmsContent={cmsContent}
+                  setCmsContent={setCmsContent}
+                  saving={cmsSaving}
+                  saveMsg={cmsSaveMsg}
+                  onSave={() => handleSaveCms(undefined, false)}
+                  onSaveAndBroadcast={() => handleSaveCms(undefined, true)}
+                  onUploadQrImage={readImageFileToDataUrl}
+                />
+              ) : (
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
               <div className="px-4 sm:px-5 py-4 border-b border-slate-200">
                 <h2 className="text-base font-semibold text-slate-900">অনলাইন পেমেন্ট রিকোয়েস্ট ব্যবস্থাপনা</h2>
@@ -7197,6 +7300,8 @@ export function AdminConsole({
                   </tbody>
                 </table>
               </div>
+            </div>
+              )}
             </div>
           )}
 

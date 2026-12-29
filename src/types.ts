@@ -267,13 +267,25 @@ export interface SiteContent {
     email: string;
     hours: string;
     bkashMerchant: string;
+    bkashType?: string;
+    bkashPaymentLink?: string;
     nagadMerchant: string;
+    nagadType?: string;
+    nagadPaymentLink?: string;
     rocketMerchant?: string;
+    rocketType?: string;
     bankDetails?: string;
+    bankName?: string;
+    bankBranch?: string;
+    bankAccountName?: string;
+    bankAccountNumber?: string;
+    bankRoutingNumber?: string;
+    bankPaymentLink?: string;
     banglaQrMerchant?: string;
     banglaQrImageUrl?: string;
     banglaQrNote?: string;
     directPaymentLink?: string;
+    paymentInstruction?: string;
   };
 }
 

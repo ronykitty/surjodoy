@@ -1159,44 +1159,99 @@ export function MemberPortal({
                       loanCode={payLoan.loan_code}
                     />
                   ) : (() => {
+                    const c = siteContent.contact;
+                    const isBank = payMethod === 'bank';
                     const receiverVal =
                       payMethod === 'bkash'
-                        ? siteContent.contact.bkashMerchant
+                        ? c.bkashMerchant
                         : payMethod === 'nagad'
-                        ? siteContent.contact.nagadMerchant
+                        ? c.nagadMerchant
                         : payMethod === 'rocket'
-                        ? siteContent.contact.rocketMerchant || `${siteContent.contact.phone}-5`
-                        : siteContent.contact.bankDetails ||
+                        ? c.rocketMerchant || `${c.phone}-5`
+                        : c.bankAccountNumber ||
+                          c.bankDetails ||
                           'সোনালী ব্যাংক · হিসাব: 4401201029384 (সূর্যোদয় প্রকল্প)';
                     const receiverLabel =
                       payMethod === 'bkash'
-                        ? 'বিকাশ নম্বর'
+                        ? `বিকাশ (${c.bkashType || 'নম্বর'})`
                         : payMethod === 'nagad'
-                        ? 'নগদ নম্বর'
+                        ? `নগদ (${c.nagadType || 'নম্বর'})`
                         : payMethod === 'rocket'
-                        ? 'রকেট নম্বর'
-                        : 'ব্যাংক তথ্য';
-                    const isPlaceholder = payMethod !== 'bank' && isPlaceholderPayNumber(receiverVal);
+                        ? `রকেট (${c.rocketType || 'নম্বর'})`
+                        : 'ব্যাংক অ্যাকাউন্ট তথ্য';
+                    const isPlaceholder = !isBank && isPlaceholderPayNumber(receiverVal);
                     return (
                       <div className="p-3 bg-orange-50 border border-orange-200 rounded-lg text-orange-950 space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="text-xs">
-                            <span className="text-orange-800">{receiverLabel}: </span>
-                            <strong className="font-mono">{receiverVal}</strong>
+                        {isBank ? (
+                          <div className="space-y-1.5 text-xs">
+                            <div className="font-bold text-orange-900">{receiverLabel}</div>
+                            {(c.bankName || c.bankBranch) && (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11.5px]">
+                                {c.bankName && (
+                                  <div>
+                                    <span className="text-orange-800">ব্যাংক:</span> <strong>{c.bankName}</strong>
+                                  </div>
+                                )}
+                                {c.bankBranch && (
+                                  <div>
+                                    <span className="text-orange-800">শাখা:</span> <strong>{c.bankBranch}</strong>
+                                  </div>
+                                )}
+                                {c.bankAccountName && (
+                                  <div className="sm:col-span-2">
+                                    <span className="text-orange-800">অ্যাকাউন্টের নাম:</span>{' '}
+                                    <strong>{c.bankAccountName}</strong>
+                                  </div>
+                                )}
+                                {c.bankRoutingNumber && (
+                                  <div>
+                                    <span className="text-orange-800">রাউটিং নম্বর:</span>{' '}
+                                    <strong className="font-mono">{c.bankRoutingNumber}</strong>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-orange-200/80">
+                              <div className="text-xs">
+                                <span className="text-orange-800">হিসাব নং: </span>
+                                <strong className="font-mono">
+                                  {c.bankAccountNumber || c.bankDetails || receiverVal}
+                                </strong>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(c.bankAccountNumber || c.bankDetails || receiverVal);
+                                  setCopiedPayKey('number');
+                                  setTimeout(() => setCopiedPayKey(''), 2000);
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-white border border-orange-300 rounded hover:bg-orange-100"
+                              >
+                                {copiedPayKey === 'number' ? <Check className="w-3 h-3 text-[#0B5D38]" /> : <Copy className="w-3 h-3" />}
+                                {copiedPayKey === 'number' ? 'কপি হয়েছে' : 'হিসাব নং কপি'}
+                              </button>
+                            </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(receiverVal);
-                              setCopiedPayKey('number');
-                              setTimeout(() => setCopiedPayKey(''), 2000);
-                            }}
-                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-white border border-orange-300 rounded hover:bg-orange-100"
-                          >
-                            {copiedPayKey === 'number' ? <Check className="w-3 h-3 text-[#0B5D38]" /> : <Copy className="w-3 h-3" />}
-                            {copiedPayKey === 'number' ? 'কপি হয়েছে' : 'নম্বর কপি'}
-                          </button>
-                        </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="text-xs">
+                              <span className="text-orange-800">{receiverLabel}: </span>
+                              <strong className="font-mono">{receiverVal}</strong>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(receiverVal);
+                                setCopiedPayKey('number');
+                                setTimeout(() => setCopiedPayKey(''), 2000);
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-white border border-orange-300 rounded hover:bg-orange-100"
+                            >
+                              {copiedPayKey === 'number' ? <Check className="w-3 h-3 text-[#0B5D38]" /> : <Copy className="w-3 h-3" />}
+                              {copiedPayKey === 'number' ? 'কপি হয়েছে' : 'নম্বর কপি'}
+                            </button>
+                          </div>
+                        )}
                         {isPlaceholder && (
                           <div className="text-[11px] text-amber-900 bg-amber-100/80 border border-amber-200 rounded px-2 py-1">
                             অফিসিয়াল নম্বরটি অ্যাডমিন থেকে এখনো আপডেট করা হয়নি — পেমেন্ট করার আগে অফিসে যোগাযোগ করে নিশ্চিত হন।
@@ -1224,9 +1279,31 @@ export function MemberPortal({
                       </div>
                     );
                   })()}
+                  {siteContent.contact.paymentInstruction && (
+                    <div className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-[11.5px] text-slate-700 leading-relaxed">
+                      {siteContent.contact.paymentInstruction}
+                    </div>
+                  )}
                   {(() => {
-                    const directUrl = sanitizePaymentUrl(siteContent.contact.directPaymentLink);
+                    const c = siteContent.contact;
+                    const rawMethodUrl =
+                      payMethod === 'bkash'
+                        ? c.bkashPaymentLink || c.directPaymentLink
+                        : payMethod === 'nagad'
+                        ? c.nagadPaymentLink || c.directPaymentLink
+                        : payMethod === 'bank'
+                        ? c.bankPaymentLink || c.directPaymentLink
+                        : c.directPaymentLink;
+                    const directUrl = sanitizePaymentUrl(rawMethodUrl);
                     if (!directUrl) return null;
+                    const linkLabel =
+                      payMethod === 'bkash' && c.bkashPaymentLink
+                        ? 'সরাসরি বিকাশ পেমেন্ট লিংকে যান'
+                        : payMethod === 'nagad' && c.nagadPaymentLink
+                        ? 'সরাসরি নগদ পেমেন্ট লিংকে যান'
+                        : payMethod === 'bank' && c.bankPaymentLink
+                        ? 'ব্যাংক / iBanking পেমেন্ট লিংকে যান'
+                        : 'সরাসরি পেমেন্ট লিংকে যান';
                     return (
                       <a
                         href={directUrl}
@@ -1235,7 +1312,7 @@ export function MemberPortal({
                         className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-[#0B5D38] font-bold text-xs transition-colors"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
-                        সরাসরি পেমেন্ট লিংকে যান (পেমেন্ট শেষে নিচে TrxID দিন)
+                        {linkLabel} (পেমেন্ট শেষে নিচে TrxID দিন)
                       </a>
                     );
                   })()}

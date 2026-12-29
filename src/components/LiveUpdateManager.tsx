@@ -4,24 +4,33 @@ import { RefreshCw, X } from 'lucide-react';
 declare const __APP_BUILD_ID__: string;
 
 const CLIENT_BUILD_ID = typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : 'dev';
-const SYNC_POLL_MS = 12_000;
-const VERSION_POLL_MS = 60_000;
+const SYNC_POLL_MS = 10_000;
+const VERSION_POLL_MS = 20_000;
 const RELOAD_GUARD_KEY = 'surjodoy_reloaded_build_id';
+const SEEN_BROADCAST_KEY = 'surjodoy_seen_broadcast_version';
 
 export const DATA_CHANGED_EVENT = 'surjodoy:data-changed';
+export const CHECK_UPDATE_NOW_EVENT = 'surjodoy:check-update-now';
 
 export interface DataChangedDetail {
   dataVersion: string;
   buildId: string;
 }
 
+export function triggerUpdateCheckNow() {
+  window.dispatchEvent(new CustomEvent(CHECK_UPDATE_NOW_EVENT));
+}
+
 export function LiveUpdateManager() {
   const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [updateReason, setUpdateReason] = useState<'deploy' | 'broadcast'>('deploy');
   const [updating, setUpdating] = useState(false);
   const [dismissed, setDismissed] = useState(false);
 
   const lastDataVersionRef = useRef<string>('');
   const pendingBuildIdRef = useRef<string>('');
+  const pendingBroadcastRef = useRef<string>('');
+  const initialBroadcastSeenRef = useRef(false);
   const inFlightSyncRef = useRef(false);
   const inFlightVersionRef = useRef(false);
 
@@ -30,6 +39,9 @@ export function LiveUpdateManager() {
     try {
       if (pendingBuildIdRef.current) {
         window.sessionStorage.setItem(RELOAD_GUARD_KEY, pendingBuildIdRef.current);
+      }
+      if (pendingBroadcastRef.current) {
+        window.localStorage.setItem(SEEN_BROADCAST_KEY, pendingBroadcastRef.current);
       }
       if ('serviceWorker' in navigator) {
         const regs = await navigator.serviceWorker.getRegistrations();
@@ -77,6 +89,21 @@ export function LiveUpdateManager() {
       if (nextBuildId) {
         pendingBuildIdRef.current = nextBuildId;
       }
+      setUpdateReason('deploy');
+      setUpdateAvailable(true);
+      setDismissed(false);
+    };
+
+    const flagBroadcast = (version: string) => {
+      if (!active || !version) return;
+      try {
+        const seen = window.localStorage.getItem(SEEN_BROADCAST_KEY) || '';
+        if (seen === version) return;
+      } catch {
+        // ignore storage errors
+      }
+      pendingBroadcastRef.current = version;
+      setUpdateReason('broadcast');
       setUpdateAvailable(true);
       setDismissed(false);
     };
@@ -115,11 +142,40 @@ export function LiveUpdateManager() {
         const data = (await res.json()) as {
           buildId?: string;
           dataVersion?: string;
+          broadcastVersion?: string;
         };
         if (!active) return;
+
         if (data.buildId && data.buildId !== 'dev' && data.buildId !== CLIENT_BUILD_ID) {
           flagNewBuild(data.buildId);
         }
+
+        if (data.broadcastVersion) {
+          let storedSeen = '';
+          try {
+            storedSeen = window.localStorage.getItem(SEEN_BROADCAST_KEY) || '';
+          } catch {
+            // ignore storage errors
+          }
+          if (!initialBroadcastSeenRef.current) {
+            initialBroadcastSeenRef.current = true;
+            if (!storedSeen) {
+              // First visit on this device: record current broadcast baseline silently
+              try {
+                window.localStorage.setItem(SEEN_BROADCAST_KEY, data.broadcastVersion);
+              } catch {
+                // ignore storage errors
+              }
+            } else if (storedSeen !== data.broadcastVersion) {
+              flagBroadcast(data.broadcastVersion);
+            }
+          } else if (storedSeen !== data.broadcastVersion) {
+            flagBroadcast(data.broadcastVersion);
+          }
+        } else {
+          initialBroadcastSeenRef.current = true;
+        }
+
         if (data.dataVersion) {
           const prev = lastDataVersionRef.current;
           lastDataVersionRef.current = data.dataVersion;
@@ -210,9 +266,16 @@ export function LiveUpdateManager() {
       void checkSwUpdate();
     };
 
+    const onManualCheck = () => {
+      void checkSyncStatus();
+      void checkVersionJson();
+      void checkSwUpdate();
+    };
+
     document.addEventListener('visibilitychange', onResume);
     window.addEventListener('focus', onResume);
     window.addEventListener('online', onResume);
+    window.addEventListener(CHECK_UPDATE_NOW_EVENT, onManualCheck);
 
     return () => {
       active = false;
@@ -221,6 +284,7 @@ export function LiveUpdateManager() {
       document.removeEventListener('visibilitychange', onResume);
       window.removeEventListener('focus', onResume);
       window.removeEventListener('online', onResume);
+      window.removeEventListener(CHECK_UPDATE_NOW_EVENT, onManualCheck);
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
       }
@@ -231,33 +295,54 @@ export function LiveUpdateManager() {
 
   return (
     <div
-      role="status"
-      aria-live="polite"
-      className="no-print fixed top-3 left-1/2 -translate-x-1/2 z-[120] w-[calc(100%-1.5rem)] max-w-lg"
+      role="alert"
+      aria-live="assertive"
+      className="no-print fixed top-3 left-1/2 -translate-x-1/2 z-[120] w-[calc(100%-1.25rem)] max-w-xl"
     >
-      <div className="flex items-center justify-between gap-2.5 rounded-xl bg-[#064B32] text-white px-3.5 py-2.5 shadow-lg border border-emerald-400/30">
-        <div className="flex items-center gap-2 min-w-0">
-          <RefreshCw className={`w-4 h-4 text-emerald-200 shrink-0 ${updating ? 'animate-spin' : ''}`} />
-          <p className="text-xs sm:text-[13px] font-medium leading-snug truncate sm:whitespace-normal">
-            নতুন আপডেট চলে এসেছে — সর্বশেষ তথ্য ও ডিজাইন দেখতে আপডেট করুন।
-          </p>
+      <div className="flex items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#991B1B] via-[#B91C1C] to-[#7F1D1D] text-white px-4 py-3 border-2 border-red-300 shadow-[0_8px_32px_rgba(220,38,38,0.5)]">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="relative flex h-3.5 w-3.5 shrink-0" aria-hidden="true">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-yellow-300 opacity-90" />
+            <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-red-200 border-2 border-white" />
+          </span>
+          <div className="min-w-0">
+            <div className="text-xs sm:text-sm font-extrabold leading-tight tracking-tight">
+              নতুন আপডেট চলে এসেছে!
+            </div>
+            <p className="text-[11px] sm:text-xs text-red-100 leading-snug truncate sm:whitespace-normal mt-0.5">
+              {updateReason === 'broadcast'
+                ? 'অ্যাডমিন নতুন তথ্য বা ডিজাইন আপডেট করেছেন — এখনই রিফ্রেশ করুন।'
+                : 'অ্যাপের নতুন ভার্সন প্রস্তুত — এক ক্লিকেই সবকিছু হালনাগাদ করুন।'}
+            </p>
+          </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             disabled={updating}
             onClick={() => void applyUpdate()}
-            className="rounded-lg bg-white text-[#064B32] hover:bg-emerald-50 px-2.5 py-1.5 text-xs font-bold whitespace-nowrap disabled:opacity-70"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white text-[#991B1B] hover:bg-amber-50 px-3 py-2 text-xs font-extrabold whitespace-nowrap shadow-md ring-2 ring-yellow-300/80 disabled:opacity-70 transition-colors"
           >
-            {updating ? 'হচ্ছে...' : 'এখনই আপডেট'}
+            <RefreshCw className={`w-3.5 h-3.5 ${updating ? 'animate-spin' : ''}`} />
+            {updating ? 'আপডেট হচ্ছে...' : 'এখনই আপডেট করুন'}
           </button>
           <button
             type="button"
-            aria-label="বন্ধ করুন"
-            onClick={() => setDismissed(true)}
-            className="rounded-lg p-1 text-emerald-100 hover:bg-white/10"
+            aria-label="পরে করুন"
+            onClick={() => {
+              if (pendingBroadcastRef.current) {
+                try {
+                  window.localStorage.setItem(SEEN_BROADCAST_KEY, pendingBroadcastRef.current);
+                } catch {
+                  // ignore
+                }
+              }
+              setDismissed(true);
+            }}
+            className="rounded-lg p-1.5 text-red-100 hover:bg-white/15"
+            title="পরে করুন"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
       </div>

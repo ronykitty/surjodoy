@@ -44,6 +44,7 @@ import {
 import { isPlaceholderPayNumber, sanitizePaymentUrl } from '../lib/paymentLinks';
 import { AvatarImg } from './AvatarImg';
 import { BanglaQrCard } from './BanglaQrCard';
+import { DATA_CHANGED_EVENT } from './LiveUpdateManager';
 import { PaidDueSeal } from './OfficialSeal';
 import { PrintModal, PrintableReceiptData } from './PrintModal';
 import { EditorialGraphic, IllustrationVariant, resolveIllustrationVariant } from './PublicIllustrations';
@@ -169,12 +170,17 @@ export function PublicPortal({
   const currentSlide = slides[safeSlideIdx];
 
   useEffect(() => {
-    fetch('/api/public/site-content')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data && data.siteTitle) setSiteContent(data);
-      })
-      .catch(() => {});
+    const fetchCms = () => {
+      fetch('/api/public/site-content', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && data.siteTitle) setSiteContent(data);
+        })
+        .catch(() => {});
+    };
+    fetchCms();
+    window.addEventListener(DATA_CHANGED_EVENT, fetchCms);
+    return () => window.removeEventListener(DATA_CHANGED_EVENT, fetchCms);
   }, []);
 
   useEffect(() => {
@@ -2242,32 +2248,83 @@ export function PublicPortal({
                       memberNo={activeLedger?.member.member_no}
                       loanCode={payLoan.loan_code}
                     />
-                  ) : (
+                  ) : (() => {
+                    const c = siteContent.contact;
+                    return (
                     <div className="p-3 bg-orange-50 border border-orange-200 rounded-lg text-xs text-orange-950 space-y-1.5">
-                      <div>
-                        {payMethod === 'bkash' &&
-                          `বিকাশ মার্চেন্ট / সেন্ড মানি নম্বর: ${siteContent.contact.bkashMerchant} (সূর্যোদয়)`}
-                        {payMethod === 'nagad' &&
-                          `নগদ মার্চেন্ট / সেন্ড মানি নম্বর: ${siteContent.contact.nagadMerchant} (সূর্যোদয়)`}
-                        {payMethod === 'rocket' &&
-                          `রকেট অ্যাকাউন্ট নম্বর: ${siteContent.contact.rocketMerchant || `${siteContent.contact.phone}-5`}`}
-                        {payMethod === 'bank' &&
-                          (siteContent.contact.bankDetails ||
-                            'সোনালী ব্যাংক · হিসাব নং: 4401201029384 (সূর্যোদয় প্রকল্প)')}
-                      </div>
-                      {((payMethod === 'bkash' && isPlaceholderPayNumber(siteContent.contact.bkashMerchant)) ||
-                        (payMethod === 'nagad' && isPlaceholderPayNumber(siteContent.contact.nagadMerchant)) ||
+                      {payMethod === 'bank' ? (
+                        <div className="space-y-1">
+                          {c.bankName && (
+                            <div>
+                              ব্যাংক: <strong>{c.bankName}</strong>
+                              {c.bankBranch ? ` · ${c.bankBranch}` : ''}
+                            </div>
+                          )}
+                          {c.bankAccountName && (
+                            <div>
+                              অ্যাকাউন্টের নাম: <strong>{c.bankAccountName}</strong>
+                            </div>
+                          )}
+                          <div>
+                            হিসাব নং:{' '}
+                            <strong className="font-mono">
+                              {c.bankAccountNumber ||
+                                c.bankDetails ||
+                                'সোনালী ব্যাংক · হিসাব নং: 4401201029384 (সূর্যোদয় প্রকল্প)'}
+                            </strong>
+                          </div>
+                          {c.bankRoutingNumber && (
+                            <div>
+                              রাউটিং নম্বর: <strong className="font-mono">{c.bankRoutingNumber}</strong>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div>
+                          {payMethod === 'bkash' &&
+                            `বিকাশ (${c.bkashType || 'নম্বর'}): ${c.bkashMerchant}`}
+                          {payMethod === 'nagad' &&
+                            `নগদ (${c.nagadType || 'নম্বর'}): ${c.nagadMerchant}`}
+                          {payMethod === 'rocket' &&
+                            `রকেট (${c.rocketType || 'নম্বর'}): ${c.rocketMerchant || `${c.phone}-5`}`}
+                        </div>
+                      )}
+                      {((payMethod === 'bkash' && isPlaceholderPayNumber(c.bkashMerchant)) ||
+                        (payMethod === 'nagad' && isPlaceholderPayNumber(c.nagadMerchant)) ||
                         (payMethod === 'rocket' &&
-                          isPlaceholderPayNumber(siteContent.contact.rocketMerchant || siteContent.contact.phone))) && (
+                          isPlaceholderPayNumber(c.rocketMerchant || c.phone))) && (
                         <div className="text-[11px] text-amber-900 bg-amber-100/80 border border-amber-200 rounded px-2 py-1">
                           অফিসিয়াল নম্বরটি অ্যাডমিন থেকে এখনো আপডেট করা হয়নি — পেমেন্ট করার আগে অফিসে যোগাযোগ করে নিশ্চিত হন।
                         </div>
                       )}
                     </div>
+                    );
+                  })()}
+                  {siteContent.contact.paymentInstruction && (
+                    <div className="px-3 py-2 rounded-lg bg-[#F5F8F6] border border-[#DCE5DF] text-[11.5px] text-[#24352D] leading-relaxed">
+                      {siteContent.contact.paymentInstruction}
+                    </div>
                   )}
                   {(() => {
-                    const directUrl = sanitizePaymentUrl(siteContent.contact.directPaymentLink);
+                    const c = siteContent.contact;
+                    const rawMethodUrl =
+                      payMethod === 'bkash'
+                        ? c.bkashPaymentLink || c.directPaymentLink
+                        : payMethod === 'nagad'
+                        ? c.nagadPaymentLink || c.directPaymentLink
+                        : payMethod === 'bank'
+                        ? c.bankPaymentLink || c.directPaymentLink
+                        : c.directPaymentLink;
+                    const directUrl = sanitizePaymentUrl(rawMethodUrl);
                     if (!directUrl) return null;
+                    const linkLabel =
+                      payMethod === 'bkash' && c.bkashPaymentLink
+                        ? 'সরাসরি বিকাশ পেমেন্ট লিংকে যান'
+                        : payMethod === 'nagad' && c.nagadPaymentLink
+                        ? 'সরাসরি নগদ পেমেন্ট লিংকে যান'
+                        : payMethod === 'bank' && c.bankPaymentLink
+                        ? 'ব্যাংক / iBanking পেমেন্ট লিংকে যান'
+                        : 'সরাসরি পেমেন্ট লিংকে যান';
                     return (
                       <a
                         href={directUrl}
@@ -2276,7 +2333,7 @@ export function PublicPortal({
                         className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-[#064B32] font-bold text-xs transition-colors"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
-                        সরাসরি পেমেন্ট লিংকে যান (পেমেন্ট শেষে নিচে TrxID দিন)
+                        {linkLabel} (পেমেন্ট শেষে নিচে TrxID দিন)
                       </a>
                     );
                   })()}

@@ -56,13 +56,25 @@ export interface SiteContent {
     email: string;
     hours: string;
     bkashMerchant: string;
+    bkashType?: string;
+    bkashPaymentLink?: string;
     nagadMerchant: string;
+    nagadType?: string;
+    nagadPaymentLink?: string;
     rocketMerchant?: string;
+    rocketType?: string;
     bankDetails?: string;
+    bankName?: string;
+    bankBranch?: string;
+    bankAccountName?: string;
+    bankAccountNumber?: string;
+    bankRoutingNumber?: string;
+    bankPaymentLink?: string;
     banglaQrMerchant?: string;
     banglaQrImageUrl?: string;
     banglaQrNote?: string;
     directPaymentLink?: string;
+    paymentInstruction?: string;
   };
 }
 
@@ -203,12 +215,24 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     email: 'info@surjodoy.org',
     hours: 'শনিবার – বৃহস্পতিবার · সকাল ৯:০০ – বিকাল ৫:০০',
     bkashMerchant: '01700-000000',
+    bkashType: 'মার্চেন্ট / সেন্ড মানি',
+    bkashPaymentLink: '',
     nagadMerchant: '01700-000000',
+    nagadType: 'মার্চেন্ট / সেন্ড মানি',
+    nagadPaymentLink: '',
     rocketMerchant: '01700-000000-5',
+    rocketType: 'পার্সোনাল / মার্চেন্ট',
     bankDetails: 'সোনালী ব্যাংক · বন্দর শাখা · হিসাব: 4401201029384',
+    bankName: 'সোনালী ব্যাংক',
+    bankBranch: 'বন্দর শাখা',
+    bankAccountName: 'সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প',
+    bankAccountNumber: '4401201029384',
+    bankRoutingNumber: '',
+    bankPaymentLink: '',
     banglaQrMerchant: 'SURJODOY-BD-1400',
     banglaQrImageUrl: '',
     banglaQrNote: '',
     directPaymentLink: '',
+    paymentInstruction: '',
   },
 };

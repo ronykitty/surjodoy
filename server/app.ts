@@ -542,7 +542,7 @@ export function createApiApp(): express.Express {
     }
     return 'dev';
   })();
-  let syncCache: { expiresAt: number; dataVersion: string } | null = null;
+  let syncCache: { expiresAt: number; dataVersion: string; broadcastVersion: string } | null = null;
   const SYNC_CACHE_TTL_MS = 2000;
 
   app.get(
@@ -554,6 +554,7 @@ export function createApiApp(): express.Express {
           ok: true,
           buildId: serverBuildId,
           dataVersion: syncCache.dataVersion,
+          broadcastVersion: syncCache.broadcastVersion,
           serverTime: new Date(now).toISOString(),
         });
         return;
@@ -573,6 +574,7 @@ export function createApiApp(): express.Express {
           (SELECT COALESCE(SUM(paid_amount), 0) FROM loans) AS l_paid,
           (SELECT COUNT(*) FROM members) AS m_cnt,
           (SELECT COALESCE(MAX(updated_at), '') FROM site_settings) AS s_upd,
+          (SELECT COALESCE(MAX(updated_at), '') FROM site_settings WHERE key = 'app_broadcast_version') AS b_ver,
           (SELECT COUNT(*) FROM investor_transactions) AS it_cnt,
           (SELECT COALESCE(MAX(id), 0) FROM investor_transactions) AS it_id,
           (SELECT COUNT(*) FROM other_ledger) AS ol_cnt,
@@ -601,14 +603,53 @@ export function createApiApp(): express.Express {
         : 'empty';
 
       const dataVersion = crypto.createHash('sha256').update(sig).digest('hex').slice(0, 16);
-      syncCache = { expiresAt: now + SYNC_CACHE_TTL_MS, dataVersion };
+      const broadcastVersion = String(row?.b_ver || '');
+      syncCache = { expiresAt: now + SYNC_CACHE_TTL_MS, dataVersion, broadcastVersion };
 
       res.json({
         ok: true,
         buildId: serverBuildId,
         dataVersion,
+        broadcastVersion,
         serverTime: new Date(now).toISOString(),
       });
+    })
+  );
+
+  // Admin: Broadcast an immediate "New Update Available" banner to all connected devices
+  app.post(
+    '/api/admin/broadcast-update',
+    requireAuth(['superadmin', 'admin']),
+    wrap(async (req: AuthedRequest, res) => {
+      const nowIso = new Date().toISOString();
+      const actor = req.auth!.email || req.auth!.username || req.auth!.fullName;
+      const existing = await dbGet<{ key: string }>(
+        "SELECT key FROM site_settings WHERE key = 'app_broadcast_version'"
+      );
+      if (existing) {
+        await dbRun(
+          `UPDATE site_settings SET value_json = ?, updated_by = ?, updated_at = ? WHERE key = 'app_broadcast_version'`,
+          [JSON.stringify({ version: nowIso }), actor, nowIso]
+        );
+      } else {
+        await dbRun(
+          `INSERT INTO site_settings (key, value_json, updated_by, updated_at) VALUES ('app_broadcast_version', ?, ?, ?)`,
+          [JSON.stringify({ version: nowIso }), actor, nowIso]
+        );
+      }
+      syncCache = null;
+
+      await logAudit({
+        actorEmail: req.auth!.email || req.auth!.username,
+        actorName: req.auth!.fullName,
+        actorRole: req.auth!.role,
+        action: 'BROADCAST_APP_UPDATE',
+        entityType: 'site_settings',
+        entityId: 'app_broadcast_version',
+        details: `${req.auth!.fullName} সব ডিভাইসে নতুন আপডেট নোটিশ পাঠিয়েছেন।`,
+      });
+
+      res.json({ ok: true, broadcastVersion: nowIso });
     })
   );
 
@@ -1274,21 +1315,55 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      let sanitizedDirectPaymentLink = '';
-      const rawPaymentLink = String(incoming.contact?.directPaymentLink || '').trim();
-      if (rawPaymentLink) {
+      const validateHttpsLink = (raw: unknown, label: string): { ok: true; value: string } | { ok: false; error: string } => {
+        const s = String(raw || '').trim();
+        if (!s) return { ok: true, value: '' };
         try {
-          const parsedUrl = new URL(rawPaymentLink);
+          const parsedUrl = new URL(s);
           if (parsedUrl.protocol !== 'https:') {
-            res.status(400).json({ error: 'সরাসরি পেমেন্ট লিংক অবশ্যই https:// দিয়ে শুরু হতে হবে।' });
-            return;
+            return { ok: false, error: `${label} অবশ্যই https:// দিয়ে শুরু হতে হবে।` };
           }
-          sanitizedDirectPaymentLink = parsedUrl.toString();
+          return { ok: true, value: parsedUrl.toString() };
         } catch {
-          res.status(400).json({ error: 'সঠিক পেমেন্ট লিংক (https://...) প্রদান করুন।' });
-          return;
+          return { ok: false, error: `সঠিক ${label} (https://...) প্রদান করুন।` };
         }
+      };
+
+      const vDirect = validateHttpsLink(incoming.contact?.directPaymentLink, 'সরাসরি পেমেন্ট লিংক');
+      if (!vDirect.ok) {
+        res.status(400).json({ error: vDirect.error });
+        return;
       }
+      const vBkash = validateHttpsLink(incoming.contact?.bkashPaymentLink, 'বিকাশ পেমেন্ট লিংক');
+      if (!vBkash.ok) {
+        res.status(400).json({ error: vBkash.error });
+        return;
+      }
+      const vNagad = validateHttpsLink(incoming.contact?.nagadPaymentLink, 'নগদ পেমেন্ট লিংক');
+      if (!vNagad.ok) {
+        res.status(400).json({ error: vNagad.error });
+        return;
+      }
+      const vBank = validateHttpsLink(incoming.contact?.bankPaymentLink, 'ব্যাংক পেমেন্ট লিংক');
+      if (!vBank.ok) {
+        res.status(400).json({ error: vBank.error });
+        return;
+      }
+
+      const bankName = String(incoming.contact?.bankName || '').trim().slice(0, 120);
+      const bankBranch = String(incoming.contact?.bankBranch || '').trim().slice(0, 120);
+      const bankAccountName = String(incoming.contact?.bankAccountName || '').trim().slice(0, 120);
+      const bankAccountNumber = String(incoming.contact?.bankAccountNumber || '').trim().slice(0, 80);
+      const bankRoutingNumber = String(incoming.contact?.bankRoutingNumber || '').trim().slice(0, 40);
+      const composedBankDetails = [
+        bankName,
+        bankBranch,
+        bankAccountNumber ? `হিসাব: ${bankAccountNumber}` : '',
+        bankAccountName ? `(${bankAccountName})` : '',
+        bankRoutingNumber ? `রাউটিং: ${bankRoutingNumber}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
 
       const merged: SiteContent = {
         ...DEFAULT_SITE_CONTENT,
@@ -1299,8 +1374,21 @@ export function createApiApp(): express.Express {
         contact: {
           ...DEFAULT_SITE_CONTENT.contact,
           ...(incoming.contact || {}),
+          bkashType: String(incoming.contact?.bkashType || '').trim().slice(0, 60),
+          bkashPaymentLink: vBkash.value,
+          nagadType: String(incoming.contact?.nagadType || '').trim().slice(0, 60),
+          nagadPaymentLink: vNagad.value,
+          rocketType: String(incoming.contact?.rocketType || '').trim().slice(0, 60),
+          bankName,
+          bankBranch,
+          bankAccountName,
+          bankAccountNumber,
+          bankRoutingNumber,
+          bankPaymentLink: vBank.value,
+          bankDetails: composedBankDetails || String(incoming.contact?.bankDetails || '').trim().slice(0, 300),
           banglaQrNote: String(incoming.contact?.banglaQrNote || '').trim().slice(0, 180),
-          directPaymentLink: sanitizedDirectPaymentLink,
+          directPaymentLink: vDirect.value,
+          paymentInstruction: String(incoming.contact?.paymentInstruction || '').trim().slice(0, 400),
         },
       };
 
@@ -1318,6 +1406,7 @@ export function createApiApp(): express.Express {
           [jsonStr, actor, new Date().toISOString()]
         );
       }
+      syncCache = null;
 
       await logAudit({
         actorEmail: req.auth!.email || req.auth!.username,
@@ -1326,7 +1415,7 @@ export function createApiApp(): express.Express {
         action: 'UPDATE_SITE_CONTENT',
         entityType: 'site_settings',
         entityId: 'site_content',
-        details: `${req.auth!.fullName} হোমপেজ স্লাইডার ও ওয়েবসাইটের লেখা হালনাগাদ করেছেন।`,
+        details: `${req.auth!.fullName} হোমপেজ বা অনলাইন পেমেন্টের তথ্য হালনাগাদ করেছেন।`,
       });
 
       res.json({ ok: true, content: merged });
