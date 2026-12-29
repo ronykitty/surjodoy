@@ -345,6 +345,75 @@
     height: 100% !important;
   }
 
+  /* Credential Sheet & QR Slips full multi-page portal print (no clipping, no repeated viewport rows) */
+  html:has(body.cred-sheet-print-active),
+  body.cred-sheet-print-active {
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  body.cred-sheet-print-active > :not(#cred-sheet-print-portal) {
+    display: none !important;
+  }
+
+  body.cred-sheet-print-active > #cred-sheet-print-portal {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+  }
+
+  body.cred-sheet-print-active > #cred-sheet-print-portal,
+  body.cred-sheet-print-active > #cred-sheet-print-portal * {
+    visibility: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.cred-sheet-print-active .cred-modal-shell,
+  body.cred-sheet-print-active .cred-scroll-body {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  body.cred-sheet-print-active thead {
+    position: static !important;
+    display: table-header-group !important;
+  }
+
+  body.cred-sheet-print-active tr,
+  body.cred-sheet-print-active .cred-slip-card {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  body.cred-sheet-print-active .cred-page-break {
+    break-before: page !important;
+    page-break-before: always !important;
+  }
+
   #print-surface table thead {
     display: table-header-group;
   }

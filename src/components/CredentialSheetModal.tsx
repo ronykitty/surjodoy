@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Copy,
@@ -33,6 +34,10 @@ export interface CredentialSheetRow {
   isLocked: boolean;
   managedInTeam?: boolean;
   accountRole?: string | null;
+  loanStatus?: 'overdue' | 'active' | 'closed' | 'none';
+  activeLoanCount?: number;
+  closedLoanCount?: number;
+  totalLoanCount?: number;
 }
 
 interface CredentialSheetModalProps {
@@ -41,6 +46,45 @@ interface CredentialSheetModalProps {
   authToken: string | null;
   onClose: () => void;
   onDataChanged?: () => void;
+}
+
+type LoanFilterMode = 'all' | 'running' | 'closed' | 'none';
+
+function compareByCode(a: CredentialSheetRow, b: CredentialSheetRow): number {
+  const pa = String(a.code || '').trim().match(/^([a-zA-Z_-]*?)(\d+)(.*)$/);
+  const pb = String(b.code || '').trim().match(/^([a-zA-Z_-]*?)(\d+)(.*)$/);
+  if (pa && pb && pa[1].toLowerCase() === pb[1].toLowerCase()) {
+    const diff = Number(pa[2]) - Number(pb[2]);
+    if (diff !== 0) return diff;
+    return pa[3].localeCompare(pb[3], 'en', { numeric: true });
+  }
+  const codeCmp = String(a.code || '').localeCompare(String(b.code || ''), 'en', { numeric: true });
+  if (codeCmp !== 0) return codeCmp;
+  return a.id - b.id;
+}
+
+function dedupeAndSortRows(rows: CredentialSheetRow[]): CredentialSheetRow[] {
+  const seen = new Set<string>();
+  const out: CredentialSheetRow[] = [];
+  for (const r of rows) {
+    const key = `${r.type}:${r.id}:${String(r.code || '').toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(r);
+  }
+  return out.sort(compareByCode);
+}
+
+function isRunningLoanStatus(status?: CredentialSheetRow['loanStatus']): boolean {
+  return status === 'active' || status === 'overdue';
+}
+
+function getLoanStatusLabel(r: CredentialSheetRow): string {
+  if (r.type !== 'member') return 'উদ্যোক্তা';
+  if (r.loanStatus === 'overdue') return 'চলমান কিস্তি (বকেয়া)';
+  if (r.loanStatus === 'active') return 'চলমান কিস্তি';
+  if (r.loanStatus === 'closed') return 'পরিশোধিত (সম্পন্ন)';
+  return 'ঋণ নেই';
 }
 
 function buildWaLink(phone: string, text: string): string {
@@ -70,6 +114,7 @@ export function CredentialSheetModal({
   const [investors, setInvestors] = useState<CredentialSheetRow[]>([]);
   const [query, setQuery] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'visible' | 'missing'>('all');
+  const [loanFilter, setLoanFilter] = useState<LoanFilterMode>('all');
   const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({});
   const [revealAll, setRevealAll] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
@@ -83,6 +128,15 @@ export function CredentialSheetModal({
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab, open]);
+
+  // Toggle dedicated portal print mode so Chrome paginates ALL rows & QR cards without clipping/repeating
+  useEffect(() => {
+    if (!open) return;
+    document.body.classList.add('cred-sheet-print-active');
+    return () => {
+      document.body.classList.remove('cred-sheet-print-active');
+    };
+  }, [open]);
 
   const loadSheet = async () => {
     if (!authToken) return;
@@ -98,8 +152,8 @@ export function CredentialSheetModal({
         setError(data.error || 'পাসওয়ার্ড শীট লোড করা যায়নি।');
         return;
       }
-      setMembers(Array.isArray(data.members) ? data.members : []);
-      setInvestors(Array.isArray(data.investors) ? data.investors : []);
+      setMembers(Array.isArray(data.members) ? dedupeAndSortRows(data.members) : []);
+      setInvestors(Array.isArray(data.investors) ? dedupeAndSortRows(data.investors) : []);
     } catch {
       setError('সার্ভারের সাথে সংযোগ পাওয়া যায়নি।');
     } finally {
@@ -120,6 +174,8 @@ export function CredentialSheetModal({
       setRevealedKeys({});
       setRevealAll(false);
       setQuery('');
+      setFilterMode('all');
+      setLoanFilter('all');
       setStatusMsg('');
       setError('');
       setBulkProgress(null);
@@ -137,6 +193,18 @@ export function CredentialSheetModal({
 
   const activeList = tab === 'members' ? members : investors;
 
+  const loanCounts = useMemo(() => {
+    let running = 0;
+    let closed = 0;
+    let none = 0;
+    for (const m of members) {
+      if (isRunningLoanStatus(m.loanStatus)) running += 1;
+      else if (m.loanStatus === 'closed') closed += 1;
+      else none += 1;
+    }
+    return { all: members.length, running, closed, none };
+  }, [members]);
+
   const stats = useMemo(() => {
     const visible = activeList.filter((r) => Boolean(r.currentPassword)).length;
     const managed = activeList.filter((r) => Boolean(r.managedInTeam)).length;
@@ -146,7 +214,12 @@ export function CredentialSheetModal({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return activeList.filter((r) => {
+    const list = activeList.filter((r) => {
+      if (tab === 'members' && loanFilter !== 'all') {
+        if (loanFilter === 'running' && !isRunningLoanStatus(r.loanStatus)) return false;
+        if (loanFilter === 'closed' && r.loanStatus !== 'closed') return false;
+        if (loanFilter === 'none' && r.loanStatus !== 'none' && r.loanStatus !== undefined) return false;
+      }
       if (filterMode === 'visible' && !r.currentPassword) return false;
       if (filterMode === 'missing' && (r.currentPassword || r.managedInTeam)) return false;
       if (!q) return true;
@@ -157,11 +230,62 @@ export function CredentialSheetModal({
         r.phone.toLowerCase().includes(q)
       );
     });
-  }, [activeList, query, filterMode]);
+    return dedupeAndSortRows(list);
+  }, [activeList, tab, loanFilter, filterMode, query]);
 
-  if (!open) return null;
+  const groupedMembers = useMemo(() => {
+    if (tab !== 'members') return [];
+    if (loanFilter === 'running') {
+      return [{ key: 'running', title: 'চলমান কিস্তির গ্রাহক তালিকা', tone: 'emerald' as const, rows: filtered }];
+    }
+    if (loanFilter === 'closed') {
+      return [{ key: 'closed', title: 'পরিশোধিত (সম্পন্ন) গ্রাহক তালিকা', tone: 'slate' as const, rows: filtered }];
+    }
+    if (loanFilter === 'none') {
+      return [{ key: 'none', title: 'ঋণ নেই — সদস্য তালিকা', tone: 'amber' as const, rows: filtered }];
+    }
+    const runningRows = filtered.filter((r) => isRunningLoanStatus(r.loanStatus));
+    const closedRows = filtered.filter((r) => r.loanStatus === 'closed');
+    const noneRows = filtered.filter((r) => !isRunningLoanStatus(r.loanStatus) && r.loanStatus !== 'closed');
+    const groups: Array<{
+      key: string;
+      title: string;
+      tone: 'emerald' | 'slate' | 'amber';
+      rows: CredentialSheetRow[];
+    }> = [];
+    if (runningRows.length > 0) {
+      groups.push({ key: 'running', title: 'চলমান কিস্তির গ্রাহক', tone: 'emerald', rows: runningRows });
+    }
+    if (closedRows.length > 0) {
+      groups.push({ key: 'closed', title: 'পরিশোধিত (সম্পন্ন) গ্রাহক', tone: 'slate', rows: closedRows });
+    }
+    if (noneRows.length > 0) {
+      groups.push({ key: 'none', title: 'ঋণ নেই (নতুন / নিবন্ধিত)', tone: 'amber', rows: noneRows });
+    }
+    return groups;
+  }, [tab, loanFilter, filtered]);
+
+  if (!open || typeof document === 'undefined') return null;
 
   const rowKey = (r: CredentialSheetRow) => `${r.type}:${r.id}`;
+
+  const printHeading =
+    tab === 'investors'
+      ? 'সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — বিনিয়োগকারী / উদ্যোক্তা পাসওয়ার্ড শীট'
+      : loanFilter === 'running'
+      ? 'সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — চলমান কিস্তির গ্রাহকদের পিন ও পাসওয়ার্ড শীট'
+      : loanFilter === 'closed'
+      ? 'সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — পরিশোধিত (সম্পন্ন) গ্রাহকদের পিন ও পাসওয়ার্ড শীট'
+      : loanFilter === 'none'
+      ? 'সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — ঋণবিহীন নিবন্ধিত সদস্য পিন শীট'
+      : 'সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — সকল গ্রাহকের পিন শীট (চলমান ও পরিশোধিত আলাদা)';
+
+  const slipsHeading =
+    loanFilter === 'running'
+      ? 'সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — চলমান কিস্তির সদস্য QR ও পিন কার্ড'
+      : loanFilter === 'closed'
+      ? 'সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — পরিশোধিত (সম্পন্ন) সদস্য QR ও পিন কার্ড'
+      : 'সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — সদস্য QR ও পিন কার্ড (লেমিনেট শিট)';
 
   const toggleReveal = (k: string) => {
     setRevealedKeys((prev) => ({ ...prev, [k]: !prev[k] }));
@@ -293,9 +417,7 @@ export function CredentialSheetModal({
             `সফলভাবে ${toBanglaDigits(gen)} জন বিনিয়োগকারীর পাসওয়ার্ড তৈরি ও শীটে সংরক্ষিত হয়েছে।${skippedSuffix}`
           );
         } else if (skippedConflict > 0) {
-          setError(
-            `কোনো নতুন পাসওয়ার্ড তৈরি হয়নি।${skippedSuffix}`
-          );
+          setError(`কোনো নতুন পাসওয়ার্ড তৈরি হয়নি।${skippedSuffix}`);
         } else {
           setStatusMsg('সব বিনিয়োগকারীর পাসওয়ার্ড ইতিমধ্যেই শীটে সংরক্ষিত আছে।');
         }
@@ -305,8 +427,7 @@ export function CredentialSheetModal({
       }
 
       // Members: process in safe chunks of 15 so large lists never hit serverless timeouts
-      const targetMembers =
-        mode === 'all' ? members : members.filter((m) => !m.currentPassword);
+      const targetMembers = mode === 'all' ? members : members.filter((m) => !m.currentPassword);
       if (targetMembers.length === 0) {
         setStatusMsg('সব গ্রাহকের ৬ সংখ্যার পিন ইতিমধ্যেই শীটে সংরক্ষিত আছে।');
         return;
@@ -334,7 +455,10 @@ export function CredentialSheetModal({
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          setError(data.error || `পিন তৈরিতে সমস্যা হয়েছে (কোড: ${res.status})। ইতিমধ্যে ${toBanglaDigits(totalGenerated)} জন সম্পন্ন হয়েছে।`);
+          setError(
+            data.error ||
+              `পিন তৈরিতে সমস্যা হয়েছে (কোড: ${res.status})। ইতিমধ্যে ${toBanglaDigits(totalGenerated)} জন সম্পন্ন হয়েছে।`
+          );
           await loadSheet();
           onDataChanged?.();
           return;
@@ -375,12 +499,27 @@ export function CredentialSheetModal({
   };
 
   const handleDownloadCsv = () => {
-    const header = ['ধরন', 'কোড', 'নাম', 'মোবাইল', 'লগইন আইডি', 'বর্তমান পাসওয়ার্ড/পিন', 'ইস্যুর তারিখ', 'ইস্যুকারী'];
+    const orderedForCsv =
+      tab === 'members'
+        ? groupedMembers.flatMap((g) => g.rows)
+        : filtered;
+    const header = [
+      'ক্রম',
+      'কিস্তির অবস্থা',
+      'কোড',
+      'নাম',
+      'মোবাইল',
+      'লগইন আইডি',
+      'বর্তমান পাসওয়ার্ড/পিন',
+      'ইস্যুর তারিখ',
+      'ইস্যুকারী',
+    ];
     const lines = [
       header.map(sanitizeCsvCell).join(','),
-      ...filtered.map((r) =>
+      ...orderedForCsv.map((r, idx) =>
         [
-          r.type === 'member' ? 'সদস্য' : 'বিনিয়োগকারী',
+          String(idx + 1),
+          getLoanStatusLabel(r),
           r.code,
           r.name,
           r.phone,
@@ -399,7 +538,8 @@ export function CredentialSheetModal({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `surjodoy-password-sheet-${tab}-${new Date().toISOString().slice(0, 10)}.csv`;
+    const suffix = tab === 'members' ? `-${loanFilter}` : '';
+    a.download = `surjodoy-password-sheet-${tab}${suffix}-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -411,10 +551,16 @@ export function CredentialSheetModal({
     setRevealAll(true);
     window.setTimeout(() => {
       window.print();
-    }, 150);
+    }, 200);
   };
 
   const printableSlips = filtered.filter((r) => Boolean(r.currentPassword));
+  const printableSlipGroups = groupedMembers
+    .map((g) => ({
+      ...g,
+      rows: g.rows.filter((r) => Boolean(r.currentPassword)),
+    }))
+    .filter((g) => g.rows.length > 0);
 
   const handlePrintSlips = () => {
     if (printableSlips.length === 0) {
@@ -426,32 +572,248 @@ export function CredentialSheetModal({
     setPrintMode('slips');
     window.setTimeout(() => {
       window.print();
-    }, 450);
+    }, 550);
   };
 
-  return (
+  const renderLoanBadge = (r: CredentialSheetRow) => {
+    if (r.type !== 'member') return null;
+    if (r.loanStatus === 'overdue') {
+      return (
+        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200 whitespace-nowrap">
+          চলমান (বকেয়া)
+        </span>
+      );
+    }
+    if (r.loanStatus === 'active') {
+      return (
+        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-[#0B5D38] border border-emerald-200 whitespace-nowrap">
+          চলমান কিস্তি
+        </span>
+      );
+    }
+    if (r.loanStatus === 'closed') {
+      return (
+        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-300 whitespace-nowrap">
+          পরিশোধিত
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+        ঋণ নেই
+      </span>
+    );
+  };
+
+  const renderTableSection = (
+    rows: CredentialSheetRow[],
+    startIndex: number,
+    sectionTitle?: string,
+    sectionTone: 'emerald' | 'slate' | 'amber' = 'emerald',
+    pageBreakBefore = false
+  ) => {
+    const toneClass =
+      sectionTone === 'emerald'
+        ? 'bg-emerald-50 border-emerald-300 text-[#0B5D38]'
+        : sectionTone === 'amber'
+        ? 'bg-amber-50 border-amber-300 text-amber-900'
+        : 'bg-slate-100 border-slate-300 text-slate-800';
+    return (
+      <div className={pageBreakBefore ? 'cred-page-break mt-4 print:mt-0' : ''}>
+        {sectionTitle && (
+          <div className={`px-4 py-2 border-y font-bold text-xs flex items-center justify-between ${toneClass}`}>
+            <span>{sectionTitle}</span>
+            <span className="font-mono text-[11px]">মোট: {toBanglaDigits(rows.length)} জন</span>
+          </div>
+        )}
+        <table className="w-full text-xs text-left border-collapse">
+          <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 sticky top-0 print:static">
+            <tr>
+              <th className="px-3 py-2 w-10 text-center">#</th>
+              <th className="px-3 py-2">কোড ও নাম</th>
+              {tab === 'members' && <th className="px-3 py-2">কিস্তির অবস্থা</th>}
+              <th className="px-3 py-2">লগইন আইডি / মোবাইল</th>
+              <th className="px-3 py-2">বর্তমান পাসওয়ার্ড / পিন</th>
+              <th className="px-3 py-2">সর্বশেষ ইস্যু</th>
+              <th className="no-print px-3 py-2 text-right">ব্যবস্থা</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((r, i) => {
+              const k = rowKey(r);
+              const isVisible = revealAll || Boolean(revealedKeys[k]);
+              const isResetting = resettingKey === k;
+              const isUnlocking = unlockingKey === k;
+              return (
+                <tr key={k} className="hover:bg-slate-50">
+                  <td className="px-3 py-2 text-center font-mono text-[11px] text-slate-500">
+                    {toBanglaDigits(startIndex + i + 1)}
+                  </td>
+                  <td className="px-3 py-2">
+                    <div className="font-semibold text-slate-900 flex flex-wrap items-center gap-1.5">
+                      <span>{r.name}</span>
+                      {r.isLocked && (
+                        <span className="no-print inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200">
+                          <Lock className="w-2.5 h-2.5" /> লক
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-500">{r.code}</div>
+                  </td>
+                  {tab === 'members' && <td className="px-3 py-2">{renderLoanBadge(r)}</td>}
+                  <td className="px-3 py-2 font-mono text-slate-700">
+                    <div>{r.loginId}</div>
+                    {r.phone && <div className="text-[11px] text-slate-500">{r.phone}</div>}
+                  </td>
+                  <td className="px-3 py-2">
+                    {r.managedInTeam ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
+                        <ShieldCheck className="w-3 h-3" />
+                        {r.accountRole === 'admin'
+                          ? 'অ্যাডমিন অ্যাকাউন্ট'
+                          : r.accountRole === 'staff'
+                          ? 'স্টাফ অ্যাকাউন্ট'
+                          : r.accountRole === 'viewer'
+                          ? 'ভিউয়ার অ্যাকাউন্ট'
+                          : 'টিম অ্যাকাউন্ট'}{' '}
+                        (সুরক্ষিত)
+                      </span>
+                    ) : r.currentPassword ? (
+                      <div className="inline-flex items-center gap-1.5">
+                        <span className="font-mono text-sm font-bold px-2 py-0.5 bg-emerald-50 border border-emerald-200 rounded text-[#0B5D38] select-all tracking-wider">
+                          {isVisible ? r.currentPassword : '••••••'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => toggleReveal(k)}
+                          className="no-print p-1 text-slate-500 hover:text-slate-900 rounded hover:bg-slate-100"
+                          aria-label={isVisible ? 'লুকান' : 'দেখুন'}
+                        >
+                          {isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    ) : r.hasPassword ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                        পুরোনো (একবার নতুন দিন)
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                        সেট করা হয়নি
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-[11px] text-slate-500">
+                    {r.managedInTeam ? (
+                      <span className="text-sky-700">টিম মেনুতে পরিচালিত</span>
+                    ) : r.pinIssuedAt ? (
+                      <>
+                        <div>{new Date(r.pinIssuedAt).toLocaleDateString('bn-BD')}</div>
+                        {r.pinIssuedBy && <div className="text-[10px]">{r.pinIssuedBy}</div>}
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  <td className="no-print px-3 py-2 text-right">
+                    <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
+                      {r.managedInTeam ? (
+                        <span className="text-[11px] font-medium text-sky-800 bg-sky-50 border border-sky-200 rounded-lg px-2.5 py-1">
+                          &quot;টিম ও অ্যাক্সেস&quot; থেকে বদলান
+                        </span>
+                      ) : (
+                        <>
+                          {r.type === 'member' && r.isLocked && (
+                            <button
+                              type="button"
+                              disabled={isUnlocking}
+                              onClick={() => handleUnlockMember(r)}
+                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-red-50 border border-red-300 text-red-700 hover:bg-red-100 rounded-lg disabled:opacity-60"
+                            >
+                              <Unlock className="w-3 h-3" />
+                              {isUnlocking ? 'খুলছে...' : 'লক খুলুন'}
+                            </button>
+                          )}
+                          {r.currentPassword && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleCopy(r)}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 rounded-lg"
+                              >
+                                {copiedKey === k ? (
+                                  <Check className="w-3 h-3 text-[#0B5D38]" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                                {copiedKey === k ? 'কপি হয়েছে' : 'কপি'}
+                              </button>
+                              {r.phone ? (
+                                <a
+                                  href={buildWaLink(
+                                    r.phone,
+                                    `আসসালামু আলাইকুম ${r.name}।\nসূর্যোদয় ক্ষুদ্রঋণ প্রকল্পে আপনার লগইন তথ্য:\nআইডি: ${r.loginId}\n${r.type === 'member' ? '৬ সংখ্যার পিন' : 'পাসওয়ার্ড'}: ${r.currentPassword}\nলগইন: https://surjodoy.vercel.app`
+                                  )}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-emerald-50 border border-emerald-300 text-[#0B5D38] hover:bg-emerald-100 rounded-lg"
+                                >
+                                  <MessageCircle className="w-3 h-3" />
+                                  WhatsApp
+                                </a>
+                              ) : (
+                                <span
+                                  title="মোবাইল নম্বর যুক্ত নেই"
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-slate-100 border border-slate-200 text-slate-400 rounded-lg cursor-not-allowed"
+                                >
+                                  <MessageCircle className="w-3 h-3" />
+                                  WhatsApp
+                                </span>
+                              )}
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isResetting}
+                            onClick={() => handleResetSingle(r)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-[#0B5D38] hover:bg-[#074227] text-white rounded-lg disabled:opacity-60"
+                          >
+                            <KeyRound className="w-3 h-3" />
+                            {isResetting ? 'তৈরি হচ্ছে...' : r.currentPassword ? 'বদলান' : 'নতুন দিন'}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    );
+  };
+
+  return createPortal(
     <div
+      id="cred-sheet-print-portal"
       className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-2 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div
-        id="print-surface"
-        className="print-a4 bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden"
-      >
-        {/* Header */}
-        <div className="px-4 sm:px-6 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-start justify-between gap-3">
+      <div className="cred-modal-shell bg-white border border-slate-200 rounded-2xl shadow-2xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden">
+        {/* Screen Header */}
+        <div className="no-print px-4 sm:px-6 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-[#0B5D38]" />
               অফিস পাসওয়ার্ড ও পিন রেজিস্টার শীট
             </h2>
             <p className="text-xs text-slate-600">
-              শুধু <strong>অ্যাডমিনের</strong> জন্য · গ্রাহক ও বিনিয়োগকারীদের বর্তমান চালু পাসওয়ার্ড/পিন এনক্রিপ্টেড অবস্থায় সংরক্ষিত থাকে
+              শুধু <strong>অ্যাডমিনের</strong> জন্য · <strong>SMP সিরিয়াল ক্রমে</strong> সাজানো · চলমান ও পরিশোধিত আলাদা ফিল্টারসহ
             </p>
           </div>
-          <div className="no-print flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={loadSheet}
@@ -499,6 +861,22 @@ export function CredentialSheetModal({
           </div>
         </div>
 
+        {/* Dedicated Print-Only Heading (for A4 table mode) */}
+        {printMode === 'table' && (
+          <div className="hidden print:flex items-center justify-between border-b-2 border-[#0B5D38] pb-2 mb-3">
+            <div>
+              <div className="text-sm font-bold text-[#0B5D38]">{printHeading}</div>
+              <div className="text-[10px] text-slate-600">
+                বন্দর, নারায়ণগঞ্জ-১৪০০ · SMP সিরিয়াল ক্রমানুযায়ী সাজানো · গোপনীয় অফিস কপি
+              </div>
+            </div>
+            <div className="text-right text-[10px] text-slate-600">
+              <div>তারিখ: {new Date().toLocaleDateString('bn-BD')}</div>
+              <div>মোট: {toBanglaDigits(filtered.length)} জন</div>
+            </div>
+          </div>
+        )}
+
         {/* Controls */}
         <div className="no-print px-4 sm:px-6 py-3 border-b border-slate-200 space-y-2.5 bg-white">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -537,6 +915,58 @@ export function CredentialSheetModal({
             </button>
           </div>
 
+          {tab === 'members' && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2">
+              <span className="font-semibold text-slate-600 mr-1">কিস্তির অবস্থা অনুযায়ী আলাদা করুন:</span>
+              <button
+                type="button"
+                onClick={() => setLoanFilter('all')}
+                className={`px-2.5 py-1 rounded-md border font-semibold ${
+                  loanFilter === 'all'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                সব গ্রাহক ({toBanglaDigits(loanCounts.all)})
+              </button>
+              <button
+                type="button"
+                onClick={() => setLoanFilter('running')}
+                className={`px-2.5 py-1 rounded-md border font-semibold ${
+                  loanFilter === 'running'
+                    ? 'bg-[#0B5D38] text-white border-[#0B5D38]'
+                    : 'bg-white text-[#0B5D38] border-emerald-200 hover:bg-emerald-50'
+                }`}
+              >
+                চলমান কিস্তি ({toBanglaDigits(loanCounts.running)})
+              </button>
+              <button
+                type="button"
+                onClick={() => setLoanFilter('closed')}
+                className={`px-2.5 py-1 rounded-md border font-semibold ${
+                  loanFilter === 'closed'
+                    ? 'bg-slate-700 text-white border-slate-700'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                পরিশোধিত / সম্পন্ন ({toBanglaDigits(loanCounts.closed)})
+              </button>
+              {loanCounts.none > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setLoanFilter('none')}
+                  className={`px-2.5 py-1 rounded-md border font-semibold ${
+                    loanFilter === 'none'
+                      ? 'bg-amber-600 text-white border-amber-600'
+                      : 'bg-white text-amber-800 border-amber-200 hover:bg-amber-50'
+                  }`}
+                >
+                  ঋণ নেই ({toBanglaDigits(loanCounts.none)})
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="relative flex-1 min-w-[200px]">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -554,7 +984,9 @@ export function CredentialSheetModal({
                 type="button"
                 onClick={() => setFilterMode('all')}
                 className={`px-2.5 py-1 rounded-lg border font-semibold ${
-                  filterMode === 'all' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'
+                  filterMode === 'all'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 border-slate-200'
                 }`}
               >
                 সবাই ({toBanglaDigits(stats.total)})
@@ -563,7 +995,9 @@ export function CredentialSheetModal({
                 type="button"
                 onClick={() => setFilterMode('visible')}
                 className={`px-2.5 py-1 rounded-lg border font-semibold ${
-                  filterMode === 'visible' ? 'bg-[#0B5D38] text-white border-[#0B5D38]' : 'bg-white text-[#0B5D38] border-emerald-200'
+                  filterMode === 'visible'
+                    ? 'bg-[#0B5D38] text-white border-[#0B5D38]'
+                    : 'bg-white text-[#0B5D38] border-emerald-200'
                 }`}
               >
                 দেখা যাচ্ছে ({toBanglaDigits(stats.visible)})
@@ -572,7 +1006,9 @@ export function CredentialSheetModal({
                 type="button"
                 onClick={() => setFilterMode('missing')}
                 className={`px-2.5 py-1 rounded-lg border font-semibold ${
-                  filterMode === 'missing' ? 'bg-amber-600 text-white border-amber-600' : 'bg-white text-amber-800 border-amber-200'
+                  filterMode === 'missing'
+                    ? 'bg-amber-600 text-white border-amber-600'
+                    : 'bg-white text-amber-800 border-amber-200'
                 }`}
               >
                 নতুন সেট দরকার ({toBanglaDigits(stats.missing)})
@@ -585,7 +1021,11 @@ export function CredentialSheetModal({
             <div className="text-[11px] text-emerald-950 font-medium">
               {bulkLoading && bulkProgress ? (
                 <span>
-                  তৈরি হচ্ছে: <strong className="font-mono">{toBanglaDigits(bulkProgress.done)} / {toBanglaDigits(bulkProgress.total)}</strong> জন... (বন্ধ করবেন না)
+                  তৈরি হচ্ছে:{' '}
+                  <strong className="font-mono">
+                    {toBanglaDigits(bulkProgress.done)} / {toBanglaDigits(bulkProgress.total)}
+                  </strong>{' '}
+                  জন... (বন্ধ করবেন না)
                 </span>
               ) : (
                 <span>
@@ -663,10 +1103,6 @@ export function CredentialSheetModal({
             </div>
           )}
 
-          <div className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
-            <strong>নোট:</strong> এই আপডেটের আগে দেওয়া পুরোনো পাসওয়ার্ডগুলো একবার ওপরে <strong>&quot;বাকিদের এক ক্লিকে দিন&quot;</strong> বা পাশে <strong>&quot;নতুন দিন&quot;</strong> ক্লিক করলেই স্থায়ীভাবে এই শীটে সংরক্ষিত থাকবে এবং যেকোনো সময় দেখা ও পাঠানো যাবে। অ্যাডমিন ও স্টাফদের নিজস্ব পাসওয়ার্ড কখনোই এখানে দেখানো হয় না।
-          </div>
-
           {error && (
             <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
               {error}
@@ -679,13 +1115,13 @@ export function CredentialSheetModal({
           )}
         </div>
 
-        {/* Body: Table or Cuttable A4 QR Slips */}
-        <div className="flex-1 overflow-y-auto overflow-x-auto">
+        {/* Body: Multi-Page Safe Table or Cuttable A4 QR Slips */}
+        <div className="cred-scroll-body flex-1 overflow-y-auto overflow-x-auto">
           {printMode === 'slips' && tab === 'members' ? (
-            <div className="p-4 sm:p-5 space-y-3">
+            <div className="p-4 sm:p-5 print:p-0 space-y-4">
               <div className="no-print flex flex-wrap items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 text-xs text-emerald-950">
                 <span>
-                  লেমিনেট উপযোগী <strong>{toBanglaDigits(printableSlips.length)}টি</strong> QR পিন কার্ড প্রস্তুত। প্রিন্ট করার সময় <strong>A4 Portrait</strong> ও মার্জিন <strong>Minimum</strong> দিলে প্রতি পাতায় ৮টি কার্ড সুন্দরভাবে বসবে।
+                  লেমিনেট উপযোগী <strong>{toBanglaDigits(printableSlips.length)}টি</strong> QR পিন কার্ড প্রস্তুত (SMP সিরিয়াল ক্রমে সাজানো)। প্রিন্ট করার সময় <strong>A4 Portrait</strong> ও মার্জিন <strong>Minimum</strong> দিলে প্রতি পাতায় ৮টি কার্ড সুন্দরভাবে বসবে।
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -705,230 +1141,123 @@ export function CredentialSheetModal({
                   </button>
                 </div>
               </div>
-              <div className="hidden print:flex items-center justify-between border-b-2 border-[#0B5D38] pb-1.5 mb-2">
-                <div>
-                  <div className="text-sm font-bold text-[#0B5D38]">
-                    সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — সদস্য QR ও পিন কার্ড (লেমিনেট শিট)
-                  </div>
-                  <div className="text-[10px] text-slate-600">
-                    বন্দর, নারায়ণগঞ্জ-১৪০০ · দাগ বরাবর কেটে লেমিনেট করে সদস্যের হাতে দিন
-                  </div>
-                </div>
-                <div className="text-right text-[10px] text-slate-600">
-                  <div>তারিখ: {new Date().toLocaleDateString('bn-BD')}</div>
-                  <div>মোট কার্ড: {toBanglaDigits(printableSlips.length)}টি</div>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-3">
-                {printableSlips.map((slip) => (
-                  <div key={rowKey(slip)} className="break-inside-avoid">
-                    <div className="flex items-center gap-1 text-[9px] text-slate-500 mb-0.5 pl-1">
-                      <Scissors className="w-2.5 h-2.5" />
-                      <span>এখান থেকে কেটে লেমিনেট করুন</span>
-                    </div>
-                    <div className="border-2 border-dashed border-slate-400 rounded-xl overflow-hidden bg-white">
-                      <div className="bg-[#0B5D38] text-white px-3 py-1.5 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-bold leading-tight truncate">সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প</div>
-                          <div className="text-[9px] text-emerald-100 leading-tight">সদস্য ডিজিটাল কার্ড ও পিন</div>
-                        </div>
-                        <div className="text-[11px] font-mono font-bold bg-white text-[#0B5D38] px-2 py-0.5 rounded shrink-0">
-                          {slip.code}
-                        </div>
+
+              {printableSlipGroups.map((group, gIdx) => (
+                <div key={group.key} className={gIdx > 0 ? 'cred-page-break space-y-3' : 'space-y-3'}>
+                  <div className="flex items-center justify-between border-b-2 border-[#0B5D38] pb-1.5">
+                    <div>
+                      <div className="text-sm font-bold text-[#0B5D38]">
+                        {loanFilter === 'all'
+                          ? `সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — ${group.title} (QR ও পিন কার্ড)`
+                          : slipsHeading}
                       </div>
-                      <div className="p-2.5 space-y-2">
-                        <div className="flex items-start justify-between gap-2 text-xs text-slate-800">
-                          <div className="space-y-0.5 min-w-0">
-                            <div className="font-bold text-slate-900 truncate">{slip.name}</div>
-                            <div className="font-mono text-[10.5px]">আইডি: {slip.loginId}</div>
-                            <div className="font-mono text-[10.5px]">মোবাইল: {slip.phone || '—'}</div>
-                            <div className="text-[9.5px] font-mono text-[#0B5D38]">surjodoy.vercel.app</div>
-                          </div>
-                          <div className="flex flex-col items-center shrink-0">
-                            <QrCodeImg
-                              value={`${window.location.origin}/admin?qr=${encodeURIComponent(slip.code)}`}
-                              size={56}
-                              className="border border-slate-200 p-0.5"
-                            />
-                            <span className="text-[8px] text-slate-500 mt-0.5">কিস্তি স্ক্যান</span>
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between bg-emerald-50 border border-emerald-300 rounded-md px-2.5 py-1">
-                          <span className="text-[10.5px] font-semibold text-emerald-900">৬ সংখ্যার পিন:</span>
-                          <span className="text-base font-mono font-bold tracking-[0.2em] text-[#0B5D38]">
-                            {slip.currentPassword}
+                      <div className="text-[10px] text-slate-600">
+                        বন্দর, নারায়ণগঞ্জ-১৪০০ · SMP সিরিয়াল ক্রমানুযায়ী · দাগ বরাবর কেটে লেমিনেট করে সদস্যের হাতে দিন
+                      </div>
+                    </div>
+                    <div className="text-right text-[10px] text-slate-600 shrink-0">
+                      <div>তারিখ: {new Date().toLocaleDateString('bn-BD')}</div>
+                      <div>মোট কার্ড: {toBanglaDigits(group.rows.length)}টি</div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-3">
+                    {group.rows.map((slip) => (
+                      <div key={rowKey(slip)} className="cred-slip-card">
+                        <div className="flex items-center gap-1 text-[9px] text-slate-500 mb-0.5 pl-1">
+                          <Scissors className="w-2.5 h-2.5" />
+                          <span>
+                            এখান থেকে কেটে লেমিনেট করুন ·{' '}
+                            {isRunningLoanStatus(slip.loanStatus) ? 'চলমান কিস্তি' : slip.loanStatus === 'closed' ? 'পরিশোধিত' : 'সদস্য'}
                           </span>
                         </div>
-                        <div className="text-[9px] text-slate-600 leading-snug">
-                          নিজের হিসাব দেখতে মোবাইল/আইডি ও পিন ব্যবহার করুন। কার্ডটি যত্নে রাখুন (পিন গোপনীয়)।
+                        <div className="border-2 border-dashed border-slate-400 rounded-xl overflow-hidden bg-white">
+                          <div
+                            className={`text-white px-3 py-1.5 flex items-center justify-between gap-2 ${
+                              isRunningLoanStatus(slip.loanStatus) ? 'bg-[#0B5D38]' : 'bg-slate-700'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-bold leading-tight truncate">
+                                সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প
+                              </div>
+                              <div className="text-[9px] text-white/85 leading-tight">
+                                {isRunningLoanStatus(slip.loanStatus)
+                                  ? 'চলমান কিস্তি · সদস্য ডিজিটাল কার্ড'
+                                  : slip.loanStatus === 'closed'
+                                  ? 'পরিশোধিত (সম্পন্ন) · সদস্য কার্ড'
+                                  : 'সদস্য ডিজিটাল কার্ড ও পিন'}
+                              </div>
+                            </div>
+                            <div className="text-[11px] font-mono font-bold bg-white text-slate-900 px-2 py-0.5 rounded shrink-0">
+                              {slip.code}
+                            </div>
+                          </div>
+                          <div className="p-2.5 space-y-2">
+                            <div className="flex items-start justify-between gap-2 text-xs text-slate-800">
+                              <div className="space-y-0.5 min-w-0">
+                                <div className="font-bold text-slate-900 truncate">{slip.name}</div>
+                                <div className="font-mono text-[10.5px]">আইডি: {slip.loginId}</div>
+                                <div className="font-mono text-[10.5px]">
+                                  মোবাইল: {slip.phone || 'যুক্ত নেই'}
+                                </div>
+                                <div className="text-[9.5px] font-mono text-[#0B5D38]">
+                                  surjodoy.vercel.app
+                                </div>
+                              </div>
+                              <div className="flex flex-col items-center shrink-0">
+                                <QrCodeImg
+                                  value={`${window.location.origin}/admin?qr=${encodeURIComponent(slip.code)}`}
+                                  size={56}
+                                  className="border border-slate-200 p-0.5"
+                                />
+                                <span className="text-[8px] text-slate-500 mt-0.5">কিস্তি স্ক্যান</span>
+                              </div>
+                            </div>
+                            <div className="flex items-center justify-between bg-emerald-50 border border-emerald-300 rounded-md px-2.5 py-1">
+                              <span className="text-[10.5px] font-semibold text-emerald-900">
+                                ৬ সংখ্যার পিন:
+                              </span>
+                              <span className="text-base font-mono font-bold tracking-[0.2em] text-[#0B5D38]">
+                                {slip.currentPassword}
+                              </span>
+                            </div>
+                            <div className="text-[9px] text-slate-600 leading-snug">
+                              নিজের হিসাব দেখতে সদস্য আইডি ও পিন ব্যবহার করুন। কার্ডটি যত্নে রাখুন (পিন গোপনীয়)।
+                            </div>
+                          </div>
                         </div>
                       </div>
-                    </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                </div>
+              ))}
             </div>
           ) : loading ? (
             <div className="p-10 text-center text-xs text-slate-500">পাসওয়ার্ড শীট লোড হচ্ছে...</div>
           ) : filtered.length === 0 ? (
             <div className="p-10 text-center text-xs text-slate-500">কোনো তথ্য পাওয়া যায়নি।</div>
-          ) : (
-            <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 sticky top-0">
-                <tr>
-                  <th className="px-4 py-2.5">কোড ও নাম</th>
-                  <th className="px-4 py-2.5">লগইন আইডি / মোবাইল</th>
-                  <th className="px-4 py-2.5">বর্তমান পাসওয়ার্ড / পিন</th>
-                  <th className="px-4 py-2.5">সর্বশেষ ইস্যু</th>
-                  <th className="no-print px-4 py-2.5 text-right">ব্যবস্থা</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filtered.map((r) => {
-                  const k = rowKey(r);
-                  const isVisible = revealAll || Boolean(revealedKeys[k]);
-                  const isResetting = resettingKey === k;
-                  const isUnlocking = unlockingKey === k;
+          ) : tab === 'members' ? (
+            <div>
+              {(() => {
+                let runningOffset = 0;
+                return groupedMembers.map((g, gIdx) => {
+                  const start = runningOffset;
+                  runningOffset += g.rows.length;
                   return (
-                    <tr key={k} className="hover:bg-slate-50">
-                      <td className="px-4 py-2.5">
-                        <div className="font-semibold text-slate-900 flex flex-wrap items-center gap-1.5">
-                          <span>{r.name}</span>
-                          {r.isLocked && (
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200">
-                              <Lock className="w-2.5 h-2.5" /> লক
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] font-mono text-slate-500">{r.code}</div>
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-slate-700">
-                        <div>{r.loginId}</div>
-                        {r.phone && <div className="text-[11px] text-slate-500">{r.phone}</div>}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        {r.managedInTeam ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
-                            <ShieldCheck className="w-3 h-3" />
-                            {r.accountRole === 'admin'
-                              ? 'অ্যাডমিন অ্যাকাউন্ট'
-                              : r.accountRole === 'staff'
-                              ? 'স্টাফ অ্যাকাউন্ট'
-                              : r.accountRole === 'viewer'
-                              ? 'ভিউয়ার অ্যাকাউন্ট'
-                              : 'টিম অ্যাকাউন্ট'}{' '}
-                            (সুরক্ষিত)
-                          </span>
-                        ) : r.currentPassword ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <span className="font-mono text-sm font-bold px-2 py-0.5 bg-emerald-50 border border-emerald-200 rounded text-[#0B5D38] select-all tracking-wider">
-                              {isVisible ? r.currentPassword : '••••••'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => toggleReveal(k)}
-                              className="no-print p-1 text-slate-500 hover:text-slate-900 rounded hover:bg-slate-100"
-                              aria-label={isVisible ? 'লুকান' : 'দেখুন'}
-                            >
-                              {isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                            </button>
-                          </div>
-                        ) : r.hasPassword ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                            পুরোনো (একবার নতুন দিন)
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
-                            সেট করা হয়নি
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5 text-[11px] text-slate-500">
-                        {r.managedInTeam ? (
-                          <span className="text-sky-700">টিম মেনুতে পরিচালিত</span>
-                        ) : r.pinIssuedAt ? (
-                          <>
-                            <div>{new Date(r.pinIssuedAt).toLocaleDateString('bn-BD')}</div>
-                            {r.pinIssuedBy && <div className="text-[10px]">{r.pinIssuedBy}</div>}
-                          </>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td className="no-print px-4 py-2.5 text-right">
-                        <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
-                          {r.managedInTeam ? (
-                            <span className="text-[11px] font-medium text-sky-800 bg-sky-50 border border-sky-200 rounded-lg px-2.5 py-1">
-                              &quot;টিম ও অ্যাক্সেস&quot; থেকে বদলান
-                            </span>
-                          ) : (
-                            <>
-                              {r.type === 'member' && r.isLocked && (
-                                <button
-                                  type="button"
-                                  disabled={isUnlocking}
-                                  onClick={() => handleUnlockMember(r)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-red-50 border border-red-300 text-red-700 hover:bg-red-100 rounded-lg disabled:opacity-60"
-                                >
-                                  <Unlock className="w-3 h-3" />
-                                  {isUnlocking ? 'খুলছে...' : 'লক খুলুন'}
-                                </button>
-                              )}
-                              {r.currentPassword && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCopy(r)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 rounded-lg"
-                                  >
-                                    {copiedKey === k ? <Check className="w-3 h-3 text-[#0B5D38]" /> : <Copy className="w-3 h-3" />}
-                                    {copiedKey === k ? 'কপি হয়েছে' : 'কপি'}
-                                  </button>
-                                  {r.phone ? (
-                                    <a
-                                      href={buildWaLink(
-                                        r.phone,
-                                        `আসসালামু আলাইকুম ${r.name}।\nসূর্যোদয় ক্ষুদ্রঋণ প্রকল্পে আপনার লগইন তথ্য:\nআইডি: ${r.loginId}\n${r.type === 'member' ? '৬ সংখ্যার পিন' : 'পাসওয়ার্ড'}: ${r.currentPassword}\nলগইন: https://surjodoy.vercel.app`
-                                      )}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-emerald-50 border border-emerald-300 text-[#0B5D38] hover:bg-emerald-100 rounded-lg"
-                                    >
-                                      <MessageCircle className="w-3 h-3" />
-                                      WhatsApp
-                                    </a>
-                                  ) : (
-                                    <span
-                                      title="মোবাইল নম্বর যুক্ত নেই"
-                                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-slate-100 border border-slate-200 text-slate-400 rounded-lg cursor-not-allowed"
-                                    >
-                                      <MessageCircle className="w-3 h-3" />
-                                      WhatsApp
-                                    </span>
-                                  )}
-                                </>
-                              )}
-                              <button
-                                type="button"
-                                disabled={isResetting}
-                                onClick={() => handleResetSingle(r)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-[#0B5D38] hover:bg-[#074227] text-white rounded-lg disabled:opacity-60"
-                              >
-                                <KeyRound className="w-3 h-3" />
-                                {isResetting ? 'তৈরি হচ্ছে...' : r.currentPassword ? 'বদলান' : 'নতুন দিন'}
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
+                    <div key={g.key}>
+                      {renderTableSection(g.rows, start, g.title, g.tone, gIdx > 0)}
+                    </div>
                   );
-                })}
-              </tbody>
-            </table>
+                });
+              })()}
+            </div>
+          ) : (
+            renderTableSection(filtered, 0)
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

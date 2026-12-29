@@ -5459,7 +5459,7 @@ export function createApiApp(): express.Express {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
       res.setHeader('Pragma', 'no-cache');
 
-      const [members, investors, users, teamRoleMeta] = await Promise.all([
+      const [members, investors, users, teamRoleMeta, loansMeta] = await Promise.all([
         dbAll<{
           id: number;
           member_no: string;
@@ -5507,7 +5507,37 @@ export function createApiApp(): express.Express {
            FROM users
            WHERE LOWER(COALESCE(role, '')) NOT IN ('member', 'investor')`
         ),
+        dbAll<{
+          member_id: number;
+          status: string | null;
+        }>('SELECT member_id, status FROM loans'),
       ]);
+
+      const loanStatsByMember = new Map<
+        number,
+        { active: number; overdue: number; closed: number; total: number }
+      >();
+      for (const l of loansMeta) {
+        const mid = Number(l.member_id);
+        const cur = loanStatsByMember.get(mid) || { active: 0, overdue: 0, closed: 0, total: 0 };
+        const st = String(l.status || '').toLowerCase();
+        cur.total += 1;
+        if (st === 'closed') cur.closed += 1;
+        else if (st === 'overdue') cur.overdue += 1;
+        else cur.active += 1;
+        loanStatsByMember.set(mid, cur);
+      }
+
+      const naturalCodeCompare = (a: string, b: string) => {
+        const pa = String(a || '').trim().match(/^([a-zA-Z_-]*?)(\d+)(.*)$/);
+        const pb = String(b || '').trim().match(/^([a-zA-Z_-]*?)(\d+)(.*)$/);
+        if (pa && pb && pa[1].toLowerCase() === pb[1].toLowerCase()) {
+          const diff = Number(pa[2]) - Number(pb[2]);
+          if (diff !== 0) return diff;
+          return pa[3].localeCompare(pb[3], 'en', { numeric: true });
+        }
+        return String(a || '').localeCompare(String(b || ''), 'en', { numeric: true });
+      };
 
       const memberUsersByUsername = new Map<string, (typeof users)[number]>();
       const memberUsersByPhone = new Map<string, (typeof users)[number]>();
@@ -5531,67 +5561,84 @@ export function createApiApp(): express.Express {
       }
 
       const nowMs = Date.now();
-      const memberRows = members.map((m) => {
-        const byName = memberUsersByUsername.get(m.member_no.toLowerCase());
-        const rawByPhone = m.phone ? memberUsersByPhone.get(m.phone.trim()) : undefined;
-        const byPhoneSafe =
-          !byName &&
-          rawByPhone &&
-          (!rawByPhone.username || rawByPhone.username.toLowerCase() === m.member_no.toLowerCase())
-            ? rawByPhone
-            : undefined;
-        const u = byName || byPhoneSafe;
-        const currentPassword = u?.issued_cred_enc ? decryptIssuedCredential(u.issued_cred_enc) : null;
-        const lockedMs = u?.locked_until ? Date.parse(u.locked_until) : NaN;
-        return {
-          type: 'member' as const,
-          id: Number(m.id),
-          code: m.member_no,
-          name: m.name,
-          phone: m.phone || '',
-          loginId: m.member_no,
-          hasPassword: Boolean(u?.password_hash),
-          currentPassword,
-          pinIssuedAt: u?.pin_issued_at || null,
-          pinIssuedBy: u?.pin_issued_by || null,
-          isLocked: Number.isFinite(lockedMs) && lockedMs > nowMs,
-        };
-      });
+      const memberRows = members
+        .map((m) => {
+          const byName = memberUsersByUsername.get(m.member_no.toLowerCase());
+          const rawByPhone = m.phone ? memberUsersByPhone.get(m.phone.trim()) : undefined;
+          const byPhoneSafe =
+            !byName &&
+            rawByPhone &&
+            (!rawByPhone.username || rawByPhone.username.toLowerCase() === m.member_no.toLowerCase())
+              ? rawByPhone
+              : undefined;
+          const u = byName || byPhoneSafe;
+          const currentPassword = u?.issued_cred_enc ? decryptIssuedCredential(u.issued_cred_enc) : null;
+          const lockedMs = u?.locked_until ? Date.parse(u.locked_until) : NaN;
+          const ls = loanStatsByMember.get(Number(m.id)) || { active: 0, overdue: 0, closed: 0, total: 0 };
+          const loanStatus: 'overdue' | 'active' | 'closed' | 'none' =
+            ls.overdue > 0
+              ? 'overdue'
+              : ls.active > 0
+              ? 'active'
+              : ls.closed > 0
+              ? 'closed'
+              : 'none';
+          return {
+            type: 'member' as const,
+            id: Number(m.id),
+            code: m.member_no,
+            name: m.name,
+            phone: m.phone || '',
+            loginId: m.member_no,
+            hasPassword: Boolean(u?.password_hash),
+            currentPassword,
+            pinIssuedAt: u?.pin_issued_at || null,
+            pinIssuedBy: u?.pin_issued_by || null,
+            isLocked: Number.isFinite(lockedMs) && lockedMs > nowMs,
+            loanStatus,
+            activeLoanCount: ls.active + ls.overdue,
+            closedLoanCount: ls.closed,
+            totalLoanCount: ls.total,
+          };
+        })
+        .sort((a, b) => naturalCodeCompare(a.code, b.code));
 
-      const investorRows = investors.map((inv) => {
-        const u =
-          (inv.user_id ? investorUsersById.get(Number(inv.user_id)) : undefined) ||
-          (inv.username ? investorUsersByUsername.get(inv.username.toLowerCase()) : undefined);
-        const teamMeta =
-          !u
-            ? (inv.user_id ? teamMetaById.get(Number(inv.user_id)) : undefined) ||
-              (inv.username ? teamMetaByUsername.get(inv.username.toLowerCase()) : undefined)
-            : undefined;
-        const isManagedInTeam = Boolean(teamMeta);
-        const safeRole = teamMeta
-          ? teamMeta.role === 'superadmin' ||
-            Number(teamMeta.is_hidden || 0) === 1 ||
-            teamMeta.email?.toLowerCase() === SUPERADMIN_EMAIL
-            ? 'admin'
-            : teamMeta.role
-          : null;
-        const currentPassword = u?.issued_cred_enc ? decryptIssuedCredential(u.issued_cred_enc) : null;
-        return {
-          type: 'investor' as const,
-          id: Number(inv.id),
-          code: inv.investor_code,
-          name: inv.full_name,
-          phone: inv.phone || '',
-          loginId: inv.username || inv.phone || '',
-          hasPassword: Boolean(u?.password_hash),
-          currentPassword,
-          pinIssuedAt: u?.pin_issued_at || null,
-          pinIssuedBy: u?.pin_issued_by || null,
-          isLocked: false,
-          managedInTeam: isManagedInTeam,
-          accountRole: safeRole,
-        };
-      });
+      const investorRows = investors
+        .map((inv) => {
+          const u =
+            (inv.user_id ? investorUsersById.get(Number(inv.user_id)) : undefined) ||
+            (inv.username ? investorUsersByUsername.get(inv.username.toLowerCase()) : undefined);
+          const teamMeta =
+            !u
+              ? (inv.user_id ? teamMetaById.get(Number(inv.user_id)) : undefined) ||
+                (inv.username ? teamMetaByUsername.get(inv.username.toLowerCase()) : undefined)
+              : undefined;
+          const isManagedInTeam = Boolean(teamMeta);
+          const safeRole = teamMeta
+            ? teamMeta.role === 'superadmin' ||
+              Number(teamMeta.is_hidden || 0) === 1 ||
+              teamMeta.email?.toLowerCase() === SUPERADMIN_EMAIL
+              ? 'admin'
+              : teamMeta.role
+            : null;
+          const currentPassword = u?.issued_cred_enc ? decryptIssuedCredential(u.issued_cred_enc) : null;
+          return {
+            type: 'investor' as const,
+            id: Number(inv.id),
+            code: inv.investor_code,
+            name: inv.full_name,
+            phone: inv.phone || '',
+            loginId: inv.username || inv.phone || '',
+            hasPassword: Boolean(u?.password_hash),
+            currentPassword,
+            pinIssuedAt: u?.pin_issued_at || null,
+            pinIssuedBy: u?.pin_issued_by || null,
+            isLocked: false,
+            managedInTeam: isManagedInTeam,
+            accountRole: safeRole,
+          };
+        })
+        .sort((a, b) => naturalCodeCompare(a.code, b.code));
 
       await logAudit({
         actorEmail: req.auth!.email || req.auth!.username,
