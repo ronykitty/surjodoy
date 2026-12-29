@@ -6425,6 +6425,64 @@ CREATE TABLE IF NOT EXISTS profit_distributions (
     })
   );
 
+  // Admin & Superadmin: Office Business Data Backup (never includes users, password hashes, vaults, or audit logs)
+  app.get(
+    '/api/admin/office-backup',
+    requireAuth(['superadmin', 'admin']),
+    wrap(async (req, res) => {
+      const [
+        members,
+        loans,
+        installments,
+        investors,
+        investorTransactions,
+        otherLedger,
+        founderMonthlySavings,
+        paymentRequests,
+        monthLocks,
+        profitDistributions,
+      ] = await Promise.all([
+        dbAll('SELECT * FROM members'),
+        dbAll('SELECT * FROM loans'),
+        dbAll('SELECT * FROM installments'),
+        dbAll('SELECT * FROM investors'),
+        dbAll('SELECT * FROM investor_transactions'),
+        dbAll('SELECT * FROM other_ledger'),
+        dbAll('SELECT * FROM founder_monthly_savings ORDER BY sort_order ASC, id ASC'),
+        dbAll('SELECT * FROM payment_requests'),
+        dbAll('SELECT * FROM month_locks ORDER BY ym DESC'),
+        dbAll('SELECT * FROM profit_distributions ORDER BY id DESC'),
+      ]);
+
+      await logAudit({
+        actorEmail: req.auth!.email || req.auth!.username,
+        actorName: req.auth!.fullName,
+        actorRole: req.auth!.role,
+        action: 'OFFICE_BACKUP_DOWNLOAD',
+        entityType: 'backup',
+        entityId: 'office-ledger',
+        details: `${req.auth!.fullName} অফিস ব্যাকআপ (JSON) ডাউনলোড করেছেন (সদস্য: ${members.length}, ঋণ: ${loans.length}, কিস্তি: ${installments.length})।`,
+      });
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        exportedAt: new Date().toISOString(),
+        project: 'সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প',
+        backupType: 'office-ledger',
+        members,
+        loans,
+        installments,
+        investors,
+        investorTransactions,
+        otherLedger,
+        founderMonthlySavings,
+        paymentRequests,
+        monthLocks,
+        profitDistributions,
+      });
+    })
+  );
+
   // Express JSON error handler (ensures API never falls back to HTML error page or leaks raw DB errors)
   app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
     console.error('API Error:', req.method, req.originalUrl, err);

@@ -81,6 +81,7 @@ export function SmartReminderQueue({ members, onOpenMember }: SmartReminderQueue
   );
   const [expanded, setExpanded] = useState(true);
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [copiedDailyBrief, setCopiedDailyBrief] = useState(false);
   const [sendingReceiptId, setSendingReceiptId] = useState<number | null>(null);
   const [queueFeedback, setQueueFeedback] = useState('');
 
@@ -270,6 +271,55 @@ export function SmartReminderQueue({ members, onOpenMember }: SmartReminderQueue
     0
   );
 
+  const dailySummaryText = useMemo(() => {
+    const todayLabel = formatBanglaDate(todayIsoDhakaLocal());
+    const uniqueMemberIds = new Set<number>();
+    const methodTotals = new Map<string, number>();
+    const collectorTotals = new Map<string, { count: number; amount: number }>();
+
+    for (const r of todayReceipts) {
+      uniqueMemberIds.add(r.member.id);
+      const amt = Number(r.installment.amount || 0);
+      const mLabel = METHOD_SHORT_BN[r.installment.payment_method] || r.installment.payment_method || 'নগদ';
+      methodTotals.set(mLabel, (methodTotals.get(mLabel) || 0) + amt);
+      const collector = (r.installment.collected_by || r.loan?.operator_name || 'অফিস').trim();
+      const prev = collectorTotals.get(collector) || { count: 0, amount: 0 };
+      collectorTotals.set(collector, { count: prev.count + 1, amount: prev.amount + amt });
+    }
+
+    const methodLines = Array.from(methodTotals.entries())
+      .map(([k, v]) => `• ${k}: ${formatBDT(v)}`)
+      .join('\n');
+    const collectorLines = Array.from(collectorTotals.entries())
+      .sort((a, b) => b[1].amount - a[1].amount)
+      .map(([k, v]) => `• ${k}: ${toBanglaDigits(v.count)}টি (${formatBDT(v.amount)})`)
+      .join('\n');
+
+    return [
+      `📊 সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প — দিনের শেষের আদায় সারসংক্ষেপ`,
+      `তারিখ: ${todayLabel}`,
+      `মোট কিস্তি: ${toBanglaDigits(todayReceipts.length)}টি (${toBanglaDigits(uniqueMemberIds.size)} জন সদস্য)`,
+      `মোট আদায়: ${formatBDT(totalTodayReceiptAmount)}`,
+      methodLines ? `\nমাধ্যম অনুযায়ী:\n${methodLines}` : '',
+      collectorLines ? `\nসংগ্রহকারী অনুযায়ী:\n${collectorLines}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }, [todayReceipts, totalTodayReceiptAmount]);
+
+  const handleCopyDailyBrief = () => {
+    if (todayReceipts.length === 0) return;
+    try {
+      navigator.clipboard?.writeText(dailySummaryText);
+      setCopiedDailyBrief(true);
+      window.setTimeout(() => setCopiedDailyBrief(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const dailySummaryWaUrl = `https://wa.me/?text=${encodeURIComponent(dailySummaryText)}`;
+
   return (
     <div className="no-print bg-white border border-slate-200 rounded-xl overflow-hidden">
       <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
@@ -323,6 +373,35 @@ export function SmartReminderQueue({ members, onOpenMember }: SmartReminderQueue
           ))}
         </div>
       </div>
+
+      {todayReceipts.length > 0 && (
+        <div className="px-4 py-2.5 bg-emerald-50/70 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="text-emerald-950">
+            <strong className="text-[#0B5D38]">দিনের শেষে আদায় সারসংক্ষেপ:</strong>{' '}
+            আজ <strong className="font-mono">{toBanglaDigits(todayReceipts.length)}টি</strong> কিস্তিতে মোট{' '}
+            <strong className="font-mono text-[#0B5D38]">{formatBDT(totalTodayReceiptAmount)}</strong> আদায় হয়েছে
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleCopyDailyBrief}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-800 bg-white border border-emerald-300 rounded-lg hover:bg-emerald-100 whitespace-nowrap"
+            >
+              {copiedDailyBrief ? <Check className="w-3 h-3 text-[#0B5D38]" /> : <Copy className="w-3 h-3 text-[#0B5D38]" />}
+              {copiedDailyBrief ? 'সারসংক্ষেপ কপি হয়েছে' : 'সারসংক্ষেপ কপি'}
+            </button>
+            <a
+              href={dailySummaryWaUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg whitespace-nowrap"
+            >
+              <MessageCircle className="w-3 h-3" />
+              WhatsApp গ্রুপে পাঠান
+            </a>
+          </div>
+        </div>
+      )}
 
       {expanded && (
         <div className="p-3 sm:p-4 space-y-2.5">

@@ -3101,7 +3101,8 @@ export function AdminConsole({
 
   const handleDownloadBackup = async () => {
     try {
-      const res = await fetch('/api/superadmin/backup', { headers: authHeaders });
+      const endpoint = isSuperadmin ? '/api/superadmin/backup' : '/api/admin/office-backup';
+      const res = await fetch(endpoint, { headers: authHeaders });
       if (!res.ok) {
         setGlobalActionMsg('ব্যাকআপ ডাউনলোড করা যায়নি। অনুগ্রহ করে পুনরায় চেষ্টা করুন।');
         return;
@@ -3121,7 +3122,7 @@ export function AdminConsole({
       } catch {
         // Ignore storage quota errors
       }
-      setGlobalActionMsg('পূর্ণাঙ্গ JSON ব্যাকআপ সফলভাবে ডাউনলোড হয়েছে।');
+      setGlobalActionMsg('অফিস ব্যাকআপ (JSON) সফলভাবে ডাউনলোড হয়েছে।');
     } catch {
       setGlobalActionMsg('সার্ভারের সাথে সংযোগ বিচ্ছিন্ন থাকায় ব্যাকআপ ডাউনলোড হয়নি।');
     }
@@ -3556,7 +3557,7 @@ export function AdminConsole({
               </button>
             </div>
           )}
-          {isSuperadmin && (() => {
+          {isAdminAccess && (() => {
             const currentYm = currentYmDhaka();
             const lastMs = lastBackupAt ? new Date(lastBackupAt).getTime() : 0;
             const daysSince = lastMs > 0 ? Math.floor((Date.now() - lastMs) / (1000 * 60 * 60 * 24)) : null;
@@ -4298,7 +4299,7 @@ export function AdminConsole({
                       type="month"
                       value={runningMonth}
                       onChange={(e) => e.target.value && setRunningMonth(e.target.value)}
-                      className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                      className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg font-mono min-w-[145px]"
                     />
                   </div>
                 </div>
@@ -5406,7 +5407,7 @@ export function AdminConsole({
                         type="month"
                         value={runningMonth}
                         onChange={(e) => e.target.value && setRunningMonth(e.target.value)}
-                        className="px-2 py-1 bg-slate-50 border border-slate-300 rounded-md font-mono"
+                        className="px-2 py-1 bg-slate-50 border border-slate-300 rounded-md font-mono min-w-[145px]"
                       />
                     </div>
                   </div>
@@ -5851,30 +5852,17 @@ export function AdminConsole({
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {isAdminAccess && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCredSheetTab('members');
-                            setCredSheetOpen(true);
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors whitespace-nowrap"
-                        >
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          পাসওয়ার্ড শীট
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setBulkPinError('');
-                            setBulkPinModalOpen(true);
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0B5D38] bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors whitespace-nowrap"
-                        >
-                          <KeyRound className="w-3.5 h-3.5" />
-                          সবার পাসওয়ার্ড ও স্লিপ
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCredSheetTab('members');
+                          setCredSheetOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        পাসওয়ার্ড শীট
+                      </button>
                     )}
                     <button
                       type="button"
@@ -5884,13 +5872,13 @@ export function AdminConsole({
                       <QrCode className="w-3.5 h-3.5 text-[#0B5D38]" />
                       QR স্ক্যান
                     </button>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-slate-500">রানিং মাস:</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[11px] text-slate-500 whitespace-nowrap">রানিং মাস:</span>
                       <input
                         type="month"
                         value={runningMonth}
                         onChange={(e) => e.target.value && setRunningMonth(e.target.value)}
-                        className="px-2 py-1 text-xs bg-slate-50 border border-slate-300 rounded-md font-mono"
+                        className="px-2 py-1 text-xs bg-slate-50 border border-slate-300 rounded-md font-mono min-w-[140px]"
                       />
                     </div>
                   </div>
@@ -6032,8 +6020,6 @@ export function AdminConsole({
                       { id: 'repeat', label: 'পুনরায় ঋণ (২+)' },
                       { id: 'overdue', label: 'বকেয়া' },
                       { id: 'completed', label: 'পরিশোধিত' },
-                      { id: 'pin_missing', label: `পিন বাকি (${toBanglaDigits(pinStats.missingCount)})` },
-                      { id: 'pin_active', label: `পিন সক্রিয় (${toBanglaDigits(pinStats.activeCount)})` },
                       ...(pinStats.lockedCount > 0 || memberFilter === 'pin_locked'
                         ? [{ id: 'pin_locked' as const, label: `লক (${toBanglaDigits(pinStats.lockedCount)})` }]
                         : []),
@@ -6101,17 +6087,9 @@ export function AdminConsole({
                             <span className={`px-1.5 py-0.5 text-[10px] font-semibold border rounded ${userType.toneClass}`}>
                               {userType.label}
                             </span>
-                            {m.pinLockedUntil ? (
+                            {m.pinLockedUntil && (
                               <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200 rounded">
-                                <Lock className="w-2.5 h-2.5" /> পিন লক
-                              </span>
-                            ) : m.hasPin ? (
-                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium bg-emerald-50 text-[#0B5D38] border border-emerald-200 rounded">
-                                <KeyRound className="w-2.5 h-2.5" /> পিন আছে
-                              </span>
-                            ) : (
-                              <span className="px-1.5 py-0.5 text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200 rounded">
-                                পিন বাকি
+                                <Lock className="w-2.5 h-2.5" /> লক
                               </span>
                             )}
                           </div>
@@ -6286,17 +6264,9 @@ export function AdminConsole({
                                     <span className={`px-1.5 py-0.5 text-[10px] font-semibold border rounded ${userType.toneClass}`}>
                                       {userType.label}
                                     </span>
-                                    {m.pinLockedUntil ? (
+                                    {m.pinLockedUntil && (
                                       <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200 rounded">
-                                        <Lock className="w-2.5 h-2.5" /> পিন লক
-                                      </span>
-                                    ) : m.hasPin ? (
-                                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium bg-emerald-50 text-[#0B5D38] border border-emerald-200 rounded">
-                                        <KeyRound className="w-2.5 h-2.5" /> পিন আছে
-                                      </span>
-                                    ) : (
-                                      <span className="px-1.5 py-0.5 text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200 rounded">
-                                        পিন বাকি
+                                        <Lock className="w-2.5 h-2.5" /> লক
                                       </span>
                                     )}
                                   </div>
@@ -6952,35 +6922,9 @@ export function AdminConsole({
                             <Edit3 className="w-3.5 h-3.5" />
                             এডিট ও ছবি
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleResetInvestorCreds(inv)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
-                            title={
-                              inv.pinIssuedAt
-                                ? `সর্বশেষ সেট: ${new Date(inv.pinIssuedAt).toLocaleDateString('bn-BD')}${inv.pinIssuedBy ? ` (${inv.pinIssuedBy})` : ''}`
-                                : 'নতুন পাসওয়ার্ড তৈরি করুন'
-                            }
-                          >
-                            <KeyRound className="w-3.5 h-3.5" />
-                            {inv.hasPassword ? 'নতুন পাসওয়ার্ড দিন' : 'পাসওয়ার্ড সেট'}
-                          </button>
                         </>
                       )}
                     </div>
-                    {isAdminAccess && (inv.hasPassword || inv.pinIssuedAt) && (
-                      <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-0.5 pt-1">
-                        <span className="text-[#0B5D38] font-medium">
-                          লগইন পাসওয়ার্ড: {inv.hasPassword ? 'চালু আছে' : 'সেট করা হয়নি'}
-                        </span>
-                        {inv.pinIssuedAt && (
-                          <span>
-                            সর্বশেষ দেওয়া হয়েছে: {new Date(inv.pinIssuedAt).toLocaleDateString('bn-BD')}
-                            {inv.pinIssuedBy ? ` · ${inv.pinIssuedBy}` : ''}
-                          </span>
-                        )}
-                      </div>
-                    )}
                   </div>
                 ))}
               </div>
@@ -7745,6 +7689,21 @@ export function AdminConsole({
                     <Download className="w-4 h-4" />
                     Excel/CSV ডাউনলোড
                   </button>
+                  {isAdminAccess && (
+                    <button
+                      type="button"
+                      onClick={handleDownloadBackup}
+                      title={
+                        lastBackupAt
+                          ? `সর্বশেষ ব্যাকআপ: ${formatBanglaDateTime(lastBackupAt)}`
+                          : 'এখনো কোনো ব্যাকআপ নেওয়া হয়নি'
+                      }
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#0B5D38] bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 rounded-lg whitespace-nowrap"
+                    >
+                      <Database className="w-4 h-4" />
+                      অফিস ব্যাকআপ (JSON)
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => window.print()}
@@ -7758,7 +7717,7 @@ export function AdminConsole({
 
               {/* Report Filter Switcher & Controls */}
               <div className="no-print bg-white border border-slate-200 rounded-xl p-3 space-y-3">
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-nowrap overflow-x-auto sm:flex-wrap items-center gap-1.5 pb-0.5">
                   {(
                     [
                       { id: 'all', label: `সমন্বিত পূর্ণ রিপোর্ট (${toBanglaDigits(members.length)} জন)` },
@@ -7847,7 +7806,7 @@ export function AdminConsole({
                         type="month"
                         value={lockMonthInput}
                         onChange={(e) => e.target.value && setLockMonthInput(e.target.value)}
-                        className="px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                        className="px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-mono min-w-[145px]"
                       />
                     </div>
                     <div className="flex-1 min-w-[200px]">
@@ -12997,11 +12956,15 @@ export function AdminConsole({
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleResetInvestorCreds(detailInvestor)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100"
+                          onClick={() => {
+                            setDetailInvestor(null);
+                            setCredSheetTab('investors');
+                            setCredSheetOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-[#0B5D38] bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100"
                         >
-                          <KeyRound className="w-3.5 h-3.5" />
-                          পাসওয়ার্ড
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          পাসওয়ার্ড শীট
                         </button>
                       </>
                     )}
