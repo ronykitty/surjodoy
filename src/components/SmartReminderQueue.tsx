@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Bell, Check, CheckCircle2, Copy, MessageCircle, Phone, Receipt, Send } from 'lucide-react';
 import { formatBDT, formatBanglaDate, toBanglaDigits } from '../lib/bijoy';
 import { buildInstallmentReminderWhatsAppUrl, getNextDueCountdown } from '../lib/installmentReminder';
+import { getCallableBdPhone } from '../lib/phone';
 import { ReceiptShareData, shareReceiptViaWhatsApp } from '../lib/receiptShare';
 import { InstallmentRecord, LoanRecord, MemberRecord } from '../types';
 
@@ -185,6 +186,11 @@ export function SmartReminderQueue({ members, onOpenMember }: SmartReminderQueue
   };
 
   const handleSendReceiptRow = async (row: TodayReceiptRow) => {
+    const callablePhone = getCallableBdPhone(row.member.phone);
+    if (!callablePhone) {
+      setQueueFeedback(`${row.member.name} এর মোবাইল নম্বর যুক্ত নেই — প্রোফাইল থেকে ১১ ডিজিটের নম্বর যোগ করুন।`);
+      return;
+    }
     setSendingReceiptId(row.installment.id);
     setQueueFeedback('');
     try {
@@ -207,8 +213,12 @@ export function SmartReminderQueue({ members, onOpenMember }: SmartReminderQueue
       ? todayReceipts.filter((r) => Boolean(receiptSentMap[String(r.installment.id)])).length
       : reminderRows.filter((r) => Boolean(remindedMap[String(r.loan.id)])).length;
 
-  const nextUnsentReminder = reminderRows.find((r) => !remindedMap[String(r.loan.id)]);
-  const nextUnsentReceipt = todayReceipts.find((r) => !receiptSentMap[String(r.installment.id)]);
+  const nextUnsentReminder = reminderRows.find(
+    (r) => !remindedMap[String(r.loan.id)] && Boolean(getCallableBdPhone(r.member.phone))
+  );
+  const nextUnsentReceipt = todayReceipts.find(
+    (r) => !receiptSentMap[String(r.installment.id)] && Boolean(getCallableBdPhone(r.member.phone))
+  );
 
   const handleSendNext = async () => {
     if (queueTab === 'receipts') {
@@ -227,6 +237,7 @@ export function SmartReminderQueue({ members, onOpenMember }: SmartReminderQueue
       remainingAmount: nextUnsentReminder.due,
       status: nextUnsentReminder.loan.status,
     });
+    if (!waUrl) return;
     markReminded(nextUnsentReminder.loan.id, true);
     window.open(waUrl, '_blank', 'noopener,noreferrer');
     setQueueFeedback(
@@ -528,30 +539,53 @@ export function SmartReminderQueue({ members, onOpenMember }: SmartReminderQueue
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <a
-                          href={`tel:${row.member.phone}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100"
-                        >
-                          <Phone className="w-3 h-3 text-[#0B5D38]" />
-                          কল
-                        </a>
-                        <button
-                          type="button"
-                          disabled={isSending}
-                          onClick={() => handleSendReceiptRow(row)}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg transition-colors disabled:opacity-60 ${
-                            isSent
-                              ? 'bg-emerald-100 text-[#0B5D38] border border-emerald-300 hover:bg-emerald-200'
-                              : 'bg-[#0B5D38] text-white hover:bg-[#074227]'
-                          }`}
-                        >
-                          <Receipt className="w-3 h-3" />
-                          {isSending
-                            ? 'তৈরি হচ্ছে...'
-                            : isSent
-                            ? 'পুনরায় পাঠান'
-                            : 'রিসিপ্ট ছবি + WhatsApp'}
-                        </button>
+                        {getCallableBdPhone(row.member.phone) ? (
+                          <>
+                            <a
+                              href={`tel:${getCallableBdPhone(row.member.phone)}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100"
+                            >
+                              <Phone className="w-3 h-3 text-[#0B5D38]" />
+                              কল
+                            </a>
+                            <button
+                              type="button"
+                              disabled={isSending}
+                              onClick={() => handleSendReceiptRow(row)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg transition-colors disabled:opacity-60 ${
+                                isSent
+                                  ? 'bg-emerald-100 text-[#0B5D38] border border-emerald-300 hover:bg-emerald-200'
+                                  : 'bg-[#0B5D38] text-white hover:bg-[#074227]'
+                              }`}
+                            >
+                              <Receipt className="w-3 h-3" />
+                              {isSending
+                                ? 'তৈরি হচ্ছে...'
+                                : isSent
+                                ? 'পুনরায় পাঠান'
+                                : 'রিসিপ্ট ছবি + WhatsApp'}
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <span
+                              title="মোবাইল নম্বর যুক্ত নেই"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-lg cursor-not-allowed"
+                            >
+                              <Phone className="w-3 h-3" />
+                              নম্বর নেই
+                            </span>
+                            <button
+                              type="button"
+                              disabled
+                              title="রিসিপ্ট পাঠাতে প্রোফাইল থেকে ১১ ডিজিটের মোবাইল নম্বর যোগ করুন"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-lg cursor-not-allowed"
+                            >
+                              <Receipt className="w-3 h-3" />
+                              WhatsApp (নম্বর নেই)
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   );
@@ -649,27 +683,50 @@ export function SmartReminderQueue({ members, onOpenMember }: SmartReminderQueue
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <a
-                        href={`tel:${member.phone}`}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100"
-                      >
-                        <Phone className="w-3 h-3 text-[#0B5D38]" />
-                        কল
-                      </a>
-                      <a
-                        href={waUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => markReminded(loan.id, true)}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg transition-colors ${
-                          isSent
-                            ? 'bg-emerald-100 text-[#0B5D38] border border-emerald-300 hover:bg-emerald-200'
-                            : 'bg-[#0B5D38] text-white hover:bg-[#074227]'
-                        }`}
-                      >
-                        <MessageCircle className="w-3 h-3" />
-                        {isSent ? 'পুনরায় পাঠান' : 'WhatsApp পাঠান'}
-                      </a>
+                      {getCallableBdPhone(member.phone) && waUrl ? (
+                        <>
+                          <a
+                            href={`tel:${getCallableBdPhone(member.phone)}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100"
+                          >
+                            <Phone className="w-3 h-3 text-[#0B5D38]" />
+                            কল
+                          </a>
+                          <a
+                            href={waUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => markReminded(loan.id, true)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-lg transition-colors ${
+                              isSent
+                                ? 'bg-emerald-100 text-[#0B5D38] border border-emerald-300 hover:bg-emerald-200'
+                                : 'bg-[#0B5D38] text-white hover:bg-[#074227]'
+                            }`}
+                          >
+                            <MessageCircle className="w-3 h-3" />
+                            {isSent ? 'পুনরায় পাঠান' : 'WhatsApp পাঠান'}
+                          </a>
+                        </>
+                      ) : (
+                        <>
+                          <span
+                            title="মোবাইল নম্বর যুক্ত নেই"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-lg cursor-not-allowed"
+                          >
+                            <Phone className="w-3 h-3" />
+                            নম্বর নেই
+                          </span>
+                          <button
+                            type="button"
+                            disabled
+                            title="WhatsApp পাঠাতে প্রোফাইল থেকে ১১ ডিজিটের মোবাইল নম্বর যোগ করুন"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-lg cursor-not-allowed"
+                          >
+                            <MessageCircle className="w-3 h-3" />
+                            WhatsApp (নম্বর নেই)
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 );

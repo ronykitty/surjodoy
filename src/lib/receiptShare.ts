@@ -1,4 +1,5 @@
 import { formatBDT, formatBanglaDate, toBanglaDigits } from './bijoy';
+import { getCallableBdPhone } from './phone';
 
 export interface ReceiptShareData {
   receiptNo: string;
@@ -30,11 +31,8 @@ const METHOD_BN: Record<string, string> = {
 };
 
 export function toBdWhatsAppDigits(phone: string): string {
-  const digits = String(phone || '').replace(/\D/g, '');
-  if (!digits) return '';
-  if (digits.startsWith('88')) return digits;
-  if (digits.startsWith('0')) return `88${digits}`;
-  return `88${digits}`;
+  const clean = getCallableBdPhone(phone);
+  return clean ? `88${clean}` : '';
 }
 
 export function buildReceiptShareText(d: ReceiptShareData): string {

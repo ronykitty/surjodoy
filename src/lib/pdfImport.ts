@@ -1,5 +1,6 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import { convertBijoyToUnicode, isLikelyBijoyText, normalizeBanglaDigits } from './bijoy';
+import { isValidBdPhone, normalizeBdPhone } from './phone';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -120,7 +121,7 @@ export function parseLedgerTextToRows(rawText: string, forceBijoyConversion = fa
     rows.push({
       memberNo,
       name,
-      phone: phone || '01700000000',
+      phone: isValidBdPhone(phone) ? normalizeBdPhone(phone) : '',
       address,
       principalAmount,
       totalPayable,

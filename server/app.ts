@@ -23,6 +23,31 @@ import {
 } from './db.ts';
 import { DEFAULT_SITE_CONTENT, type SiteContent } from './siteContent.ts';
 
+const BD_PHONE_ERROR_BN =
+  'সঠিক ১১ ডিজিটের বাংলাদেশী মোবাইল নম্বর দিন (013, 014, 015, 016, 017, 018 বা 019 দিয়ে শুরু)।';
+
+const BN_TO_EN_DIGITS: Record<string, string> = {
+  '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4',
+  '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9',
+};
+
+function normalizeBdPhone(raw: string | null | undefined): string {
+  const ascii = String(raw || '').replace(/[০-৯]/g, (d) => BN_TO_EN_DIGITS[d] ?? d);
+  let digits = ascii.replace(/\D/g, '');
+  if (digits.startsWith('8801') && digits.length === 13) digits = digits.slice(2);
+  else if (digits.startsWith('88') && digits.length === 13) digits = digits.slice(2);
+  return digits;
+}
+
+function isPlaceholderBdPhone(raw: string | null | undefined): boolean {
+  return /^01700000\d{3}$/.test(normalizeBdPhone(raw));
+}
+
+function isValidBdPhone(raw: string | null | undefined): boolean {
+  const digits = normalizeBdPhone(raw);
+  return /^01[3-9]\d{8}$/.test(digits) && !isPlaceholderBdPhone(digits);
+}
+
 const SESSION_SECRET =
   process.env.SESSION_SECRET ||
   (process.env.POSTGRES_URL || process.env.DATABASE_URL || process.env.VERCEL_PROJECT_ID
@@ -1421,7 +1446,18 @@ export function createApiApp(): express.Express {
       }
 
       const nextEmail = email !== undefined ? email.trim() : current.email;
-      const nextPhone = phone !== undefined ? phone.trim() : current.phone;
+      let nextPhone = current.phone;
+      if (phone !== undefined) {
+        const trimmed = phone.trim();
+        if (!trimmed) {
+          nextPhone = '';
+        } else if (!isValidBdPhone(trimmed)) {
+          res.status(400).json({ error: BD_PHONE_ERROR_BN });
+          return;
+        } else {
+          nextPhone = normalizeBdPhone(trimmed);
+        }
+      }
       const nextPhoto = photoUrl !== undefined ? photoUrl.trim() : current.photo_url;
       const nextName = fullName !== undefined && fullName.trim() ? fullName.trim() : current.full_name;
 
@@ -1443,27 +1479,49 @@ export function createApiApp(): express.Express {
         ]);
       }
 
-      if (current.role === 'member' || current.phone || current.username) {
-        await dbRun(
-          `UPDATE members
-           SET email = ?,
-               phone = COALESCE(NULLIF(?, ''), phone),
-               photo_url = ?,
-               name = COALESCE(NULLIF(?, ''), name),
-               address = COALESCE(NULLIF(?, ''), address),
-               occupation = COALESCE(NULLIF(?, ''), occupation)
-           WHERE UPPER(member_no) = UPPER(?) OR (phone != '' AND phone = ?)`,
-          [
-            nextEmail || '',
-            nextPhone || '',
-            nextPhoto || '',
-            nextName || '',
-            address?.trim() || '',
-            occupation?.trim() || '',
-            current.username || '__none__',
-            current.phone || '__none__',
-          ]
-        );
+      if (current.role === 'member') {
+        const memberPhoneVal = phone !== undefined ? nextPhone || '' : null;
+        if (current.username) {
+          await dbRun(
+            `UPDATE members
+             SET email = ?,
+                 phone = COALESCE(?, phone),
+                 photo_url = ?,
+                 name = COALESCE(NULLIF(?, ''), name),
+                 address = COALESCE(NULLIF(?, ''), address),
+                 occupation = COALESCE(NULLIF(?, ''), occupation)
+             WHERE UPPER(member_no) = UPPER(?)`,
+            [
+              nextEmail || '',
+              memberPhoneVal,
+              nextPhoto || '',
+              nextName || '',
+              address?.trim() || '',
+              occupation?.trim() || '',
+              current.username,
+            ]
+          );
+        } else if (current.phone) {
+          await dbRun(
+            `UPDATE members
+             SET email = ?,
+                 phone = COALESCE(?, phone),
+                 photo_url = ?,
+                 name = COALESCE(NULLIF(?, ''), name),
+                 address = COALESCE(NULLIF(?, ''), address),
+                 occupation = COALESCE(NULLIF(?, ''), occupation)
+             WHERE phone != '' AND phone = ?`,
+            [
+              nextEmail || '',
+              memberPhoneVal,
+              nextPhoto || '',
+              nextName || '',
+              address?.trim() || '',
+              occupation?.trim() || '',
+              current.phone,
+            ]
+          );
+        }
       }
 
       await logAudit({
@@ -2827,10 +2885,17 @@ export function createApiApp(): express.Express {
         };
       };
 
-      if (!name?.trim() || !phone?.trim()) {
-        res.status(400).json({ error: 'গ্রাহকের নাম এবং মোবাইল নম্বর আবশ্যক।' });
+      if (!name?.trim()) {
+        res.status(400).json({ error: 'গ্রাহকের নাম আবশ্যক।' });
         return;
       }
+
+      const rawPhone = phone?.trim() || '';
+      if (rawPhone && !isValidBdPhone(rawPhone)) {
+        res.status(400).json({ error: BD_PHONE_ERROR_BN });
+        return;
+      }
+      const cleanPhone = rawPhone ? normalizeBdPhone(rawPhone) : '';
 
       const assignedNo = memberNo?.trim() ? memberNo.trim().toUpperCase() : await generateMemberNo();
       const existing = await dbGet<{ id: number }>('SELECT id FROM members WHERE UPPER(member_no) = UPPER(?)', [assignedNo]);
@@ -2847,7 +2912,7 @@ export function createApiApp(): express.Express {
           assignedNo,
           name.trim(),
           fatherOrHusband?.trim() || '',
-          phone.trim(),
+          cleanPhone,
           email?.trim() || '',
           nid?.trim() || '',
           nidDocUrl?.trim() || '',
@@ -3087,9 +3152,20 @@ export function createApiApp(): express.Express {
       }
 
       const nextName = name !== undefined ? name.trim() : existing.name;
-      const nextPhone = phone !== undefined ? phone.trim() : existing.phone;
-      if (!nextName || !nextPhone) {
-        res.status(400).json({ error: 'গ্রাহকের নাম ও মোবাইল নম্বর আবশ্যক।' });
+      let nextPhone = existing.phone;
+      if (phone !== undefined) {
+        const trimmed = phone.trim();
+        if (!trimmed) {
+          nextPhone = '';
+        } else if (!isValidBdPhone(trimmed)) {
+          res.status(400).json({ error: BD_PHONE_ERROR_BN });
+          return;
+        } else {
+          nextPhone = normalizeBdPhone(trimmed);
+        }
+      }
+      if (!nextName) {
+        res.status(400).json({ error: 'গ্রাহকের নাম আবশ্যক।' });
         return;
       }
 
@@ -5603,7 +5679,7 @@ export function createApiApp(): express.Express {
             [
               memberNo,
               row.name.trim(),
-              row.phone?.trim() || '01700000000',
+              isValidBdPhone(row.phone) ? normalizeBdPhone(row.phone) : '',
               row.address?.trim() || '',
               'active',
               today,

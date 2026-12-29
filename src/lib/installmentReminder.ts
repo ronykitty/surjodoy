@@ -1,4 +1,5 @@
 import { formatBDT, formatBanglaDate, toBanglaDigits } from './bijoy';
+import { getCallableBdPhone } from './phone';
 
 export interface DueCountdownInfo {
   diffDays: number | null;
@@ -62,8 +63,9 @@ export function buildInstallmentReminderWhatsAppUrl(params: {
   remainingAmount: number;
   status?: string;
 }): string {
-  const cleanPhone = String(params.phone || '').replace(/\D/g, '');
-  const bdPhone = cleanPhone.startsWith('88') ? cleanPhone : `88${cleanPhone}`;
+  const cleanPhone = getCallableBdPhone(params.phone);
+  if (!cleanPhone) return '';
+  const bdPhone = `88${cleanPhone}`;
   const countdown = getNextDueCountdown(params.nextDueDate, params.status);
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const trackUrl = origin ? `${origin}/?track=${encodeURIComponent(params.memberNo)}` : '';

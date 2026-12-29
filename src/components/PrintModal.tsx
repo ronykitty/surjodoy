@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Download, Printer, Share2, X } from 'lucide-react';
+import { Download, MessageSquare, Printer, Share2, X } from 'lucide-react';
 import { formatBDT, formatBanglaDate, formatBanglaDateTime, toBanglaDigits } from '../lib/bijoy';
 import { downloadReceiptPng, shareReceiptViaWhatsApp, type ReceiptShareData } from '../lib/receiptShare';
+import { formatSmsUrl, formatWhatsAppUrl, getCallableBdPhone } from '../lib/phone';
 import { InstallmentRecord, LoanRecord, MemberRecord } from '../types';
 import { AvatarImg } from './AvatarImg';
 import { PaidDueSeal, SurjodoyAutoSeal } from './OfficialSeal';
@@ -69,8 +70,7 @@ export function PrintModal({
   const totalPassbookPaid = loansForPassbook.reduce((s, l) => s + Number(l.paid_amount || 0), 0);
   const totalPassbookDue = Math.max(0, totalPassbookPayable - totalPassbookPaid);
 
-  const cleanPhone = (data.member.phone || '').replace(/\D/g, '');
-  const bdPhone = cleanPhone.startsWith('88') ? cleanPhone : `88${cleanPhone}`;
+  const callablePhone = getCallableBdPhone(data.member.phone);
   const whatsappLines = [
     `*সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প*`,
     `"নতুন দিনের স্বপ্ন, আপনার পাশে আমরা"`,
@@ -86,7 +86,18 @@ export function PrintModal({
   ]
     .filter(Boolean)
     .join('\n');
-  const whatsappShareUrl = `https://wa.me/${bdPhone}?text=${encodeURIComponent(whatsappLines)}`;
+  const whatsappShareUrl = formatWhatsAppUrl(callablePhone, whatsappLines);
+  const smsText = [
+    `সূর্যোদয় ক্ষুদ্রঋণ: ${data.member.name} (${data.member.member_no})`,
+    data.installment
+      ? `রসিদ ${data.installment.receipt_no}, কিস্তি ${toBanglaDigits(data.installment.installment_no)}, জমা ${formatBDT(data.installment.amount)}`
+      : '',
+    data.loan ? `অবশিষ্ট বকেয়া ${formatBDT(remaining)}` : '',
+    `লিংক: ${trackUrl}`,
+  ]
+    .filter(Boolean)
+    .join('. ');
+  const smsShareUrl = formatSmsUrl(callablePhone, smsText);
   const receiptSharePayload: ReceiptShareData | null =
     data.installment && data.loan
       ? {
@@ -111,6 +122,7 @@ export function PrintModal({
       : null;
 
   const handleSmartWhatsAppShare = async () => {
+    if (!callablePhone) return;
     if (!receiptSharePayload) {
       window.open(whatsappShareUrl, '_blank', 'noopener,noreferrer');
       return;
@@ -222,13 +234,36 @@ export function PrintModal({
             )}
             <button
               type="button"
-              disabled={sharingReceipt}
+              disabled={sharingReceipt || !callablePhone}
               onClick={handleSmartWhatsAppShare}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-emerald-950 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+              title={callablePhone ? 'হোয়াটসঅ্যাপে রসিদ পাঠান' : 'সদস্যের বৈধ মোবাইল নম্বর যুক্ত নেই'}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                callablePhone
+                  ? 'text-emerald-950 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 disabled:opacity-60'
+                  : 'text-slate-400 bg-slate-100 border border-slate-200 cursor-not-allowed'
+              }`}
             >
               <Share2 className="w-3.5 h-3.5" />
-              {sharingReceipt ? 'তৈরি হচ্ছে...' : 'হোয়াটসঅ্যাপ শেয়ার'}
+              {!callablePhone ? 'WhatsApp (নম্বর নেই)' : sharingReceipt ? 'তৈরি হচ্ছে...' : 'হোয়াটসঅ্যাপ শেয়ার'}
             </button>
+            {smsShareUrl ? (
+              <a
+                href={smsShareUrl}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-sky-900 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                title="মোবাইল SMS-এ রসিদ পাঠান"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                SMS পাঠান
+              </a>
+            ) : (
+              <span
+                title="সদস্যের বৈধ মোবাইল নম্বর যুক্ত নেই"
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-lg whitespace-nowrap shrink-0 cursor-not-allowed"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                SMS (নম্বর নেই)
+              </span>
+            )}
             <button
               type="button"
               onClick={() => window.print()}
@@ -247,6 +282,25 @@ export function PrintModal({
             </button>
           </div>
         </div>
+        {data.installment && !shareHint && (
+          <div
+            className={`no-print px-4 py-2 border-b text-[11px] font-medium text-center ${
+              callablePhone
+                ? 'bg-emerald-50/90 border-emerald-200 text-emerald-900'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            {callablePhone ? (
+              <>
+                কিস্তির রসিদ তৈরি হয়েছে — ভুল বোঝাবুঝি এড়াতে এখনই <strong>হোয়াটসঅ্যাপ</strong> বা <strong>SMS</strong>-এ গ্রাহককে পাঠিয়ে দিন।
+              </>
+            ) : (
+              <>
+                এই সদস্যের মোবাইল নম্বর যুক্ত নেই — WhatsApp বা SMS রসিদ পাঠাতে প্রোফাইল থেকে ১১ ডিজিটের নম্বর যোগ করুন।
+              </>
+            )}
+          </div>
+        )}
         {shareHint && (
           <div className="no-print px-4 py-2 bg-emerald-50 border-b border-emerald-200 text-[11px] font-semibold text-[#0B5D38] text-center">
             {shareHint}
@@ -282,7 +336,7 @@ export function PrintModal({
                 </div>
                 <div className="flex justify-between">
                   <span>মোবাইল:</span>
-                  <span>{toBanglaDigits(data.member.phone)}</span>
+                  <span>{callablePhone ? toBanglaDigits(callablePhone) : 'যুক্ত নেই'}</span>
                 </div>
                 {data.loan && (
                   <>
@@ -426,7 +480,7 @@ export function PrintModal({
                   <div>
                     <div className="text-slate-500">মোবাইল নম্বর</div>
                     <div className="font-mono tabular-nums font-semibold text-slate-900 mt-0.5">
-                      {toBanglaDigits(data.member.phone)}
+                      {callablePhone ? toBanglaDigits(callablePhone) : '—'}
                     </div>
                   </div>
                   <div>
@@ -578,7 +632,9 @@ export function PrintModal({
                   </div>
                   <div>
                     <div className="text-slate-500">মোবাইল নম্বর</div>
-                    <div className="font-mono font-semibold text-slate-900">{toBanglaDigits(data.member.phone)}</div>
+                    <div className="font-mono font-semibold text-slate-900">
+                      {callablePhone ? toBanglaDigits(callablePhone) : '—'}
+                    </div>
                   </div>
                   <div>
                     <div className="text-slate-500">NID নম্বর</div>

@@ -18,6 +18,7 @@ import {
 import { formatBDT, formatBanglaDate, toBanglaDigits } from '../lib/bijoy';
 import { compressImageToDataUrl } from '../lib/imageUpload';
 import { getNextDueCountdown } from '../lib/installmentReminder';
+import { BD_PHONE_ERROR_BN, getCallableBdPhone, isValidBdPhone, normalizeBdPhone } from '../lib/phone';
 import {
   AuthUser,
   InstallmentRecord,
@@ -234,6 +235,12 @@ export function MemberPortal({
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedPhone = profileForm.phone.trim();
+    if (trimmedPhone && !isValidBdPhone(trimmedPhone)) {
+      setProfileMsg(BD_PHONE_ERROR_BN);
+      return;
+    }
+    const normalizedPhone = trimmedPhone ? normalizeBdPhone(trimmedPhone) : '';
     setSavingProfile(true);
     setProfileMsg('');
     try {
@@ -243,10 +250,11 @@ export function MemberPortal({
           'Content-Type': 'application/json',
           Authorization: `Bearer ${authToken}`,
         },
-        body: JSON.stringify(profileForm),
+        body: JSON.stringify({ ...profileForm, phone: normalizedPhone }),
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok) {
+        setProfileForm((prev) => ({ ...prev, phone: normalizedPhone }));
         setProfileMsg('আপনার প্রোফাইল তথ্য সংরক্ষণ করা হয়েছে।');
         onUserUpdated?.({ photoUrl: json.photoUrl || profileForm.photoUrl });
         loadDashboard();
@@ -513,8 +521,38 @@ export function MemberPortal({
               </div>
             </div>
 
+            {!getCallableBdPhone(member.phone) && (
+              <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950">
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    আপনার মোবাইল নম্বর যুক্ত নেই — SMS ও WhatsApp রসিদ পেতে ১১ ডিজিটের সঠিক বাংলাদেশী নম্বর (013–019) যোগ করুন।
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const el = document.getElementById('member-phone-input');
+                    if (el) {
+                      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      window.setTimeout(() => el.focus(), 250);
+                    }
+                  }}
+                  className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg whitespace-nowrap shrink-0"
+                >
+                  নম্বর যোগ করুন
+                </button>
+              </div>
+            )}
+
             {profileMsg && (
-              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-semibold text-[#0B5D38]">
+              <div
+                className={`p-3 border rounded-lg text-xs font-semibold ${
+                  profileMsg.includes('সঠিক ১১ ডিজিটের') || profileMsg.includes('যায়নি')
+                    ? 'bg-red-50 border-red-200 text-red-700'
+                    : 'bg-emerald-50 border-emerald-200 text-[#0B5D38]'
+                }`}
+              >
                 {profileMsg}
               </div>
             )}
@@ -951,13 +989,22 @@ export function MemberPortal({
                 <h3 className="text-base font-bold text-slate-900">ব্যক্তিগত তথ্য ও প্রোফাইল ছবি হালনাগাদ</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-slate-600 mb-1">মোবাইল নম্বর</label>
+                    <label htmlFor="member-phone-input" className="block text-slate-600 mb-1">
+                      মোবাইল নম্বর (১১ ডিজিট · বাংলাদেশ)
+                    </label>
                     <input
-                      type="text"
+                      id="member-phone-input"
+                      type="tel"
+                      inputMode="tel"
+                      maxLength={14}
+                      placeholder="017XXXXXXXX"
                       value={profileForm.phone}
                       onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
                     />
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      013, 014, 015, 016, 017, 018 বা 019 দিয়ে শুরু সঠিক ১১ ডিজিটের নম্বর।
+                    </p>
                   </div>
                   <div>
                     <label className="block text-slate-600 mb-1">ইমেইল ঠিকানা</label>
@@ -1226,7 +1273,13 @@ export function MemberPortal({
 
       {printData && <PrintModal data={printData} onClose={() => setPrintData(null)} />}
       {nocLoan && member && (
-        <LoanClearanceModal member={member} loan={nocLoan} onClose={() => setNocLoan(null)} />
+        <LoanClearanceModal
+          member={member}
+          loan={nocLoan}
+          installments={installments}
+          totalClosedLoansCount={loans.filter((l) => l.status === 'closed').length}
+          onClose={() => setNocLoan(null)}
+        />
       )}
     </div>
   );

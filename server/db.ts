@@ -882,7 +882,7 @@ async function initPostgresSchemaAndSeed(): Promise<boolean> {
       [
         'burhanuddinrony@gmail.com',
         'burhanuddinrony',
-        '01700000000',
+        '',
         hashedEnvSuper,
         'বোরহান উদ্দিন রনি',
         '/src/assets/images/investor_portrait_male_1_1795846315893.jpg',
@@ -1595,7 +1595,7 @@ function initSqliteSchemaAndSeed(): void {
     `).run(
       'burhanuddinrony@gmail.com',
       'burhanuddinrony',
-      '01700000000',
+      '',
       defaultSuperPass,
       'বোরহান উদ্দিন রনি',
       '/src/assets/images/investor_portrait_male_1_1795846315893.jpg',
@@ -1993,6 +1993,10 @@ async function runIdempotentDataRepairs(): Promise<void> {
        '/src/assets/images/investor_portrait_male_1_1795846315893.jpg'
      )`
   );
+
+  // 2B. Clear auto-generated placeholder phone numbers (01700000000 - 01700000999) without touching real numbers
+  await dbRun(`UPDATE members SET phone = '' WHERE LENGTH(phone) = 11 AND phone LIKE '01700000___'`);
+  await dbRun(`UPDATE users SET phone = '' WHERE LENGTH(phone) = 11 AND phone LIKE '01700000___'`);
 
   // 3. Repair any Bijoy-corrupted strings in existing other_ledger, members, and loans tables
   const otherRows = await dbAll<{ id: number; entry_month: string; description: string }>(

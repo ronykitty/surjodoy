@@ -67,6 +67,13 @@ import {
 import { CLIENT_DEFAULT_SITE_CONTENT } from '../lib/defaultSiteContent';
 import { compressImageToDataUrl } from '../lib/imageUpload';
 import { buildInstallmentReminderWhatsAppUrl, getNextDueCountdown } from '../lib/installmentReminder';
+import {
+  BD_PHONE_ERROR_BN,
+  formatWhatsAppUrl,
+  getCallableBdPhone,
+  isValidBdPhone,
+  normalizeBdPhone,
+} from '../lib/phone';
 import type { ParsedLedgerRow } from '../lib/pdfImport';
 import { SUPABASE_URL, checkSupabaseConnectivity } from '../lib/supabase';
 import {
@@ -110,9 +117,7 @@ import { QrScannerModal } from './QrScannerModal';
 import { SmartReminderQueue } from './SmartReminderQueue';
 
 function buildWhatsAppReceiptUrl(phone: string | undefined, text: string): string {
-  const digits = String(phone || '').replace(/\D/g, '');
-  const bdPhone = digits.startsWith('88') ? digits : digits ? `88${digits}` : '';
-  return `https://wa.me/${bdPhone}?text=${encodeURIComponent(text)}`;
+  return formatWhatsAppUrl(phone, text);
 }
 
 type AdminTab =
@@ -125,6 +130,7 @@ type AdminTab =
   | 'import'
   | 'reports'
   | 'audit'
+  | 'visitors'
   | 'readme'
   | 'cms'
   | 'roles'
@@ -1740,6 +1746,12 @@ export function AdminConsole({
       setModalError('অনুগ্রহ করে ড্রপডাউন থেকে কিস্তি অপারেটর নির্বাচন করুন।');
       return;
     }
+    const trimmedPhone = newMember.phone.trim();
+    if (trimmedPhone && !isValidBdPhone(trimmedPhone)) {
+      setModalError(BD_PHONE_ERROR_BN);
+      return;
+    }
+    const normalizedPhone = trimmedPhone ? normalizeBdPhone(trimmedPhone) : '';
     setSubmittingAction(true);
     try {
       const res = await fetch('/api/admin/members', {
@@ -1749,7 +1761,7 @@ export function AdminConsole({
           memberNo: newMember.memberNo,
           name: newMember.name,
           fatherOrHusband: newMember.fatherOrHusband,
-          phone: newMember.phone,
+          phone: normalizedPhone,
           nid: newMember.nid,
           nidDocUrl: newMember.nidDocUrl,
           address: newMember.address,
@@ -1934,17 +1946,23 @@ export function AdminConsole({
     e.preventDefault();
     if (!detailMember) return;
     setProfileActionMsg('');
+    const trimmedPhone = editMemberForm.phone.trim();
+    if (trimmedPhone && !isValidBdPhone(trimmedPhone)) {
+      setProfileActionMsg(BD_PHONE_ERROR_BN);
+      return;
+    }
+    const normalizedPhone = trimmedPhone ? normalizeBdPhone(trimmedPhone) : '';
     setSubmittingAction(true);
     try {
       const payload =
         editMemberForm.operatorLoanId > 0
-          ? editMemberForm
+          ? { ...editMemberForm, phone: normalizedPhone }
           : {
               memberNo: editMemberForm.memberNo,
               syncLoanCode: editMemberForm.syncLoanCode,
               name: editMemberForm.name,
               fatherOrHusband: editMemberForm.fatherOrHusband,
-              phone: editMemberForm.phone,
+              phone: normalizedPhone,
               email: editMemberForm.email,
               nid: editMemberForm.nid,
               nidDocUrl: editMemberForm.nidDocUrl,
@@ -3362,6 +3380,7 @@ export function AdminConsole({
     { id: 'ledger', label: 'আয়-ব্যয় ও সঞ্চয়', icon: Database, group: 'accounts' },
     { id: 'reports', label: 'রিপোর্ট ও প্রিন্ট', icon: FileText, group: 'accounts' },
     { id: 'import', label: 'বিজয় / PDF ইম্পোর্ট', icon: FileSpreadsheet, group: 'system' },
+    { id: 'visitors', label: 'ভিজিটর ও লগইন', icon: Eye, group: 'system' },
     { id: 'audit', label: 'কার্যবিবরণী লগ', icon: Activity, group: 'system' },
     { id: 'cms', label: 'সাইট কন্টেন্ট (CMS)', icon: Globe, group: 'system', adminOnly: true },
     { id: 'roles', label: 'টিম ও অ্যাক্সেস', icon: ShieldCheck, group: 'system', adminOnly: true },
@@ -4006,7 +4025,7 @@ export function AdminConsole({
                     ) : (
                       <div className="divide-y divide-slate-100">
                         {unpaidList.slice(0, 12).map(({ member, loan, due }) => {
-                          const cleanTel = String(member.phone || '').replace(/[^\d+]/g, '');
+                          const cleanTel = getCallableBdPhone(member.phone);
                           const isLate = loan.status === 'overdue' || getNextDueCountdown(loan.next_due_date, loan.status).level === 'overdue';
                           return (
                             <div
@@ -4037,38 +4056,55 @@ export function AdminConsole({
                                     </strong>
                                   </span>
                                   <span>তারিখ: {formatBanglaDate(loan.next_due_date)}</span>
-                                  {member.phone && <span className="font-mono">{toBanglaDigits(member.phone)}</span>}
+                                  <span className="font-mono">{cleanTel ? toBanglaDigits(cleanTel) : 'নম্বর নেই'}</span>
                                 </div>
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                                {cleanTel && (
-                                  <a
-                                    href={`tel:${cleanTel}`}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg"
-                                  >
-                                    <Phone className="w-3.5 h-3.5" />
-                                    কল
-                                  </a>
-                                )}
-                                {member.phone && (
-                                  <a
-                                    href={buildInstallmentReminderWhatsAppUrl({
-                                      memberName: member.name,
-                                      memberNo: member.member_no,
-                                      phone: member.phone,
-                                      loanCode: loan.loan_code,
-                                      installmentAmount: Number(loan.installment_amount || 0),
-                                      nextDueDate: loan.next_due_date,
-                                      remainingAmount: due,
-                                      status: loan.status,
-                                    })}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
-                                  >
-                                    <MessageCircle className="w-3.5 h-3.5" />
-                                    WhatsApp
-                                  </a>
+                                {cleanTel ? (
+                                  <>
+                                    <a
+                                      href={`tel:${cleanTel}`}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg"
+                                    >
+                                      <Phone className="w-3.5 h-3.5" />
+                                      কল
+                                    </a>
+                                    <a
+                                      href={buildInstallmentReminderWhatsAppUrl({
+                                        memberName: member.name,
+                                        memberNo: member.member_no,
+                                        phone: cleanTel,
+                                        loanCode: loan.loan_code,
+                                        installmentAmount: Number(loan.installment_amount || 0),
+                                        nextDueDate: loan.next_due_date,
+                                        remainingAmount: due,
+                                        status: loan.status,
+                                      })}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
+                                    >
+                                      <MessageCircle className="w-3.5 h-3.5" />
+                                      WhatsApp
+                                    </a>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span
+                                      title="মোবাইল নম্বর যুক্ত নেই"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-lg cursor-not-allowed"
+                                    >
+                                      <Phone className="w-3.5 h-3.5" />
+                                      কল
+                                    </span>
+                                    <span
+                                      title="WhatsApp পাঠাতে প্রোফাইল থেকে ১১ ডিজিটের নম্বর যোগ করুন"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-lg cursor-not-allowed"
+                                    >
+                                      <MessageCircle className="w-3.5 h-3.5" />
+                                      নম্বর নেই
+                                    </span>
+                                  </>
                                 )}
                                 {canMutate && (
                                   <button
@@ -4262,7 +4298,7 @@ export function AdminConsole({
                         ) : (
                           <>
                             {activeDueList.slice(0, 5).map(({ member, loan, due, countdown }) => {
-                              const cleanTel = String(member.phone || '').replace(/[^\d+]/g, '');
+                              const cleanTel = getCallableBdPhone(member.phone);
                               return (
                                 <div
                                   key={loan.id}
@@ -4308,34 +4344,51 @@ export function AdminConsole({
                                     </div>
                                   </div>
                                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                                    {cleanTel && (
-                                      <a
-                                        href={`tel:${cleanTel}`}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
-                                      >
-                                        <Phone className="w-3.5 h-3.5" />
-                                        কল
-                                      </a>
-                                    )}
-                                    {member.phone && (
-                                      <a
-                                        href={buildInstallmentReminderWhatsAppUrl({
-                                          memberName: member.name,
-                                          memberNo: member.member_no,
-                                          phone: member.phone,
-                                          loanCode: loan.loan_code,
-                                          installmentAmount: Number(loan.installment_amount || 0),
-                                          nextDueDate: loan.next_due_date,
-                                          remainingAmount: due,
-                                          status: loan.status,
-                                        })}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
-                                      >
-                                        <MessageCircle className="w-3.5 h-3.5" />
-                                        WhatsApp
-                                      </a>
+                                    {cleanTel ? (
+                                      <>
+                                        <a
+                                          href={`tel:${cleanTel}`}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+                                        >
+                                          <Phone className="w-3.5 h-3.5" />
+                                          কল
+                                        </a>
+                                        <a
+                                          href={buildInstallmentReminderWhatsAppUrl({
+                                            memberName: member.name,
+                                            memberNo: member.member_no,
+                                            phone: cleanTel,
+                                            loanCode: loan.loan_code,
+                                            installmentAmount: Number(loan.installment_amount || 0),
+                                            nextDueDate: loan.next_due_date,
+                                            remainingAmount: due,
+                                            status: loan.status,
+                                          })}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg"
+                                        >
+                                          <MessageCircle className="w-3.5 h-3.5" />
+                                          WhatsApp
+                                        </a>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span
+                                          title="মোবাইল নম্বর যুক্ত নেই"
+                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-lg cursor-not-allowed"
+                                        >
+                                          <Phone className="w-3.5 h-3.5" />
+                                          কল
+                                        </span>
+                                        <span
+                                          title="WhatsApp পাঠাতে প্রোফাইল থেকে ১১ ডিজিটের নম্বর যোগ করুন"
+                                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-lg cursor-not-allowed"
+                                        >
+                                          <MessageCircle className="w-3.5 h-3.5" />
+                                          নম্বর নেই
+                                        </span>
+                                      </>
                                     )}
                                     {canMutate && (
                                       <button
@@ -4407,7 +4460,7 @@ export function AdminConsole({
                     </div>
                   </div>
 
-                  <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between">
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-center gap-3">
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-semibold text-slate-600">গত মাসের তুলনায় আদায় (MoM)</span>
                       {overview.smartMetrics.monthOverMonthPct !== null && (
@@ -4426,7 +4479,7 @@ export function AdminConsole({
                         </span>
                       )}
                     </div>
-                    <div className="flex items-baseline justify-between gap-2 mt-2 text-xs font-num tabular-nums">
+                    <div className="flex items-baseline justify-between gap-2 text-xs font-num tabular-nums">
                       <div>
                         <span className="text-[11px] text-slate-600 block">চলতি মাস</span>
                         <strong className="text-sm text-slate-900">
@@ -4450,7 +4503,7 @@ export function AdminConsole({
                       setLedgerView('expense');
                       setActiveTab('ledger');
                     }}
-                    className={`text-left rounded-xl p-4 border dash-card-interactive flex flex-col justify-between ${
+                    className={`text-left rounded-xl p-4 border dash-card-interactive flex flex-col justify-center gap-2.5 ${
                       overview.smartMetrics.anomalyExpenses.length > 0
                         ? 'bg-amber-50/60 border-amber-300 hover:bg-amber-50'
                         : 'bg-white border-slate-200 hover:bg-slate-50'
@@ -4715,7 +4768,7 @@ export function AdminConsole({
                           নতুন ঋণ বিতরণ, কিস্তি আদায়, উদ্যোক্তা সঞ্চয় বা আয়-ব্যয় পরিবর্তনের সাথে সাথে এই নগদ ব্যালেন্স স্বয়ংক্রিয়ভাবে সমন্বিত হয়
                         </p>
                       </div>
-                      <div className={`font-mono tabular-nums text-base font-bold ${cur < 0 ? 'text-red-700' : 'text-[#0B5D38]'}`}>
+                      <div className={`font-num tabular-nums text-base font-bold ${cur < 0 ? 'text-red-700' : 'text-[#0B5D38]'}`}>
                         {cur < 0 ? '-' : ''}
                         {formatBDT(Math.abs(cur))}
                       </div>
@@ -4723,31 +4776,31 @@ export function AdminConsole({
                     <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 pt-2 border-t border-slate-100">
                       <div>
                         <div className="text-[11px] text-slate-500">(+) মূলধন ও সঞ্চয়</div>
-                        <div className="font-mono tabular-nums font-bold text-[#0B5D38] mt-0.5">+{formatBDT(cap)}</div>
+                        <div className="font-num tabular-nums font-bold text-[#0B5D38] mt-0.5">+{formatBDT(cap)}</div>
                       </div>
                       <div>
                         <div className="text-[11px] text-slate-500">(+) কিস্তি আদায়</div>
-                        <div className="font-mono tabular-nums font-bold text-[#0B5D38] mt-0.5">+{formatBDT(col)}</div>
+                        <div className="font-num tabular-nums font-bold text-[#0B5D38] mt-0.5">+{formatBDT(col)}</div>
                       </div>
                       <div>
                         <div className="text-[11px] text-slate-500">(+) অন্যান্য আয়</div>
-                        <div className="font-mono tabular-nums font-bold text-[#0B5D38] mt-0.5">+{formatBDT(inc)}</div>
+                        <div className="font-num tabular-nums font-bold text-[#0B5D38] mt-0.5">+{formatBDT(inc)}</div>
                       </div>
                       <div>
                         <div className="text-[11px] text-slate-500">(-) ঋণ বিতরণ</div>
-                        <div className="font-mono tabular-nums font-bold text-red-700 mt-0.5">-{formatBDT(disb)}</div>
+                        <div className="font-num tabular-nums font-bold text-red-700 mt-0.5">-{formatBDT(disb)}</div>
                       </div>
                       <div>
                         <div className="text-[11px] text-slate-500">(-) অন্যান্য ব্যয়</div>
-                        <div className="font-mono tabular-nums font-bold text-red-700 mt-0.5">-{formatBDT(exp)}</div>
+                        <div className="font-num tabular-nums font-bold text-red-700 mt-0.5">-{formatBDT(exp)}</div>
                       </div>
                       <div>
                         <div className="text-[11px] text-slate-500">(-) লভ্যাংশ উত্তোলন</div>
-                        <div className="font-mono tabular-nums font-bold text-red-700 mt-0.5">-{formatBDT(profW)}</div>
+                        <div className="font-num tabular-nums font-bold text-red-700 mt-0.5">-{formatBDT(profW)}</div>
                       </div>
                       <div>
                         <div className="text-[11px] text-slate-500">প্রারম্ভিক সমন্বয়</div>
-                        <div className="font-mono tabular-nums font-semibold text-slate-700 mt-0.5">
+                        <div className="font-num tabular-nums font-semibold text-slate-700 mt-0.5">
                           {openingAdj >= 0 ? '+' : '-'}
                           {formatBDT(Math.abs(openingAdj))}
                         </div>
@@ -4774,13 +4827,13 @@ export function AdminConsole({
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     <div>
                       <div className="text-slate-500">অন্যান্য আয় (ফর্ম ও চার্জ)</div>
-                      <div className="font-mono tabular-nums font-bold text-[#0B5D38] mt-0.5">
+                      <div className="font-num tabular-nums font-bold text-[#0B5D38] mt-0.5">
                         +{formatBDT(overview.summary.otherIncomeTotal || 0)}
                       </div>
                     </div>
                     <div>
                       <div className="text-slate-500">অন্যান্য ব্যয় (অফিস ও খরচ)</div>
-                      <div className="font-mono tabular-nums font-bold text-red-700 mt-0.5">
+                      <div className="font-num tabular-nums font-bold text-red-700 mt-0.5">
                         -{formatBDT(overview.summary.otherExpenseTotal || 0)}
                       </div>
                     </div>
@@ -4788,26 +4841,26 @@ export function AdminConsole({
                   <div className="pt-2.5 border-t border-slate-100 space-y-1.5 text-xs">
                     <div className="flex justify-between">
                       <span className="text-slate-600">মোট প্রজেক্টেড মুনাফা (২০% হার)</span>
-                      <span className="font-mono tabular-nums font-semibold text-slate-800">
+                      <span className="font-num tabular-nums font-semibold text-slate-800">
                         {formatBDT(overview.summary.totalProfit || 0)}
                       </span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-slate-600">সম্পন্ন ঋণের মোট মুনাফা</span>
-                      <span className="font-mono tabular-nums font-semibold text-slate-800">
+                      <span className="font-num tabular-nums font-semibold text-slate-800">
                         {formatBDT(overview.summary.closedLoansProfit || 0)}
                       </span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-slate-600">বণ্টনযোগ্য হিসাবকৃত মুনাফা</span>
-                      <span className="font-mono tabular-nums font-semibold text-slate-900">
+                      <span className="font-num tabular-nums font-semibold text-slate-900">
                         {formatBDT(overview.summary.completedProfitNote || 0)}
                       </span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-slate-600">আয়-ব্যয় খাতের নিট স্থিতি</span>
                       <span
-                        className={`font-mono tabular-nums font-bold ${
+                        className={`font-num tabular-nums font-bold ${
                           netOtherLedger >= 0 ? 'text-[#0B5D38]' : 'text-red-700'
                         }`}
                       >
@@ -4826,13 +4879,13 @@ export function AdminConsole({
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     <div>
                       <div className="text-slate-500">সম্ভাব্য কিস্তি আদায়</div>
-                      <div className="font-mono tabular-nums font-bold text-[#0B5D38] mt-0.5">
+                      <div className="font-num tabular-nums font-bold text-[#0B5D38] mt-0.5">
                         {formatBDT(overview.summary.nextMonthExpectedCollection || 0)}
                       </div>
                     </div>
                     <div>
                       <div className="text-slate-500">সম্ভাব্য ঝুঁকি (১৫%)</div>
-                      <div className="font-mono tabular-nums font-bold text-red-700 mt-0.5">
+                      <div className="font-num tabular-nums font-bold text-red-700 mt-0.5">
                         -{formatBDT(overview.summary.nextMonthEstimatedRisk || 0)}
                       </div>
                     </div>
@@ -4841,7 +4894,7 @@ export function AdminConsole({
                     <div className="flex justify-between">
                       <span className="text-slate-600">পূর্বের অবশিষ্ট নগদ (+)</span>
                       <span
-                        className={`font-mono tabular-nums font-semibold ${
+                        className={`font-num tabular-nums font-semibold ${
                           (overview.summary.currentBalance || 0) < 0 ? 'text-red-700' : 'text-slate-900'
                         }`}
                       >
@@ -4852,7 +4905,7 @@ export function AdminConsole({
                     <div className="flex justify-between">
                       <span className="text-slate-600">নতুন ঋণ বিতরণযোগ্য তহবিল</span>
                       <span
-                        className={`font-mono tabular-nums font-bold ${
+                        className={`font-num tabular-nums font-bold ${
                           (overview.summary.nextMonthLoanableAmount || 0) < 0 ? 'text-red-700' : 'text-[#F58220]'
                         }`}
                       >
@@ -4905,44 +4958,48 @@ export function AdminConsole({
                 <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
                   <CashflowChart data={overview.monthlySeries} onSelectMonth={openMonthDrilldown} />
                 </div>
-                <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-6 flex flex-col justify-between">
+                <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 sm:p-5 flex flex-col">
                   <div>
                     <h3 className="text-base font-bold text-slate-900">ঋণ পোর্টফোলিও অবস্থা</h3>
-                    <p className="text-xs text-slate-500 mt-0.5 mb-5">চলমান, পরিশোধিত এবং বকেয়া ঋণের অনুপাত (ক্লিক করলে তালিকা খুলবে)</p>
+                    <p className="text-xs text-slate-500 mt-0.5 mb-3">চলমান, পরিশোধিত এবং বকেয়া ঋণের অনুপাত (ক্লিক করলে তালিকা খুলবে)</p>
                   </div>
-                  <PortfolioDonutChart
-                    activeLoans={overview.summary.activeLoans || 0}
-                    closedLoans={overview.summary.closedLoans || 0}
-                    overdueLoans={overview.summary.overdueLoans || 0}
-                    onSelectSlice={(slice) => {
-                      setAgingBucketFilter(null);
-                      setMemberFilter(slice === 'closed' ? 'completed' : slice);
-                      setMemberPage(1);
-                      setActiveTab('members');
-                    }}
-                  />
+                  <div className="flex-1 flex items-center">
+                    <PortfolioDonutChart
+                      activeLoans={overview.summary.activeLoans || 0}
+                      closedLoans={overview.summary.closedLoans || 0}
+                      overdueLoans={overview.summary.overdueLoans || 0}
+                      onSelectSlice={(slice) => {
+                        setAgingBucketFilter(null);
+                        setMemberFilter(slice === 'closed' ? 'completed' : slice);
+                        setMemberPage(1);
+                        setActiveTab('members');
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
               )}
 
               {/* Row 3A: Smart Running Month Donut (Today) & Optional Recovery Curve Toggle (Analytics) */}
               {dashSubTab === 'today' && (
-                <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6">
-                  <div className="mb-4">
+                <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5">
+                  <div className="mb-3">
                     <h3 className="text-sm font-bold text-slate-900">রানিং মাসের কিস্তি আদায় অনুপাত</h3>
                     <p className="text-xs text-slate-500 mt-0.5">চলমান কিস্তির মধ্যে জমা বনাম বকেয়া হার</p>
                   </div>
-                  <RunningMonthDonutChart
-                    paidCount={runningMonthStats.paidLoansCount}
-                    unpaidCount={runningMonthStats.unpaidLoansCount}
-                    runningMonth={runningMonth}
-                    onSelectStatus={(st) => {
-                      setAgingBucketFilter(null);
-                      setMemberFilter(st);
-                      setMemberPage(1);
-                      setActiveTab('members');
-                    }}
-                  />
+                  <div className="max-w-2xl">
+                    <RunningMonthDonutChart
+                      paidCount={runningMonthStats.paidLoansCount}
+                      unpaidCount={runningMonthStats.unpaidLoansCount}
+                      runningMonth={runningMonth}
+                      onSelectStatus={(st) => {
+                        setAgingBucketFilter(null);
+                        setMemberFilter(st);
+                        setMemberPage(1);
+                        setActiveTab('members');
+                      }}
+                    />
+                  </div>
                 </div>
               )}
 
@@ -5220,7 +5277,7 @@ export function AdminConsole({
                               <td className="px-4 py-2.5 text-right font-num tabular-nums font-semibold text-[#0B5D38]">
                                 <div className="inline-flex items-center justify-end gap-2">
                                   <span>{formatBDT(ins.amount)}</span>
-                                  {(ins.member_phone || matchedMember?.phone) && (
+                                  {waUrl ? (
                                     <a
                                       href={waUrl}
                                       target="_blank"
@@ -5230,6 +5287,13 @@ export function AdminConsole({
                                     >
                                       <MessageCircle className="w-3.5 h-3.5" />
                                     </a>
+                                  ) : (
+                                    <span
+                                      className="p-1 rounded text-slate-300 bg-slate-50 border border-slate-200 cursor-not-allowed"
+                                      title="মোবাইল নম্বর যুক্ত নেই"
+                                    >
+                                      <MessageCircle className="w-3.5 h-3.5" />
+                                    </span>
                                   )}
                                 </div>
                               </td>
@@ -5293,8 +5357,23 @@ export function AdminConsole({
               </div>
               )}
 
-              {/* Visitor & Member Login/Activity History Card */}
-              {dashSubTab === 'analytics' && visitorAnalytics && (() => {
+            </div>
+          )}
+
+          {/* SYSTEM TAB: Visitor & Member Login/Activity History */}
+          {activeTab === 'visitors' && (
+            <div className="space-y-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">ভিজিটর ও সদস্য লগইন ইতিহাস</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  ওয়েবসাইট ভিজিটর, ডিভাইস ব্যবহার ও গ্রাহক পোর্টাল লগইনের বিস্তারিত পরিসংখ্যান
+                </p>
+              </div>
+              {!visitorAnalytics ? (
+                <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
+                  ভিজিটর পরিসংখ্যান লোড হচ্ছে অথবা এখনো কোনো ডেটা নেই।
+                </div>
+              ) : (() => {
                 const maxVisitors = Math.max(
                   1,
                   ...visitorAnalytics.dailySeries.map((d) => Math.max(d.visitors, d.memberLogins))
@@ -5360,14 +5439,14 @@ export function AdminConsole({
                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                       <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
                         <div className="text-[11px] text-[#0B5D38] font-semibold">আজকের ভিজিটর</div>
-                        <div className="text-2xl font-bold font-mono text-[#0B5D38] mt-1">
+                        <div className="text-2xl font-bold font-num tabular-nums text-[#0B5D38] mt-1">
                           {toBanglaDigits(visitorAnalytics.todayVisits)}
                         </div>
                         <div className="text-[10px] text-emerald-800/80 mt-0.5">ইউনিক ব্রাউজার</div>
                       </div>
                       <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                         <div className="text-[11px] text-slate-600 font-semibold">গত ৭ দিনের ভিজিটর</div>
-                        <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
+                        <div className="text-2xl font-bold font-num tabular-nums text-slate-900 mt-1">
                           {toBanglaDigits(visitorAnalytics.weekVisits)}
                         </div>
                         <div className="text-[10px] text-slate-500 mt-0.5">
@@ -5376,7 +5455,7 @@ export function AdminConsole({
                       </div>
                       <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                         <div className="text-[11px] text-slate-600 font-semibold">সর্বমোট ভিজিটর</div>
-                        <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
+                        <div className="text-2xl font-bold font-num tabular-nums text-slate-900 mt-1">
                           {toBanglaDigits(visitorAnalytics.totalUniqueVisitors)}
                         </div>
                         <div className="text-[10px] text-slate-500 mt-0.5">
@@ -5385,14 +5464,14 @@ export function AdminConsole({
                       </div>
                       <div className="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200">
                         <div className="text-[11px] text-sky-800 font-semibold">আজকের সদস্য লগইন</div>
-                        <div className="text-2xl font-bold font-mono text-sky-900 mt-1">
+                        <div className="text-2xl font-bold font-num tabular-nums text-sky-900 mt-1">
                           {toBanglaDigits(visitorAnalytics.todayMemberLogins)}
                         </div>
                         <div className="text-[10px] text-sky-700 mt-0.5">সদস্য পোর্টাল প্রবেশ</div>
                       </div>
                       <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 col-span-2 sm:col-span-1">
                         <div className="text-[11px] text-amber-900 font-semibold">সক্রিয় সদস্য</div>
-                        <div className="text-2xl font-bold font-mono text-amber-950 mt-1">
+                        <div className="text-2xl font-bold font-num tabular-nums text-amber-950 mt-1">
                           {toBanglaDigits(visitorAnalytics.uniqueMembersLoggedIn)}{' '}
                           <span className="text-xs font-normal text-amber-800">
                             / {toBanglaDigits(visitorAnalytics.totalMembers)}
@@ -5724,7 +5803,7 @@ export function AdminConsole({
                             rc.amount
                           )} জমা হয়েছে। রসিদ: ${rc.receiptNo}, অবশিষ্ট বকেয়া: ${formatBDT(rc.remaining)}।`
                         );
-                        return (
+                        return waUrl ? (
                           <a
                             key={rc.receiptNo}
                             href={waUrl}
@@ -5735,6 +5814,15 @@ export function AdminConsole({
                             <MessageCircle className="w-3.5 h-3.5" />
                             {rc.memberName} ({formatBDT(rc.amount)}) — WhatsApp
                           </a>
+                        ) : (
+                          <span
+                            key={rc.receiptNo}
+                            title="মোবাইল নম্বর যুক্ত নেই"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-[11px] font-semibold text-slate-400 cursor-not-allowed"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            {rc.memberName} ({formatBDT(rc.amount)}) — নম্বর নেই
+                          </span>
                         );
                       })}
                     </div>
@@ -5880,7 +5968,7 @@ export function AdminConsole({
                           note: '',
                         };
                         const cd = getNextDueCountdown(loan.next_due_date, loan.status);
-                        const cleanTel = String(member.phone || '').replace(/[^\d+]/g, '');
+                        const cleanTel = getCallableBdPhone(member.phone);
                         return (
                           <div
                             key={loan.id}
@@ -5931,10 +6019,10 @@ export function AdminConsole({
                                     className="inline-flex items-center gap-1 font-num font-semibold text-[#0B5D38]"
                                   >
                                     <Phone className="w-3 h-3" />
-                                    {toBanglaDigits(member.phone)}
+                                    {toBanglaDigits(cleanTel)}
                                   </a>
                                 ) : (
-                                  <span className="font-num">{toBanglaDigits(member.phone || '—')}</span>
+                                  <span className="text-slate-400">নম্বর নেই</span>
                                 )}
                                 <span className="text-[11px]">{member.address || '—'}</span>
                               </div>
@@ -5998,12 +6086,12 @@ export function AdminConsole({
 
                             {canMutate && (
                               <div className="flex items-center gap-2 pt-0.5">
-                                {member.phone && (
+                                {cleanTel ? (
                                   <a
                                     href={buildInstallmentReminderWhatsAppUrl({
                                       memberName: member.name,
                                       memberNo: member.member_no,
-                                      phone: member.phone,
+                                      phone: cleanTel,
                                       loanCode: loan.loan_code,
                                       installmentAmount: Number(loan.installment_amount || 0),
                                       nextDueDate: loan.next_due_date,
@@ -6017,6 +6105,14 @@ export function AdminConsole({
                                     <MessageCircle className="w-3.5 h-3.5" />
                                     রিমাইন্ডার
                                   </a>
+                                ) : (
+                                  <span
+                                    title="মোবাইল নম্বর যুক্ত নেই"
+                                    className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-lg cursor-not-allowed"
+                                  >
+                                    <MessageCircle className="w-3.5 h-3.5" />
+                                    নম্বর নেই
+                                  </span>
                                 )}
                                 <button
                                   type="button"
@@ -6161,12 +6257,12 @@ export function AdminConsole({
                                 {canMutate && (
                                   <td className="no-print px-3 py-2 text-right whitespace-nowrap">
                                     <div className="inline-flex items-center gap-1.5">
-                                      {member.phone && (
+                                      {getCallableBdPhone(member.phone) ? (
                                         <a
                                           href={buildInstallmentReminderWhatsAppUrl({
                                             memberName: member.name,
                                             memberNo: member.member_no,
-                                            phone: member.phone,
+                                            phone: getCallableBdPhone(member.phone),
                                             loanCode: loan.loan_code,
                                             installmentAmount: Number(loan.installment_amount || 0),
                                             nextDueDate: loan.next_due_date,
@@ -6181,6 +6277,14 @@ export function AdminConsole({
                                           <MessageCircle className="w-3 h-3" />
                                           রিমাইন্ডার
                                         </a>
+                                      ) : (
+                                        <span
+                                          title="মোবাইল নম্বর যুক্ত নেই"
+                                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded cursor-not-allowed"
+                                        >
+                                          <MessageCircle className="w-3 h-3" />
+                                          নম্বর নেই
+                                        </span>
                                       )}
                                       <button
                                         type="button"
@@ -6442,9 +6546,13 @@ export function AdminConsole({
                               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 font-mono mt-0.5">
                                 <span className="font-semibold text-[#0B5D38]">{m.member_no}</span>
                                 <span>·</span>
-                                <a href={`tel:${m.phone}`} className="underline decoration-slate-300">
-                                  {toBanglaDigits(m.phone)}
-                                </a>
+                                {getCallableBdPhone(m.phone) ? (
+                                  <a href={`tel:${getCallableBdPhone(m.phone)}`} className="underline decoration-slate-300">
+                                    {toBanglaDigits(getCallableBdPhone(m.phone))}
+                                  </a>
+                                ) : (
+                                  <span className="font-sans text-slate-400">নম্বর নেই</span>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -6534,6 +6642,20 @@ export function AdminConsole({
                               কিস্তি আদায়
                             </button>
                           )}
+                          {(() => {
+                            const closedLoanForNoc = (m.loans || []).find((l) => l.status === 'closed');
+                            return closedLoanForNoc ? (
+                              <button
+                                type="button"
+                                onClick={() => setNocTarget({ member: m, loan: closedLoanForNoc })}
+                                className="inline-flex items-center gap-1 py-2 px-3 text-xs font-semibold text-[#0B5D38] bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 rounded-lg whitespace-nowrap"
+                                title="ঋণ পরিশোধ ও অনাপত্তি সনদপত্র (NOC)"
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                                NOC সনদ
+                              </button>
+                            ) : null;
+                          })()}
                           <button
                             type="button"
                             onClick={() => openMemberProfile(m)}
@@ -6636,7 +6758,8 @@ export function AdminConsole({
                                     )}
                                   </div>
                                   <div className="text-[11px] text-slate-500 font-mono mt-0.5">
-                                    {m.member_no} · {toBanglaDigits(m.phone)} {m.address ? `· ${m.address}` : ''}
+                                    {m.member_no} · {getCallableBdPhone(m.phone) ? toBanglaDigits(getCallableBdPhone(m.phone)) : 'নম্বর নেই'}{' '}
+                                    {m.address ? `· ${m.address}` : ''}
                                   </div>
                                 </div>
                               </div>
@@ -6714,14 +6837,28 @@ export function AdminConsole({
                                 >
                                   প্রোফাইল
                                 </button>
+                                {(() => {
+                                  const closedLoanForNoc = (m.loans || []).find((l) => l.status === 'closed');
+                                  return closedLoanForNoc ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setNocTarget({ member: m, loan: closedLoanForNoc })}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-[#0B5D38] bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 rounded-md whitespace-nowrap"
+                                      title="ঋণ পরিশোধ ও অনাপত্তি সনদপত্র (NOC) প্রিন্ট/PDF"
+                                    >
+                                      <ShieldCheck className="w-3 h-3" />
+                                      NOC সনদ
+                                    </button>
+                                  ) : null;
+                                })()}
                                 {canMutate && activeLoan && activeLoan.status !== 'closed' && (
                                   <>
-                                    {m.phone && (
+                                    {getCallableBdPhone(m.phone) ? (
                                       <a
                                         href={buildInstallmentReminderWhatsAppUrl({
                                           memberName: m.name,
                                           memberNo: m.member_no,
-                                          phone: m.phone,
+                                          phone: getCallableBdPhone(m.phone),
                                           loanCode: activeLoan.loan_code,
                                           installmentAmount: Number(activeLoan.installment_amount || 0),
                                           nextDueDate: activeLoan.next_due_date,
@@ -6736,6 +6873,14 @@ export function AdminConsole({
                                         <MessageCircle className="w-3 h-3" />
                                         রিমাইন্ডার
                                       </a>
+                                    ) : (
+                                      <span
+                                        title="মোবাইল নম্বর যুক্ত নেই"
+                                        className="px-2 py-1.5 text-[11px] font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-md whitespace-nowrap inline-flex items-center gap-1 cursor-not-allowed"
+                                      >
+                                        <MessageCircle className="w-3 h-3" />
+                                        নম্বর নেই
+                                      </span>
                                     )}
                                     <button
                                       type="button"
@@ -7063,18 +7208,31 @@ export function AdminConsole({
                       {copiedCredKey === 'inv-cred' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                       {copiedCredKey === 'inv-cred' ? 'কপি হয়েছে' : 'কপি করুন'}
                     </button>
-                    <a
-                      href={buildWhatsAppReceiptUrl(
+                    {(() => {
+                      const waUrl = buildWhatsAppReceiptUrl(
                         credentialReveal.phone,
                         `আসসালামু আলাইকুম।\nসূর্যোদয় ক্ষুদ্রঋণ প্রকল্পে আপনার লগইন তথ্য:\nইউজারনেম: ${credentialReveal.username}\nপাসওয়ার্ড: ${credentialReveal.password}\nলগইন: https://surjodoy.vercel.app`
-                      )}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-emerald-300 text-[#0B5D38] hover:bg-emerald-100 rounded-lg"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      WhatsApp-এ পাঠান
-                    </a>
+                      );
+                      return waUrl ? (
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white border border-emerald-300 text-[#0B5D38] hover:bg-emerald-100 rounded-lg"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          WhatsApp-এ পাঠান
+                        </a>
+                      ) : (
+                        <span
+                          title="মোবাইল নম্বর যুক্ত নেই"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-100 border border-slate-200 text-slate-400 rounded-lg cursor-not-allowed"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          WhatsApp (নম্বর নেই)
+                        </span>
+                      );
+                    })()}
                     <span className="text-[11px] text-emerald-800">
                       নিরাপত্তার জন্য পুরোনো পাসওয়ার্ড সংরক্ষিত থাকে না — এই নতুন পাসওয়ার্ডটি এখনই সংরক্ষণ বা পাঠিয়ে দিন।
                     </span>
@@ -8541,7 +8699,9 @@ export function AdminConsole({
                                   >
                                     {m.name}
                                   </button>{' '}
-                                  <span className="text-slate-500">({toBanglaDigits(m.phone)})</span>
+                                  <span className="text-slate-500">
+                                    ({getCallableBdPhone(m.phone) ? toBanglaDigits(getCallableBdPhone(m.phone)) : 'নম্বর নেই'})
+                                  </span>
                                 </td>
                                 <td className="border border-slate-200 px-3 py-1.5 font-sans text-slate-700 whitespace-nowrap">
                                   {l?.start_date ? formatBanglaDate(l.start_date) : '—'}
@@ -8560,7 +8720,20 @@ export function AdminConsole({
                                 </td>
                                 {reportShowSeals && (
                                   <td className="border border-slate-200 px-2 py-1 text-center">
-                                    <PaidDueSeal status={sealStatus} dueAmount={due} compact />
+                                    <div className="inline-flex items-center gap-1.5">
+                                      <PaidDueSeal status={sealStatus} dueAmount={due} compact />
+                                      {l && (l.status === 'closed' || due <= 0) && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setNocTarget({ member: m, loan: l })}
+                                          className="no-print inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold text-[#0B5D38] bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 rounded whitespace-nowrap"
+                                          title="ঋণ পরিশোধ ও অনাপত্তি সনদপত্র (NOC) প্রিন্ট/PDF"
+                                        >
+                                          <ShieldCheck className="w-3 h-3" />
+                                          NOC সনদ
+                                        </button>
+                                      )}
+                                    </div>
                                   </td>
                                 )}
                               </tr>
@@ -10067,18 +10240,31 @@ export function AdminConsole({
                       {copiedCredKey === 'team-cred' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                       {copiedCredKey === 'team-cred' ? 'কপি হয়েছে' : 'কপি করুন'}
                     </button>
-                    <a
-                      href={buildWhatsAppReceiptUrl(
+                    {(() => {
+                      const waUrl = buildWhatsAppReceiptUrl(
                         teamCredReveal.phone,
                         `আসসালামু আলাইকুম ${teamCredReveal.fullName}।\nসূর্যোদয় ক্ষুদ্রঋণ প্রকল্পের ERP লগইন তথ্য:\nআইডি: ${teamCredReveal.identifier}\nপাসওয়ার্ড: ${teamCredReveal.password}\nলগইন: https://surjodoy.vercel.app`
-                      )}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-emerald-300 text-[#0B5D38] hover:bg-emerald-100 rounded-lg font-semibold"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5" />
-                      WhatsApp-এ পাঠান
-                    </a>
+                      );
+                      return waUrl ? (
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-emerald-300 text-[#0B5D38] hover:bg-emerald-100 rounded-lg font-semibold"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          WhatsApp-এ পাঠান
+                        </a>
+                      ) : (
+                        <span
+                          title="মোবাইল নম্বর যুক্ত নেই"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 border border-slate-200 text-slate-400 rounded-lg font-semibold cursor-not-allowed"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          WhatsApp (নম্বর নেই)
+                        </span>
+                      );
+                    })()}
                   </div>
                   <p className="text-[11px] text-emerald-800">
                     নিরাপত্তার জন্য এটি শুধু এখন একবার দেখানো হচ্ছে। ব্যবহারকারী লগইন করার পর প্রোফাইলের &quot;পাসওয়ার্ড পরিবর্তন&quot; থেকে এটি বদলে নিতে পারবেন।
@@ -10905,15 +11091,17 @@ export function AdminConsole({
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-600 mb-1">মোবাইল নম্বর *</label>
+                  <label className="block text-slate-600 mb-1">মোবাইল নম্বর (ঐচ্ছিক · ১১ ডিজিট)</label>
                   <input
-                    type="text"
-                    required
+                    type="tel"
+                    inputMode="tel"
+                    maxLength={14}
                     value={newMember.phone}
                     onChange={(e) => setNewMember({ ...newMember, phone: e.target.value })}
                     placeholder="017XXXXXXXX"
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
                   />
+                  <p className="text-[10px] text-slate-500 mt-1">013–019 দিয়ে শুরু ১১ ডিজিটের সঠিক বাংলাদেশী নম্বর।</p>
                 </div>
                 <div>
                   <label className="block text-slate-600 mb-1">NID নম্বর</label>
@@ -11847,9 +12035,9 @@ export function AdminConsole({
           profileLoanFilter === 'all'
             ? allInsts
             : allInsts.filter((ins) => ins.loan_id === profileLoanFilter);
-        const cleanDigitsPhone = detailMember.phone.replace(/\D/g, '');
-        const waNumber = cleanDigitsPhone.startsWith('0') ? `88${cleanDigitsPhone}` : cleanDigitsPhone;
-        const waText = encodeURIComponent(
+        const callableDetailPhone = getCallableBdPhone(detailMember.phone);
+        const detailWaUrl = formatWhatsAppUrl(
+          callableDetailPhone,
           `সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প: প্রিয় ${detailMember.name} (${detailMember.member_no}), আপনার বর্তমান বকেয়া ${formatBDT(lifetimeDue)}। নিয়মিত কিস্তি পরিশোধের জন্য ধন্যবাদ।`
         );
 
@@ -11894,7 +12082,7 @@ export function AdminConsole({
                       />
                     </div>
                     <p className="text-xs text-slate-600 font-mono mt-0.5">
-                      {detailMember.member_no} · {toBanglaDigits(detailMember.phone)}
+                      {detailMember.member_no} · {callableDetailPhone ? toBanglaDigits(callableDetailPhone) : 'নম্বর নেই'}
                       {detailMember.address ? ` · ${detailMember.address}` : ''}
                     </p>
                     <p className="text-[11px] text-slate-500 mt-0.5 font-sans">
@@ -11907,22 +12095,57 @@ export function AdminConsole({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <a
-                    href={`tel:${detailMember.phone}`}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100"
-                  >
-                    <Phone className="w-3.5 h-3.5 text-[#0B5D38]" />
-                    কল
-                  </a>
-                  <a
-                    href={`https://wa.me/${waNumber}?text=${waText}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-[#0B5D38] bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    WhatsApp
-                  </a>
+                  {callableDetailPhone ? (
+                    <>
+                      <a
+                        href={`tel:${callableDetailPhone}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100"
+                      >
+                        <Phone className="w-3.5 h-3.5 text-[#0B5D38]" />
+                        কল
+                      </a>
+                      <a
+                        href={detailWaUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-[#0B5D38] bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        WhatsApp
+                      </a>
+                    </>
+                  ) : (
+                    <>
+                      <span
+                        title="মোবাইল নম্বর যুক্ত নেই — নিচে এডিট করে ১১ ডিজিটের নম্বর যোগ করুন"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-lg cursor-not-allowed"
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                        নম্বর নেই
+                      </span>
+                      <span
+                        title="মোবাইল নম্বর যুক্ত নেই — নিচে এডিট করে ১১ ডিজিটের নম্বর যোগ করুন"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-lg cursor-not-allowed"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        WhatsApp
+                      </span>
+                    </>
+                  )}
+                  {(() => {
+                    const headerClosedLoan = memberLoans.find((l) => l.status === 'closed');
+                    return headerClosedLoan ? (
+                      <button
+                        type="button"
+                        onClick={() => setNocTarget({ member: detailMember, loan: headerClosedLoan })}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg shadow-xs whitespace-nowrap"
+                        title="ঋণ পরিশোধ ও অনাপত্তি সনদপত্র (NOC) দেখুন ও প্রিন্ট করুন"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        NOC সনদ
+                      </button>
+                    ) : null;
+                  })()}
                   {detailMember.nid_doc_url && (
                     <button
                       type="button"
@@ -12136,23 +12359,31 @@ export function AdminConsole({
                         {pinCopied ? <Check className="w-3.5 h-3.5 text-[#0B5D38]" /> : <Copy className="w-3.5 h-3.5" />}
                         {pinCopied ? 'কপি হয়েছে' : 'কপি করুন'}
                       </button>
-                      {memberCredReveal.phone && (
-                        <a
-                          href={`https://wa.me/${
-                            memberCredReveal.phone.replace(/\D/g, '').startsWith('88')
-                              ? memberCredReveal.phone.replace(/\D/g, '')
-                              : `88${memberCredReveal.phone.replace(/\D/g, '')}`
-                          }?text=${encodeURIComponent(
-                            `সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প\nপ্রিয় ${memberCredReveal.name},\nআপনার সদস্য পোর্টাল লগইন তথ্য:\nআইডি: ${memberCredReveal.memberNo}\nমোবাইল: ${memberCredReveal.phone}\n৬ সংখ্যার পিন: ${memberCredReveal.password}\n(নিরাপত্তার জন্য পিনটি গোপন রাখুন।)`
-                          )}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#0B5D38] text-white rounded-md font-semibold hover:bg-[#074227]"
-                        >
-                          <MessageCircle className="w-3.5 h-3.5" />
-                          WhatsApp এ পাঠান
-                        </a>
-                      )}
+                      {(() => {
+                        const pinWaUrl = formatWhatsAppUrl(
+                          memberCredReveal.phone,
+                          `সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প\nপ্রিয় ${memberCredReveal.name},\nআপনার সদস্য পোর্টাল লগইন তথ্য:\nআইডি: ${memberCredReveal.memberNo}\nমোবাইল: ${memberCredReveal.phone}\n৬ সংখ্যার পিন: ${memberCredReveal.password}\n(নিরাপত্তার জন্য পিনটি গোপন রাখুন।)`
+                        );
+                        return pinWaUrl ? (
+                          <a
+                            href={pinWaUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#0B5D38] text-white rounded-md font-semibold hover:bg-[#074227]"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            WhatsApp এ পাঠান
+                          </a>
+                        ) : (
+                          <span
+                            title="মোবাইল নম্বর যুক্ত নেই"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 border border-slate-200 text-slate-400 rounded-md font-semibold cursor-not-allowed"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            WhatsApp (নম্বর নেই)
+                          </span>
+                        );
+                      })()}
                       <button
                         type="button"
                         onClick={() => {
@@ -12241,14 +12472,17 @@ export function AdminConsole({
                         />
                       </div>
                       <div>
-                        <label className="block text-slate-600 mb-1">মোবাইল *</label>
+                        <label className="block text-slate-600 mb-1">মোবাইল (ঐচ্ছিক · ১১ ডিজিট)</label>
                         <input
-                          type="text"
-                          required
+                          type="tel"
+                          inputMode="tel"
+                          maxLength={14}
+                          placeholder="017XXXXXXXX"
                           value={editMemberForm.phone}
                           onChange={(e) => setEditMemberForm({ ...editMemberForm, phone: e.target.value })}
                           className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-mono"
                         />
+                        <p className="text-[10px] text-slate-500 mt-0.5">013–019 সঠিক ১১ ডিজিট</p>
                       </div>
                       <div>
                         <label className="block text-slate-600 mb-1">ইমেইল</label>
@@ -13054,22 +13288,34 @@ export function AdminConsole({
                                     </div>
                                   ) : (
                                     <div className="inline-flex items-center gap-1">
-                                      <a
-                                        href={buildWhatsAppReceiptUrl(
+                                      {(() => {
+                                        const instWaUrl = buildWhatsAppReceiptUrl(
                                           detailMember.phone,
                                           `সূর্যোদয় ক্ষুদ্রঋণ: প্রিয় ${detailMember.name} (${detailMember.member_no}), আপনার ${toBanglaDigits(
                                             ins.installment_no
                                           )} নং কিস্তি ${formatBDT(ins.amount)} জমা হয়েছে। রসিদ: ${ins.receipt_no}, মোট বকেয়া: ${formatBDT(
                                             lifetimeDue
                                           )}।`
-                                        )}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="p-1 text-emerald-700 hover:text-emerald-900"
-                                        title="WhatsApp-এ রসিদ পাঠান"
-                                      >
-                                        <MessageCircle className="w-3.5 h-3.5" />
-                                      </a>
+                                        );
+                                        return instWaUrl ? (
+                                          <a
+                                            href={instWaUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="p-1 text-emerald-700 hover:text-emerald-900"
+                                            title="WhatsApp-এ রসিদ পাঠান"
+                                          >
+                                            <MessageCircle className="w-3.5 h-3.5" />
+                                          </a>
+                                        ) : (
+                                          <span
+                                            className="p-1 text-slate-300 cursor-not-allowed"
+                                            title="মোবাইল নম্বর যুক্ত নেই"
+                                          >
+                                            <MessageCircle className="w-3.5 h-3.5" />
+                                          </span>
+                                        );
+                                      })()}
                                       <button
                                         type="button"
                                         onClick={() =>
@@ -13389,18 +13635,31 @@ export function AdminConsole({
                         {copiedCredKey === 'inv-modal-cred' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                         {copiedCredKey === 'inv-modal-cred' ? 'কপি হয়েছে' : 'কপি করুন'}
                       </button>
-                      <a
-                        href={buildWhatsAppReceiptUrl(
+                      {(() => {
+                        const invWaUrl = buildWhatsAppReceiptUrl(
                           credentialReveal.phone || detailInvestor.phone,
                           `আসসালামু আলাইকুম ${detailInvestor.full_name}।\nসূর্যোদয় ক্ষুদ্রঋণ প্রকল্পে আপনার লগইন তথ্য:\nইউজারনেম: ${credentialReveal.username}\nপাসওয়ার্ড: ${credentialReveal.password}\nলগইন: https://surjodoy.vercel.app`
-                        )}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-emerald-300 text-[#0B5D38] hover:bg-emerald-100 rounded-lg font-semibold"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        WhatsApp-এ পাঠান
-                      </a>
+                        );
+                        return invWaUrl ? (
+                          <a
+                            href={invWaUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-emerald-300 text-[#0B5D38] hover:bg-emerald-100 rounded-lg font-semibold"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            WhatsApp-এ পাঠান
+                          </a>
+                        ) : (
+                          <span
+                            title="মোবাইল নম্বর যুক্ত নেই"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 border border-slate-200 text-slate-400 rounded-lg font-semibold cursor-not-allowed"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            WhatsApp (নম্বর নেই)
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
                 )}
@@ -14180,6 +14439,8 @@ export function AdminConsole({
       <LoanClearanceModal
         member={nocTarget?.member || null}
         loan={nocTarget?.loan || null}
+        installments={nocTarget?.member.recentInstallments}
+        totalClosedLoansCount={nocTarget?.member.loans?.filter((l) => l.status === 'closed').length}
         onClose={() => setNocTarget(null)}
       />
       {isAdminAccess && (
