@@ -98,10 +98,104 @@
   animation: liveEmeraldGlow 2.8s ease-in-out infinite;
 }
 
+/* Subtle one-shot dashboard micro-animations (200-450ms ease-out, no looping) */
+@keyframes barFillX {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes barRiseY {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes subtleFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes valueChangeFlash {
+  0% {
+    background-color: rgba(16, 185, 129, 0.22);
+    border-radius: 0.375rem;
+  }
+  100% {
+    background-color: transparent;
+    border-radius: 0.375rem;
+  }
+}
+
+.anim-bar-x {
+  transform-origin: left center;
+  animation: barFillX 420ms ease-out both;
+}
+
+.anim-bar-y {
+  transform-origin: center bottom;
+  animation: barRiseY 420ms ease-out both;
+}
+
+.anim-svg-bar-y {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: barRiseY 420ms ease-out both;
+}
+
+.anim-fade-in {
+  animation: subtleFadeIn 320ms ease-out both;
+}
+
+.dash-value-flash {
+  animation: valueChangeFlash 450ms ease-out both;
+}
+
+.dash-card-interactive {
+  transition: transform 200ms ease-out, background-color 200ms ease-out, border-color 200ms ease-out, box-shadow 200ms ease-out;
+}
+
+.dash-card-interactive:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.12);
+}
+
+.dash-card-interactive:active {
+  transform: translateY(0);
+}
+
+.dash-row-interactive {
+  transition: background-color 200ms ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .live-red-glow,
-  .live-emerald-glow {
-    animation: none;
+  .live-emerald-glow,
+  .anim-bar-x,
+  .anim-bar-y,
+  .anim-svg-bar-y,
+  .anim-fade-in,
+  .dash-value-flash {
+    animation: none !important;
+  }
+
+  .dash-card-interactive,
+  .dash-row-interactive {
+    transition: none !important;
+  }
+
+  .dash-card-interactive:hover {
+    transform: none !important;
   }
 }
 

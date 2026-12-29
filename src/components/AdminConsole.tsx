@@ -216,6 +216,36 @@ function OperatorSelect({
   );
 }
 
+let monthlyTargetBarAnimatedOnce = false;
+
+function MonthlyTargetBarFill({ pct }: { pct: number }) {
+  const [animateOnce, setAnimateOnce] = useState(() => {
+    if (monthlyTargetBarAnimatedOnce) return false;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      return false;
+    }
+    return true;
+  });
+
+  useEffect(() => {
+    if (!animateOnce) return;
+    const timer = setTimeout(() => {
+      monthlyTargetBarAnimatedOnce = true;
+      setAnimateOnce(false);
+    }, 480);
+    return () => clearTimeout(timer);
+  }, [animateOnce]);
+
+  return (
+    <div
+      className={`h-full bg-gradient-to-r from-[#0B5D38] via-emerald-600 to-[#F58220] rounded-full ${
+        animateOnce ? 'anim-bar-x' : ''
+      }`}
+      style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
+    />
+  );
+}
+
 export function AdminConsole({
   authUser,
   authToken,
@@ -916,6 +946,55 @@ export function AdminConsole({
       collectedInMonth,
     };
   }, [members, runningMonth]);
+
+  // Highlight ONLY dashboard values that actually change during live/manual refresh
+  const prevDashMetricsRef = useRef<Record<string, number> | null>(null);
+  const prevDashPeriodRef = useRef(dashPeriod);
+  const [changedDashMetrics, setChangedDashMetrics] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (!overview) return;
+    const curCollected =
+      dashPeriod === 'today'
+        ? overview.summary.todayCollected || 0
+        : dashPeriod === '7d'
+        ? overview.summary.last7DaysCollected || 0
+        : dashPeriod === 'month'
+        ? overview.summary.thisMonthCollected || 0
+        : overview.summary.totalCollected || 0;
+    const next: Record<string, number> = {
+      unpaidCount: runningMonthStats.unpaidMemberIds.size,
+      paidCount: runningMonthStats.paidMemberIds.size,
+      totalRunning: runningMonthStats.totalRunningMembers,
+      capital: overview.summary.totalInvestorCapital || 0,
+      periodCollected: curCollected,
+      currentBalance: overview.summary.currentBalance || 0,
+      totalDue: overview.summary.totalDue || 0,
+      thisMonthCollected: overview.smartMetrics?.thisMonthCollected || 0,
+      monthlyTargetPct: overview.smartMetrics?.monthlyTargetPct || 0,
+    };
+
+    const prev = prevDashMetricsRef.current;
+    const periodChanged = prevDashPeriodRef.current !== dashPeriod;
+    prevDashMetricsRef.current = next;
+    prevDashPeriodRef.current = dashPeriod;
+
+    // Never flash on first load or when the user switches the period filter
+    if (!prev || periodChanged) return;
+
+    const diff: Record<string, boolean> = {};
+    let hasDiff = false;
+    for (const k of Object.keys(next)) {
+      if (prev[k] !== next[k]) {
+        diff[k] = true;
+        hasDiff = true;
+      }
+    }
+    if (!hasDiff) return;
+    setChangedDashMetrics(diff);
+    const timer = setTimeout(() => setChangedDashMetrics({}), 500);
+    return () => clearTimeout(timer);
+  }, [overview, runningMonthStats, dashPeriod]);
 
   const availableOperators = useMemo(() => {
     const set = new Set<string>();
@@ -3692,16 +3771,57 @@ export function AdminConsole({
             );
           })()}
           {loadingData && !overview ? (
-            <div className="space-y-4 animate-pulse" aria-label="তথ্য লোড হচ্ছে">
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                {[0, 1, 2, 3].map((idx) => (
-                  <div key={idx} className="h-24 bg-white border border-slate-200 rounded-xl p-4 space-y-2.5">
-                    <div className="h-3 w-20 bg-slate-200 rounded" />
-                    <div className="h-6 w-28 bg-slate-200 rounded" />
-                  </div>
-                ))}
+            <div className="space-y-6 anim-fade-in" aria-label="তথ্য লোড হচ্ছে" aria-busy="true">
+              {/* Header skeleton matching dashboard title & controls */}
+              <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+                <div className="space-y-2">
+                  <div className="h-6 w-72 max-w-full bg-slate-200/80 rounded-md" />
+                  <div className="h-3.5 w-96 max-w-full bg-slate-200/60 rounded" />
+                </div>
+                <div className="h-9 w-48 bg-white border border-slate-200 rounded-lg" />
               </div>
-              <div className="h-48 bg-white border border-slate-200 rounded-xl" />
+              {/* 3-tab switcher skeleton */}
+              <div className="h-11 w-full sm:w-80 bg-slate-100 border border-slate-200 rounded-xl" />
+              {/* Primary card matching running-month unpaid list */}
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                <div className="px-4 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
+                  <div className="space-y-1.5">
+                    <div className="h-4 w-56 max-w-full bg-slate-200/80 rounded" />
+                    <div className="h-3 w-72 max-w-full bg-slate-200/60 rounded" />
+                  </div>
+                  <div className="h-4 w-24 bg-slate-200/70 rounded shrink-0" />
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {[0, 1, 2, 3].map((idx) => (
+                    <div key={idx} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1.5">
+                        <div className="h-4 w-44 bg-slate-200/80 rounded" />
+                        <div className="h-3 w-64 max-w-full bg-slate-200/60 rounded" />
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <div className="h-7 w-14 bg-slate-200/70 rounded-lg" />
+                        <div className="h-7 w-24 bg-slate-200/60 rounded-lg" />
+                        <div className="h-7 w-16 bg-slate-200/60 rounded-lg" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              {/* Secondary card matching running-month 3-KPI strip */}
+              <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+                <div className="space-y-1.5">
+                  <div className="h-4 w-64 max-w-full bg-slate-200/80 rounded" />
+                  <div className="h-3 w-80 max-w-full bg-slate-200/60 rounded" />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {[0, 1, 2].map((idx) => (
+                    <div key={idx} className="h-24 bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5">
+                      <div className="h-3 w-28 bg-slate-200/70 rounded" />
+                      <div className="h-7 w-32 bg-slate-200/80 rounded" />
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           ) : null}
 
@@ -3713,9 +3833,6 @@ export function AdminConsole({
                 <div>
                   <div className="flex flex-wrap items-center gap-2.5">
                     <span className="relative flex h-2.5 w-2.5 shrink-0">
-                      {liveAutoRefresh && (
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                      )}
                       <span
                         className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
                           liveAutoRefresh ? 'bg-[#0B5D38]' : 'bg-slate-400'
@@ -3762,7 +3879,7 @@ export function AdminConsole({
                     >
                       {liveAutoRefresh ? (
                         <>
-                          <Activity className={`w-3 h-3 text-[#0B5D38] ${silentRefreshing ? 'animate-pulse' : ''}`} />
+                          <Activity className="w-3 h-3 text-[#0B5D38]" />
                           <span>
                             {silentRefreshing ? 'হালনাগাদ হচ্ছে...' : `লাইভ · ${toBanglaDigits(liveCountdown)}সে`}
                           </span>
@@ -3894,7 +4011,7 @@ export function AdminConsole({
                           return (
                             <div
                               key={member.id}
-                              className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-slate-50"
+                              className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-slate-50 dash-row-interactive"
                             >
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-2">
@@ -4267,7 +4384,7 @@ export function AdminConsole({
                       <span className="text-xs font-extrabold text-slate-800">
                         মাসিক আদায়ের লক্ষ্যমাত্রা ({formatBanglaMonthYm(overview.smartMetrics.thisMonth)})
                       </span>
-                      <span className="px-2 py-0.5 rounded-md bg-[#0B5D38] text-white font-num tabular-nums text-xs font-extrabold">
+                      <span className={`px-2 py-0.5 rounded-md bg-[#0B5D38] text-white font-num tabular-nums text-xs font-extrabold ${changedDashMetrics.monthlyTargetPct ? 'dash-value-flash' : ''}`}>
                         {toBanglaDigits(overview.smartMetrics.monthlyTargetPct)}%
                       </span>
                     </div>
@@ -4278,13 +4395,10 @@ export function AdminConsole({
                       </strong>
                     </div>
                     <div className="h-2.5 w-full bg-slate-200/80 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-gradient-to-r from-[#0B5D38] via-emerald-600 to-[#F58220] rounded-full transition-all"
-                        style={{ width: `${Math.min(100, overview.smartMetrics.monthlyTargetPct)}%` }}
-                      />
+                      <MonthlyTargetBarFill pct={overview.smartMetrics.monthlyTargetPct} />
                     </div>
                     <div className="flex items-center justify-between text-xs font-num tabular-nums pt-0.5">
-                      <span className="text-emerald-900 font-bold">
+                      <span className={`text-emerald-900 font-bold px-0.5 ${changedDashMetrics.thisMonthCollected ? 'dash-value-flash' : ''}`}>
                         উঠেছে: {formatBDT(overview.smartMetrics.thisMonthCollected)}
                       </span>
                       <span className="text-[#C25E00] font-bold">
@@ -4336,7 +4450,7 @@ export function AdminConsole({
                       setLedgerView('expense');
                       setActiveTab('ledger');
                     }}
-                    className={`text-left rounded-xl p-4 border transition-colors flex flex-col justify-between ${
+                    className={`text-left rounded-xl p-4 border dash-card-interactive flex flex-col justify-between ${
                       overview.smartMetrics.anomalyExpenses.length > 0
                         ? 'bg-amber-50/60 border-amber-300 hover:bg-amber-50'
                         : 'bg-white border-slate-200 hover:bg-slate-50'
@@ -4380,7 +4494,7 @@ export function AdminConsole({
                     <div className="text-xs text-emerald-100 font-medium">
                       প্রকল্পের মোট পুঁজি ও তহবিল (মূলধন + সঞ্চয়)
                     </div>
-                    <div className="text-2xl sm:text-3xl font-bold font-num tabular-nums mt-2">
+                    <div className={`text-2xl sm:text-3xl font-bold font-num tabular-nums mt-2 inline-block px-1 -mx-1 ${changedDashMetrics.capital ? 'dash-value-flash' : ''}`}>
                       {formatBDT(overview.summary.totalInvestorCapital)}
                     </div>
                   </div>
@@ -4401,7 +4515,7 @@ export function AdminConsole({
                         ? 'সর্বশেষ ৭ দিনের কিস্তি আদায়'
                         : 'আজকের কিস্তি আদায়'}
                     </div>
-                    <div className="text-2xl sm:text-3xl font-bold font-num tabular-nums text-[#0B5D38] mt-2">
+                    <div className={`text-2xl sm:text-3xl font-bold font-num tabular-nums text-[#0B5D38] mt-2 inline-block px-1 -mx-1 ${changedDashMetrics.periodCollected ? 'dash-value-flash' : ''}`}>
                       {formatBDT(periodCollected)}
                     </div>
                     {dashPeriod === 'all' &&
@@ -4431,9 +4545,9 @@ export function AdminConsole({
                         হাতে নগদ ব্যালেন্স:
                       </span>
                       <strong
-                        className={`text-lg sm:text-xl font-extrabold font-num ${
+                        className={`text-lg sm:text-xl font-extrabold font-num px-1 -mx-1 ${
                           (overview.summary.currentBalance || 0) < 0 ? 'text-red-700' : 'text-[#0B5D38]'
-                        }`}
+                        } ${changedDashMetrics.currentBalance ? 'dash-value-flash' : ''}`}
                       >
                         {(overview.summary.currentBalance || 0) < 0 ? '-' : ''}
                         {formatBDT(Math.abs(overview.summary.currentBalance || 0))}
@@ -4477,7 +4591,7 @@ export function AdminConsole({
                             {alert ? `মেয়াদোত্তীর্ণ ${toBanglaDigits(overdueN)}টি` : 'মেয়াদোত্তীর্ণ নেই'}
                           </span>
                         </div>
-                        <div className={`text-2xl sm:text-3xl font-bold font-num tabular-nums mt-2 ${alert ? 'text-red-700' : 'text-slate-900'}`}>
+                        <div className={`text-2xl sm:text-3xl font-bold font-num tabular-nums mt-2 inline-block px-1 -mx-1 ${alert ? 'text-red-700' : 'text-slate-900'} ${changedDashMetrics.totalDue ? 'dash-value-flash' : ''}`}>
                           {formatBDT(overview.summary.totalDue)}
                         </div>
                       </div>
@@ -4528,10 +4642,10 @@ export function AdminConsole({
                       setMemberPage(1);
                       setActiveTab('members');
                     }}
-                    className="text-left p-4 rounded-xl border border-slate-200 bg-slate-50 hover:border-slate-300 transition-colors"
+                    className="text-left p-4 rounded-xl border border-slate-200 bg-slate-50 hover:border-slate-300 dash-card-interactive"
                   >
                     <div className="text-xs text-slate-600 font-medium">মোট চলমান কিস্তি</div>
-                    <div className="text-2xl font-bold font-num tabular-nums text-slate-900 mt-1">
+                    <div className={`text-2xl font-bold font-num tabular-nums text-slate-900 mt-1 inline-block px-1 -mx-1 ${changedDashMetrics.totalRunning ? 'dash-value-flash' : ''}`}>
                       {toBanglaDigits(runningMonthStats.totalRunningMembers)} জন{' '}
                       <span className="text-xs font-normal text-slate-500">
                         ({toBanglaDigits(runningMonthStats.totalRunningLoans)}টি ঋণ)
@@ -4546,10 +4660,10 @@ export function AdminConsole({
                       setMemberPage(1);
                       setActiveTab('members');
                     }}
-                    className="text-left p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 transition-colors"
+                    className="text-left p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 dash-card-interactive"
                   >
                     <div className="text-xs text-[#0B5D38] font-bold">রানিং মাসে জমা করেছে</div>
-                    <div className="text-2xl font-bold font-num tabular-nums text-[#0B5D38] mt-1">
+                    <div className={`text-2xl font-bold font-num tabular-nums text-[#0B5D38] mt-1 inline-block px-1 -mx-1 ${changedDashMetrics.paidCount ? 'dash-value-flash' : ''}`}>
                       {toBanglaDigits(runningMonthStats.paidMemberIds.size)} জন{' '}
                       <span className="text-xs font-normal text-emerald-800">
                         ({toBanglaDigits(runningMonthStats.paidLoansCount)}টি কিস্তি · তালিকা দেখুন →)
@@ -4564,7 +4678,7 @@ export function AdminConsole({
                       setMemberPage(1);
                       setActiveTab('members');
                     }}
-                    className="text-left p-4 rounded-xl border border-amber-300 bg-amber-50/70 hover:bg-amber-100/70 transition-colors"
+                    className="text-left p-4 rounded-xl border border-amber-300 bg-amber-50/70 hover:bg-amber-100/70 dash-card-interactive"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs text-amber-900 font-bold">
@@ -4572,7 +4686,7 @@ export function AdminConsole({
                       </span>
                       <span className="text-[10px] font-bold text-amber-900 bg-amber-200/80 px-1.5 py-0.5 rounded">বাকি</span>
                     </div>
-                    <div className="text-2xl font-bold font-num tabular-nums text-amber-900 mt-1">
+                    <div className={`text-2xl font-bold font-num tabular-nums text-amber-900 mt-1 inline-block px-1 -mx-1 ${changedDashMetrics.unpaidCount ? 'dash-value-flash' : ''}`}>
                       {toBanglaDigits(runningMonthStats.unpaidMemberIds.size)} জন{' '}
                       <span className="text-xs font-normal text-amber-800">
                         ({toBanglaDigits(runningMonthStats.unpaidLoansCount)}টি কিস্তি · তালিকা দেখুন →)
@@ -4941,9 +5055,11 @@ export function AdminConsole({
                                 setMemberPage(1);
                                 setActiveTab('members');
                               }}
-                              className={`transition-colors ${
-                                bkt.memberIds.length > 0 ? 'hover:bg-slate-50 cursor-pointer' : 'opacity-65'
-                              }`}
+                              className={
+                                bkt.memberIds.length > 0
+                                  ? 'hover:bg-slate-50 cursor-pointer dash-row-interactive'
+                                  : 'opacity-65'
+                              }
                             >
                               <td className={`px-4 py-2.5 font-semibold ${isHighRisk && bkt.loanCount > 0 ? 'text-red-700' : 'text-slate-800'}`}>
                                 {bkt.label}
@@ -5024,7 +5140,7 @@ export function AdminConsole({
                           <tr
                             key={col.collector}
                             onClick={() => openCollectorDrilldown(col.collector)}
-                            className="hover:bg-slate-50 cursor-pointer"
+                            className="hover:bg-slate-50 cursor-pointer dash-row-interactive"
                           >
                             <td className="px-3 py-2 font-semibold text-slate-800 hover:text-[#0B5D38]">
                               {col.collector}

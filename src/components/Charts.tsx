@@ -94,6 +94,71 @@ function useChartWidth(): [RefObject<HTMLDivElement | null>, number] {
   return [ref, width];
 }
 
+const revealedChartKeys = new Set<string>();
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * Triggers a one-time CSS animation when the chart first scrolls into view.
+ * Never replays on tab switches, auto-refresh, or manual refresh.
+ * Never hides data while waiting — labels and values render immediately.
+ */
+function useRevealOnce(chartKey: string): {
+  ref: RefObject<HTMLDivElement | null>;
+  animate: boolean;
+  sweepReady: boolean;
+} {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const alreadyDone = revealedChartKeys.has(chartKey) || prefersReducedMotion();
+  const [animate, setAnimate] = useState(false);
+  const [sweepReady, setSweepReady] = useState(alreadyDone);
+
+  useEffect(() => {
+    if (alreadyDone) {
+      setSweepReady(true);
+      return;
+    }
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      revealedChartKeys.add(chartKey);
+      setSweepReady(true);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let raf1: number | null = null;
+    let raf2: number | null = null;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        io.disconnect();
+        setAnimate(true);
+        raf1 = requestAnimationFrame(() => {
+          raf2 = requestAnimationFrame(() => {
+            setSweepReady(true);
+          });
+        });
+        timer = setTimeout(() => {
+          revealedChartKeys.add(chartKey);
+          setAnimate(false);
+        }, 520);
+      },
+      { threshold: 0.12 }
+    );
+    io.observe(el);
+    return () => {
+      io.disconnect();
+      if (timer) clearTimeout(timer);
+      if (raf1 !== null) cancelAnimationFrame(raf1);
+      if (raf2 !== null) cancelAnimationFrame(raf2);
+    };
+  }, [chartKey, alreadyDone]);
+
+  return { ref, animate, sweepReady };
+}
+
 function buildSmoothPath(points: Array<{ x: number; y: number }>): string {
   if (points.length === 0) return '';
   if (points.length === 1) return `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
@@ -404,6 +469,7 @@ export function CashflowChart({
   onSelectMonth?: (point: CashflowPoint) => void;
 }) {
   const [wrapRef, width] = useChartWidth();
+  const { ref: revealRef, animate: revealAnim } = useRevealOnce('cashflow');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const safeData: CashflowPoint[] =
     data.length > 0 ? data : [{ month: 'চলতি মাস', collected: 0, disbursed: 0 }];
@@ -495,6 +561,7 @@ export function CashflowChart({
         </div>
       </div>
 
+      <div ref={revealRef}>
       <div ref={wrapRef} className="relative w-full" onMouseLeave={() => setHoverIdx(null)}>
         <svg width={width} height={H} role="img" aria-label="মাসভিত্তিক কিস্তি আদায় ও ঋণ বিতরণের বার চার্ট">
           <defs>
@@ -521,8 +588,26 @@ export function CashflowChart({
             return (
               <g key={`${d.month}-${i}`}>
                 {active && <rect x={ml + bandW * i} y={mt} width={bandW} height={plotH} fill="#F1F5F9" />}
-                <rect x={cx(i) - barW - 1} y={baseY - hC} width={barW} height={hC} rx={2} fill={active ? '#074227' : '#0B5D38'} opacity={op} />
-                <rect x={cx(i) + 1} y={baseY - hD} width={barW} height={hD} rx={2} fill={active ? '#EA6A0A' : '#F58220'} opacity={op} />
+                <rect
+                  x={cx(i) - barW - 1}
+                  y={baseY - hC}
+                  width={barW}
+                  height={hC}
+                  rx={2}
+                  fill={active ? '#074227' : '#0B5D38'}
+                  opacity={op}
+                  className={revealAnim ? 'anim-svg-bar-y' : undefined}
+                />
+                <rect
+                  x={cx(i) + 1}
+                  y={baseY - hD}
+                  width={barW}
+                  height={hD}
+                  rx={2}
+                  fill={active ? '#EA6A0A' : '#F58220'}
+                  opacity={op}
+                  className={revealAnim ? 'anim-svg-bar-y' : undefined}
+                />
                 {d.partial && (
                   <text x={cx(i)} y={mt + 10} textAnchor="middle" fontSize="10" className="fill-slate-500">
                     চলমান
@@ -579,6 +664,7 @@ export function CashflowChart({
             )}
           </div>
         )}
+      </div>
       </div>
     </ChartFrame>
   );
@@ -764,6 +850,7 @@ export function RunningMonthDonutChart({
   onSelectStatus?: (status: 'paid_month' | 'unpaid_month') => void;
 }) {
   const [hovered, setHovered] = useState<'paid' | 'unpaid' | null>(null);
+  const { ref: revealRef, animate: revealAnim, sweepReady } = useRevealOnce('running-month-donut');
   const total = Math.max(1, paidCount + unpaidCount);
   const paidPct = Math.round((paidCount / total) * 100);
   const unpaidPct = Math.max(0, 100 - paidPct);
@@ -785,7 +872,7 @@ export function RunningMonthDonutChart({
   const centerLbl = hovered === 'unpaid' ? unpaidLabel : 'আদায় হার';
 
   return (
-    <div className="flex flex-col sm:flex-row items-center gap-5">
+    <div ref={revealRef} className="flex flex-col sm:flex-row items-center gap-5">
       <div className="relative w-36 h-36 shrink-0 flex items-center justify-center">
         <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90">
           <circle cx="60" cy="60" r={r} fill="none" stroke={unpaidTrack} strokeWidth="15" />
@@ -796,9 +883,14 @@ export function RunningMonthDonutChart({
             fill="none"
             stroke="#0B5D38"
             strokeWidth={hovered === 'paid' ? '18' : '15'}
-            strokeDasharray={`${paidLen} ${circ}`}
+            strokeDasharray={`${sweepReady ? paidLen : 0} ${circ}`}
             strokeDashoffset={0}
-            className="transition-all duration-150 cursor-pointer"
+            style={
+              revealAnim
+                ? { transition: 'stroke-dasharray 450ms ease-out, stroke-width 150ms ease-out' }
+                : undefined
+            }
+            className="transition-[stroke-width] duration-150 cursor-pointer"
             onMouseEnter={() => setHovered('paid')}
             onMouseLeave={() => setHovered(null)}
             onClick={() => onSelectStatus?.('paid_month')}
@@ -810,9 +902,17 @@ export function RunningMonthDonutChart({
             fill="none"
             stroke={unpaidColor}
             strokeWidth={hovered === 'unpaid' ? '18' : '15'}
-            strokeDasharray={`${unpaidLen} ${circ}`}
-            strokeDashoffset={-paidLen}
-            className="transition-all duration-150 cursor-pointer"
+            strokeDasharray={`${sweepReady ? unpaidLen : 0} ${circ}`}
+            strokeDashoffset={sweepReady ? -paidLen : 0}
+            style={
+              revealAnim
+                ? {
+                    transition:
+                      'stroke-dasharray 450ms ease-out, stroke-dashoffset 450ms ease-out, stroke-width 150ms ease-out',
+                  }
+                : undefined
+            }
+            className="transition-[stroke-width] duration-150 cursor-pointer"
             onMouseEnter={() => setHovered('unpaid')}
             onMouseLeave={() => setHovered(null)}
             onClick={() => onSelectStatus?.('unpaid_month')}
@@ -864,7 +964,6 @@ export function RunningMonthDonutChart({
         >
           <span className={`flex items-center gap-2 font-bold ${isOngoing ? 'text-amber-700' : 'text-red-700'}`}>
             <span className="relative flex h-2.5 w-2.5">
-              <span className={`absolute inline-flex h-full w-full rounded-full ${isOngoing ? '' : 'animate-ping bg-red-400 opacity-75'}`} />
               <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${isOngoing ? 'bg-amber-500' : 'bg-red-600'}`} />
             </span>
             {unpaidLabel}
@@ -894,6 +993,7 @@ export function PortfolioDonutChart({
   onSelectSlice?: (slice: 'active' | 'closed' | 'overdue') => void;
 }) {
   const [hoveredSlice, setHoveredSlice] = useState<'active' | 'closed' | 'overdue' | null>(null);
+  const { ref: revealRef, animate: revealAnim, sweepReady } = useRevealOnce('portfolio-donut');
   // Server's activeLoans includes overdue loans (status = 'active'), so separate them to prevent double-counting
   const safeOverdue = Math.max(0, Math.min(activeLoans, overdueLoans));
   const regularActive = Math.max(0, activeLoans - safeOverdue);
@@ -925,7 +1025,7 @@ export function PortfolioDonutChart({
       : 'মোট ঋণ';
 
   return (
-    <div className="flex flex-col sm:flex-row items-center gap-6">
+    <div ref={revealRef} className="flex flex-col sm:flex-row items-center gap-6">
       <div className="relative w-40 h-40 shrink-0 flex items-center justify-center">
         <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90">
           <circle cx="60" cy="60" r={r} fill="none" stroke="#E2E8F0" strokeWidth="15" />
@@ -936,9 +1036,14 @@ export function PortfolioDonutChart({
             fill="none"
             stroke="#0B5D38"
             strokeWidth={hoveredSlice === 'active' ? '18' : '15'}
-            strokeDasharray={`${activeLen} ${circ}`}
+            strokeDasharray={`${sweepReady ? activeLen : 0} ${circ}`}
             strokeDashoffset={0}
-            className="transition-all duration-150 cursor-pointer"
+            style={
+              revealAnim
+                ? { transition: 'stroke-dasharray 450ms ease-out, stroke-width 150ms ease-out' }
+                : undefined
+            }
+            className="transition-[stroke-width] duration-150 cursor-pointer"
             onMouseEnter={() => setHoveredSlice('active')}
             onMouseLeave={() => setHoveredSlice(null)}
             onClick={() => onSelectSlice?.('active')}
@@ -950,9 +1055,17 @@ export function PortfolioDonutChart({
             fill="none"
             stroke="#0284C7"
             strokeWidth={hoveredSlice === 'closed' ? '18' : '15'}
-            strokeDasharray={`${closedLen} ${circ}`}
-            strokeDashoffset={-activeLen}
-            className="transition-all duration-150 cursor-pointer"
+            strokeDasharray={`${sweepReady ? closedLen : 0} ${circ}`}
+            strokeDashoffset={sweepReady ? -activeLen : 0}
+            style={
+              revealAnim
+                ? {
+                    transition:
+                      'stroke-dasharray 450ms ease-out, stroke-dashoffset 450ms ease-out, stroke-width 150ms ease-out',
+                  }
+                : undefined
+            }
+            className="transition-[stroke-width] duration-150 cursor-pointer"
             onMouseEnter={() => setHoveredSlice('closed')}
             onMouseLeave={() => setHoveredSlice(null)}
             onClick={() => onSelectSlice?.('closed')}
@@ -964,9 +1077,17 @@ export function PortfolioDonutChart({
             fill="none"
             stroke="#DC2626"
             strokeWidth={hoveredSlice === 'overdue' ? '18' : '15'}
-            strokeDasharray={`${overdueLen} ${circ}`}
-            strokeDashoffset={-(activeLen + closedLen)}
-            className="transition-all duration-150 cursor-pointer"
+            strokeDasharray={`${sweepReady ? overdueLen : 0} ${circ}`}
+            strokeDashoffset={sweepReady ? -(activeLen + closedLen) : 0}
+            style={
+              revealAnim
+                ? {
+                    transition:
+                      'stroke-dasharray 450ms ease-out, stroke-dashoffset 450ms ease-out, stroke-width 150ms ease-out',
+                  }
+                : undefined
+            }
+            className="transition-[stroke-width] duration-150 cursor-pointer"
             onMouseEnter={() => setHoveredSlice('overdue')}
             onMouseLeave={() => setHoveredSlice(null)}
             onClick={() => onSelectSlice?.('overdue')}
@@ -1056,6 +1177,7 @@ export function FundUtilizationChart({
   overdueDueAmount?: number;
   currentBalance: number;
 }) {
+  const { ref: revealRef, animate: revealAnim } = useRevealOnce('fund-utilization');
   const maxVal = Math.max(100000, totalPayable, totalDisbursed, totalCollected, totalCapital, totalDue);
   const recoveryPct = totalPayable > 0 ? Math.round((totalCollected / totalPayable) * 100) : 0;
 
@@ -1098,7 +1220,7 @@ export function FundUtilizationChart({
         </span>
       }
     >
-      <div className="space-y-3.5 pt-2 border-t border-slate-100">
+      <div ref={revealRef} className="space-y-3.5 pt-2 border-t border-slate-100">
         {rows.map((row) => {
           const pct = Math.max(2, Math.min(100, Math.round((Math.abs(row.amount) / maxVal) * 100)));
           const isRed = row.amount < 0;
@@ -1108,7 +1230,6 @@ export function FundUtilizationChart({
                 <div className={`font-medium truncate flex items-center gap-1.5 ${isRed ? 'text-red-600 font-bold' : 'text-slate-700'}`}>
                   {isRed && (
                     <span className="relative flex h-2 w-2 shrink-0">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
                       <span className="relative inline-flex rounded-full h-2 w-2 bg-red-600" />
                     </span>
                   )}
@@ -1125,7 +1246,10 @@ export function FundUtilizationChart({
                 </div>
               </div>
               <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
-                <div className={`h-full rounded-full transition-all duration-300 ${row.color}`} style={{ width: `${pct}%` }} />
+                <div
+                  className={`h-full rounded-full ${row.color} ${revealAnim ? 'anim-bar-x' : ''}`}
+                  style={{ width: `${pct}%` }}
+                />
               </div>
             </div>
           );
@@ -1146,6 +1270,7 @@ export function FounderCapitalBarChart({
   investors: InvestorRecord[];
   onOpenInvestors?: () => void;
 }) {
+  const { ref: revealRef, animate: revealAnim } = useRevealOnce('founder-capital');
   const maxCapital = Math.max(100000, ...investors.map((i) => Number(i.invested_amount || 0)));
   const csvRows: Array<Array<string | number>> = [
     ['উদ্যোক্তা', 'প্রাথমিক মূলধন (৳)', 'মাসিক সঞ্চয় (৳)', 'মোট পুঁজি (৳)', 'শেয়ার (%)'],
@@ -1176,7 +1301,7 @@ export function FounderCapitalBarChart({
         ) : null
       }
     >
-      <div className="space-y-3.5">
+      <div ref={revealRef} className="space-y-3.5">
         {investors.map((inv) => {
           const init = Number(inv.initial_capital || 0);
           const sav = Number(inv.monthly_savings || 0);
@@ -1202,12 +1327,12 @@ export function FounderCapitalBarChart({
               </div>
               <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden flex">
                 <div
-                  className="h-full bg-[#0B5D38]"
+                  className={`h-full bg-[#0B5D38] ${revealAnim ? 'anim-bar-x' : ''}`}
                   style={{ width: `${Math.min(100, initPct)}%` }}
                   title={`প্রাথমিক মূলধন: ${formatBDT(init)}`}
                 />
                 <div
-                  className="h-full bg-[#F58220]"
+                  className={`h-full bg-[#F58220] ${revealAnim ? 'anim-bar-x' : ''}`}
                   style={{ width: `${Math.min(100 - initPct, savPct)}%` }}
                   title={`মাসিক সঞ্চয়: ${formatBDT(sav)}`}
                 />
@@ -1241,6 +1366,7 @@ export function CollectorPerformanceChart({
   collectors: Array<{ collector: string; installmentCount: number; totalCollected: number }>;
   onSelectCollector?: (collector: string) => void;
 }) {
+  const { ref: revealRef, animate: revealAnim } = useRevealOnce('collector-performance');
   const maxCollected = Math.max(1000, ...collectors.map((c) => Number(c.totalCollected || 0)));
   const csvRows: Array<Array<string | number>> = [
     ['আদায়কারী / কর্মকর্তা', 'কিস্তি রসিদ সংখ্যা', 'মোট আদায় (৳)'],
@@ -1257,7 +1383,7 @@ export function CollectorPerformanceChart({
       {collectors.length === 0 ? (
         <div className="py-6 text-center text-xs text-slate-400">কোনো আদায়কারীর রেকর্ড পাওয়া যায়নি।</div>
       ) : (
-        <div className="space-y-2.5">
+        <div ref={revealRef} className="space-y-2.5">
           {collectors.slice(0, 8).map((col) => {
             const pct = Math.max(4, Math.min(100, Math.round((col.totalCollected / maxCollected) * 100)));
             return (
@@ -1265,7 +1391,7 @@ export function CollectorPerformanceChart({
                 key={col.collector}
                 type="button"
                 onClick={() => onSelectCollector?.(col.collector)}
-                className="w-full text-left group space-y-1 p-1.5 -mx-1.5 rounded-lg hover:bg-slate-50 transition-colors"
+                className="w-full text-left group space-y-1 p-1.5 -mx-1.5 rounded-lg hover:bg-slate-50 dash-row-interactive"
               >
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-slate-800 group-hover:text-[#0B5D38] truncate">
@@ -1280,7 +1406,7 @@ export function CollectorPerformanceChart({
                 </div>
                 <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-[#0B5D38] group-hover:bg-[#074227] rounded-full transition-all"
+                    className={`h-full bg-[#0B5D38] group-hover:bg-[#074227] rounded-full transition-colors ${revealAnim ? 'anim-bar-x' : ''}`}
                     style={{ width: `${pct}%` }}
                   />
                 </div>
@@ -1314,6 +1440,8 @@ export function PaymentMethodAndLedgerChart({
   otherLedgerMonthlySeries: Array<{ month: string; income: number; expense: number }>;
 }) {
   const [hoverLedgerIdx, setHoverLedgerIdx] = useState<number | null>(null);
+  const { ref: pmRevealRef, animate: pmRevealAnim } = useRevealOnce('payment-methods');
+  const { ref: ledgerRevealRef, animate: ledgerRevealAnim } = useRevealOnce('other-ledger-monthly');
   const totalMethodAmount = Math.max(
     1,
     paymentMethodStats.reduce((s, m) => s + Number(m.total || 0), 0)
@@ -1348,7 +1476,7 @@ export function PaymentMethodAndLedgerChart({
           {paymentMethodStats.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-400">এখনো কোনো রসিদ রেকর্ড নেই।</div>
           ) : (
-            <div className="space-y-3 pt-1">
+            <div ref={pmRevealRef} className="space-y-3 pt-1">
               {paymentMethodStats.map((pm) => {
                 const meta = METHOD_META[pm.method] || { label: pm.method.toUpperCase(), color: 'bg-slate-700' };
                 const pct = Math.max(1, Math.round((pm.total / totalMethodAmount) * 100));
@@ -1364,7 +1492,7 @@ export function PaymentMethodAndLedgerChart({
                       </span>
                     </div>
                     <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden">
-                      <div className={`h-full rounded-full ${meta.color}`} style={{ width: `${pct}%` }} />
+                      <div className={`h-full rounded-full ${meta.color} ${pmRevealAnim ? 'anim-bar-x' : ''}`} style={{ width: `${pct}%` }} />
                     </div>
                   </div>
                 );
@@ -1394,7 +1522,7 @@ export function PaymentMethodAndLedgerChart({
             </div>
           }
         >
-          <div className="relative h-44 flex items-end gap-1 sm:gap-2 pt-6 pb-1 pl-12 border-b border-slate-200">
+          <div ref={ledgerRevealRef} className="relative h-44 flex items-end gap-1 sm:gap-2 pt-6 pb-1 pl-12 border-b border-slate-200">
             {ledgerScale.ticks.filter((t) => t > 0).map((t) => (
               <div
                 key={t}
@@ -1429,13 +1557,13 @@ export function PaymentMethodAndLedgerChart({
                   <div
                     className={`w-2 sm:w-3 rounded-t-sm transition-colors ${
                       isHovered ? 'bg-[#074227]' : 'bg-[#0B5D38]'
-                    }`}
+                    } ${ledgerRevealAnim ? 'anim-bar-y' : ''}`}
                     style={{ height: `${incH}px` }}
                   />
                   <div
                     className={`w-2 sm:w-3 rounded-t-sm transition-colors ${
                       isHovered ? 'bg-red-700' : 'bg-red-500'
-                    }`}
+                    } ${ledgerRevealAnim ? 'anim-bar-y' : ''}`}
                     style={{ height: `${expH}px` }}
                   />
                 </div>
@@ -1478,6 +1606,7 @@ export function PaymentMethodAndLedgerChart({
 
 export function FounderMonthlySavingsChart({ rows }: { rows: FounderSavingRow[] }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const { ref: revealRef, animate: revealAnim } = useRevealOnce('founder-monthly-savings');
   const recentRows = rows.slice(-14);
   if (recentRows.length === 0) {
     return null;
@@ -1534,7 +1663,7 @@ export function FounderMonthlySavingsChart({ rows }: { rows: FounderSavingRow[] 
           </div>
         }
       >
-        <div className="relative h-36 flex items-end gap-1.5 sm:gap-2 pt-5 pb-1 pl-12 border-b border-slate-200">
+        <div ref={revealRef} className="relative h-36 flex items-end gap-1.5 sm:gap-2 pt-5 pb-1 pl-12 border-b border-slate-200">
           {savScale.ticks.filter((t) => t > 0).map((t) => (
             <div
               key={t}
@@ -1566,7 +1695,7 @@ export function FounderMonthlySavingsChart({ rows }: { rows: FounderSavingRow[] 
                 <div
                   className={`w-full max-w-[26px] rounded-t-sm transition-colors ${
                     isHovered ? 'bg-[#074227]' : 'bg-[#0B5D38]'
-                  }`}
+                  } ${revealAnim ? 'anim-bar-y' : ''}`}
                   style={{ height: `${h}px` }}
                 />
               </div>
