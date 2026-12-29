@@ -3588,16 +3588,26 @@ export function createApiApp(): express.Express {
       const rawPassword = generateSixDigitPin();
       const hashed = hashPassword(rawPassword);
 
-      const existingUser = await dbGet<{ id: number; role: string }>(
-        `SELECT id, role FROM users
-         WHERE LOWER(COALESCE(username, '')) = LOWER(?) OR (phone IS NOT NULL AND phone != '' AND phone = ?)
-         LIMIT 1`,
-        [member.member_no, member.phone]
+      const byUsername = await dbGet<{ id: number; role: string; username: string | null }>(
+        `SELECT id, role, username FROM users WHERE LOWER(COALESCE(username, '')) = LOWER(?) LIMIT 1`,
+        [member.member_no]
       );
+      const byPhoneFallback =
+        !byUsername && member.phone?.trim()
+          ? await dbGet<{ id: number; role: string; username: string | null }>(
+              `SELECT id, role, username FROM users
+               WHERE role = 'member'
+                 AND phone IS NOT NULL AND phone != '' AND phone = ?
+                 AND (username IS NULL OR username = '' OR LOWER(username) = LOWER(?))
+               LIMIT 1`,
+              [member.phone.trim(), member.member_no]
+            )
+          : undefined;
+      const existingUser = byUsername || byPhoneFallback;
 
       if (existingUser && existingUser.role !== 'member') {
         res.status(409).json({
-          error: 'এই মোবাইল নম্বর বা আইডিটি একটি অ্যাডমিন/স্টাফ অ্যাকাউন্টের সাথে যুক্ত, তাই সদস্য পাসওয়ার্ড ওভাররাইট করা যায়নি।',
+          error: 'এই আইডিটি একটি অ্যাডমিন/টিম অ্যাকাউন্টের সাথে যুক্ত, তাই সদস্য পাসওয়ার্ড ওভাররাইট করা যায়নি।',
         });
         return;
       }
@@ -3613,21 +3623,30 @@ export function createApiApp(): express.Express {
         );
         invalidateAuthUserCache(existingUser.id);
       } else {
-        await dbRun(
-          `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by, issued_cred_enc)
-           VALUES (?, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL, ?, ?, ?)`,
-          [
-            member.email || null,
-            member.member_no.toLowerCase(),
-            member.phone || null,
-            hashed,
-            member.name,
-            member.photo_url || '',
-            issuedAt,
-            issuedBy,
-            encryptedCred,
-          ]
-        );
+        const cleanEmail = member.email?.trim() || null;
+        const cleanPhone = member.phone?.trim() || null;
+        try {
+          await dbRun(
+            `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by, issued_cred_enc)
+             VALUES (?, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL, ?, ?, ?)`,
+            [cleanEmail, member.member_no.toLowerCase(), cleanPhone, hashed, member.name, member.photo_url || '', issuedAt, issuedBy, encryptedCred]
+          );
+        } catch {
+          try {
+            await dbRun(
+              `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by, issued_cred_enc)
+               VALUES (NULL, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL, ?, ?, ?)`,
+              [member.member_no.toLowerCase(), cleanPhone, hashed, member.name, member.photo_url || '', issuedAt, issuedBy, encryptedCred]
+            );
+          } catch {
+            // Shared/duplicate phone with another account — create PIN keyed strictly by unique member_no
+            await dbRun(
+              `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by, issued_cred_enc)
+               VALUES (NULL, ?, NULL, ?, ?, 'member', ?, '{}', 1, 0, NULL, ?, ?, ?)`,
+              [member.member_no.toLowerCase(), hashed, member.name, member.photo_url || '', issuedAt, issuedBy, encryptedCred]
+            );
+          }
+        }
         invalidateAuthUserCache();
       }
 
@@ -3785,17 +3804,28 @@ export function createApiApp(): express.Express {
       }> = [];
       let skippedExistingCount = 0;
       let skippedConflictCount = 0;
+      let sharedPhoneCount = 0;
+      const skippedConflictNames: string[] = [];
 
       const bulkIssuedAt = new Date().toISOString();
       const bulkIssuedBy = isSuperActor(req.auth) ? 'প্রকল্প অফিস' : req.auth!.fullName;
 
       for (const m of allMembers) {
         const uByName = byUsername.get(m.member_no.toLowerCase());
-        const uByPhone = m.phone?.trim() ? byPhone.get(m.phone.trim()) : undefined;
+        const rawByPhone = m.phone?.trim() ? byPhone.get(m.phone.trim()) : undefined;
+        // Only fall back to phone match when it's a member row with no conflicting username
+        const uByPhone =
+          !uByName &&
+          rawByPhone &&
+          rawByPhone.role === 'member' &&
+          (!rawByPhone.username || rawByPhone.username.toLowerCase() === m.member_no.toLowerCase())
+            ? rawByPhone
+            : undefined;
         const matchedUser = uByName || uByPhone;
 
         if (matchedUser && matchedUser.role !== 'member') {
           skippedConflictCount += 1;
+          skippedConflictNames.push(`${m.name} (${m.member_no})`);
           continue;
         }
         if (mode === 'missing' && matchedUser && matchedUser.password_hash) {
@@ -3824,43 +3854,46 @@ export function createApiApp(): express.Express {
         } else {
           const insertedPhone = m.phone?.trim() || null;
           const insertedEmail = m.email?.trim() || null;
-          try {
+          const phoneAlreadyUsed = Boolean(insertedPhone && byPhone.has(insertedPhone));
+          const tryInsert = async (em: string | null, ph: string | null) => {
             const newId = await dbInsert(
               `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by, issued_cred_enc)
                VALUES (?, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL, ?, ?, ?)`,
-              [insertedEmail, m.member_no.toLowerCase(), insertedPhone, hashed, m.name, m.photo_url || '', bulkIssuedAt, bulkIssuedBy, encryptedPin]
+              [em, m.member_no.toLowerCase(), ph, hashed, m.name, m.photo_url || '', bulkIssuedAt, bulkIssuedBy, encryptedPin]
             );
             const created = {
               id: newId,
               username: m.member_no.toLowerCase(),
-              phone: insertedPhone,
+              phone: ph,
               role: 'member',
               password_hash: hashed,
               issued_cred_enc: encryptedPin,
             };
             byUsername.set(m.member_no.toLowerCase(), created);
-            if (insertedPhone) byPhone.set(insertedPhone, created);
+            if (ph) byPhone.set(ph, created);
+          };
+
+          try {
+            if (phoneAlreadyUsed) {
+              // Skip colliding phone up front so login stays strictly keyed by unique member_no
+              await tryInsert(null, null);
+              sharedPhoneCount += 1;
+            } else {
+              await tryInsert(insertedEmail, insertedPhone);
+            }
           } catch {
-            // Retry without email in case duplicate member email collides with UNIQUE constraint
             try {
-              const newId = await dbInsert(
-                `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by, issued_cred_enc)
-                 VALUES (NULL, ?, ?, ?, ?, 'member', ?, '{}', 1, 0, NULL, ?, ?, ?)`,
-                [m.member_no.toLowerCase(), insertedPhone, hashed, m.name, m.photo_url || '', bulkIssuedAt, bulkIssuedBy, encryptedPin]
-              );
-              const created = {
-                id: newId,
-                username: m.member_no.toLowerCase(),
-                phone: insertedPhone,
-                role: 'member',
-                password_hash: hashed,
-                issued_cred_enc: encryptedPin,
-              };
-              byUsername.set(m.member_no.toLowerCase(), created);
-              if (insertedPhone) byPhone.set(insertedPhone, created);
+              await tryInsert(null, phoneAlreadyUsed ? null : insertedPhone);
+              if (phoneAlreadyUsed) sharedPhoneCount += 1;
             } catch {
-              skippedConflictCount += 1;
-              continue;
+              try {
+                await tryInsert(null, null);
+                sharedPhoneCount += 1;
+              } catch {
+                skippedConflictCount += 1;
+                skippedConflictNames.push(`${m.name} (${m.member_no})`);
+                continue;
+              }
             }
           }
         }
@@ -3894,6 +3927,8 @@ export function createApiApp(): express.Express {
         generatedCount: slips.length,
         skippedExistingCount,
         skippedConflictCount,
+        skippedConflictNames,
+        sharedPhoneCount,
         slips,
       });
     })
@@ -5497,9 +5532,15 @@ export function createApiApp(): express.Express {
 
       const nowMs = Date.now();
       const memberRows = members.map((m) => {
-        const u =
-          memberUsersByUsername.get(m.member_no.toLowerCase()) ||
-          (m.phone ? memberUsersByPhone.get(m.phone.trim()) : undefined);
+        const byName = memberUsersByUsername.get(m.member_no.toLowerCase());
+        const rawByPhone = m.phone ? memberUsersByPhone.get(m.phone.trim()) : undefined;
+        const byPhoneSafe =
+          !byName &&
+          rawByPhone &&
+          (!rawByPhone.username || rawByPhone.username.toLowerCase() === m.member_no.toLowerCase())
+            ? rawByPhone
+            : undefined;
+        const u = byName || byPhoneSafe;
         const currentPassword = u?.issued_cred_enc ? decryptIssuedCredential(u.issued_cred_enc) : null;
         const lockedMs = u?.locked_until ? Date.parse(u.locked_until) : NaN;
         return {

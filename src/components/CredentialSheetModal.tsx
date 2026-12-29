@@ -315,6 +315,8 @@ export function CredentialSheetModal({
       const CHUNK_SIZE = 15;
       let totalGenerated = 0;
       let totalSkipped = 0;
+      let totalSharedPhone = 0;
+      const skippedNames: string[] = [];
       setBulkProgress({ done: 0, total: targetMembers.length });
 
       for (let i = 0; i < targetMembers.length; i += CHUNK_SIZE) {
@@ -339,16 +341,28 @@ export function CredentialSheetModal({
         }
         totalGenerated += Number(data.generatedCount || 0);
         totalSkipped += Number(data.skippedConflictCount || 0);
+        totalSharedPhone += Number(data.sharedPhoneCount || 0);
+        if (Array.isArray(data.skippedConflictNames)) {
+          skippedNames.push(...data.skippedConflictNames);
+        }
         setBulkProgress({
           done: Math.min(i + chunk.length, targetMembers.length),
           total: targetMembers.length,
         });
       }
 
+      const sharedNote =
+        totalSharedPhone > 0
+          ? ` (${toBanglaDigits(totalSharedPhone)} জনের ফোন নম্বর অন্য অ্যাকাউন্টের সাথে মিলে যাওয়ায় তাদের সদস্য আইডি অনুযায়ী আলাদা পিন তৈরি করা হয়েছে।)`
+          : '';
+      const skippedNote =
+        totalSkipped > 0
+          ? ` (${toBanglaDigits(totalSkipped)}টি সংঘাতের কারণে বাদ গেছে${
+              skippedNames.length > 0 ? `: ${skippedNames.join(', ')}` : ''
+            })`
+          : '';
       setStatusMsg(
-        `সফলভাবে ${toBanglaDigits(totalGenerated)} জন গ্রাহকের ৬ সংখ্যার পিন তৈরি ও এই শীটে সংরক্ষিত হয়েছে।${
-          totalSkipped > 0 ? ` (${toBanglaDigits(totalSkipped)}টি নম্বর সংঘাতের কারণে বাদ গেছে)` : ''
-        }`
+        `সফলভাবে ${toBanglaDigits(totalGenerated)} জন গ্রাহকের ৬ সংখ্যার পিন তৈরি ও এই শীটে সংরক্ষিত হয়েছে।${sharedNote}${skippedNote}`
       );
       await loadSheet();
       onDataChanged?.();
@@ -870,18 +884,28 @@ export function CredentialSheetModal({
                                     {copiedKey === k ? <Check className="w-3 h-3 text-[#0B5D38]" /> : <Copy className="w-3 h-3" />}
                                     {copiedKey === k ? 'কপি হয়েছে' : 'কপি'}
                                   </button>
-                                  <a
-                                    href={buildWaLink(
-                                      r.phone,
-                                      `আসসালামু আলাইকুম ${r.name}।\nসূর্যোদয় ক্ষুদ্রঋণ প্রকল্পে আপনার লগইন তথ্য:\nআইডি: ${r.loginId}\n${r.type === 'member' ? '৬ সংখ্যার পিন' : 'পাসওয়ার্ড'}: ${r.currentPassword}\nলগইন: https://surjodoy.vercel.app`
-                                    )}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-emerald-50 border border-emerald-300 text-[#0B5D38] hover:bg-emerald-100 rounded-lg"
-                                  >
-                                    <MessageCircle className="w-3 h-3" />
-                                    WhatsApp
-                                  </a>
+                                  {r.phone ? (
+                                    <a
+                                      href={buildWaLink(
+                                        r.phone,
+                                        `আসসালামু আলাইকুম ${r.name}।\nসূর্যোদয় ক্ষুদ্রঋণ প্রকল্পে আপনার লগইন তথ্য:\nআইডি: ${r.loginId}\n${r.type === 'member' ? '৬ সংখ্যার পিন' : 'পাসওয়ার্ড'}: ${r.currentPassword}\nলগইন: https://surjodoy.vercel.app`
+                                      )}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-emerald-50 border border-emerald-300 text-[#0B5D38] hover:bg-emerald-100 rounded-lg"
+                                    >
+                                      <MessageCircle className="w-3 h-3" />
+                                      WhatsApp
+                                    </a>
+                                  ) : (
+                                    <span
+                                      title="মোবাইল নম্বর যুক্ত নেই"
+                                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-slate-100 border border-slate-200 text-slate-400 rounded-lg cursor-not-allowed"
+                                    >
+                                      <MessageCircle className="w-3 h-3" />
+                                      WhatsApp
+                                    </span>
+                                  )}
                                 </>
                               )}
                               <button

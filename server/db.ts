@@ -924,34 +924,44 @@ async function initPostgresSchemaAndSeed(): Promise<boolean> {
     }
   }
 
-  const rawNomanPass =
-    process.env.NOMAN_ADMIN_PASSCODE?.trim() ||
-    process.env.DEFAULT_ADMIN_PASSCODE?.trim() ||
-    '';
-  const defaultNomanPass = rawNomanPass ? hashPassword(rawNomanPass) : null;
   const existingNoman = await dbGet<{ id: number; password_hash: string | null; role: string }>(
     "SELECT id, password_hash, role FROM users WHERE LOWER(COALESCE(username, '')) = 'noman_founder' OR LOWER(COALESCE(email, '')) = 'noman@surjodoy.org' LIMIT 1"
   );
-  const nomanPerms = JSON.stringify({
-    collectInstallments: true,
-    addMembers: true,
-    approvePayments: true,
-    viewReports: true,
-    manageUsers: true,
-    cms: true,
-    investorPortal: true,
-  });
+  const founderInvestorPerms = JSON.stringify({ investorPortal: true });
   if (!existingNoman) {
     await dbRun(
       `INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active)
-       VALUES (?, ?, ?, ?, ?, 'admin', ?, ?, 1)`,
-      ['noman@surjodoy.org', 'noman_founder', '', defaultNomanPass, 'মোঃ নোমান মিয়া', '', nomanPerms]
+       VALUES (?, ?, ?, ?, ?, 'investor', ?, ?, 1)`,
+      ['noman@surjodoy.org', 'noman_founder', '', null, 'মোঃ নোমান মিয়া', '', founderInvestorPerms]
     );
   } else {
     await dbRun(
-      `UPDATE users SET role = 'admin', permissions_json = ?, email = COALESCE(NULLIF(email, ''), 'noman@surjodoy.org'),
-       password_hash = COALESCE(NULLIF(password_hash, ''), ?) WHERE id = ?`,
-      [nomanPerms, defaultNomanPass, existingNoman.id]
+      `UPDATE users SET email = COALESCE(NULLIF(email, ''), 'noman@surjodoy.org') WHERE id = ?`,
+      [existingNoman.id]
+    );
+  }
+
+  // One-time alignment: keep rommankhan94@gmail.com as admin & hidden superadmin untouched,
+  // and place all 5 founder accounts (including noman_founder, ikbal_founder, mikail_founder)
+  // in active 'investor' role so they get view-only dashboard + own profile + Password Sheet support.
+  const alignedFlag = await dbGet<{ value_json: string }>(
+    "SELECT value_json FROM site_settings WHERE key = 'founder_roles_aligned_v1'"
+  );
+  if (!alignedFlag) {
+    await dbRun(
+      `UPDATE users
+       SET role = 'investor',
+           is_active = 1,
+           permissions_json = ?
+       WHERE LOWER(COALESCE(username, '')) IN ('faysal_founder', 'noman_founder', 'tajul_founder', 'ikbal_founder', 'mikail_founder')
+         AND LOWER(COALESCE(email, '')) NOT IN ('rommankhan94@gmail.com', LOWER(?))
+         AND COALESCE(is_hidden, 0) = 0
+         AND LOWER(COALESCE(role, '')) != 'superadmin'`,
+      [founderInvestorPerms, 'burhanuddinrony@gmail.com']
+    );
+    await dbRun(
+      `INSERT INTO site_settings (key, value_json, updated_by) VALUES ('founder_roles_aligned_v1', '1', 'system')
+       ON CONFLICT (key) DO UPDATE SET value_json = '1'`
     );
   }
 
@@ -1635,35 +1645,42 @@ function initSqliteSchemaAndSeed(): void {
     }
   }
 
-  const rawNomanPass =
-    process.env.NOMAN_ADMIN_PASSCODE?.trim() ||
-    process.env.DEFAULT_ADMIN_PASSCODE?.trim() ||
-    '';
-  const defaultNomanPass = rawNomanPass ? hashPassword(rawNomanPass) : null;
   const existingNoman = db
     .prepare(
       "SELECT id, password_hash FROM users WHERE LOWER(COALESCE(username, '')) = 'noman_founder' OR LOWER(COALESCE(email, '')) = 'noman@surjodoy.org' LIMIT 1"
     )
     .get() as { id: number; password_hash: string | null } | undefined;
-  const nomanPerms = JSON.stringify({
-    collectInstallments: true,
-    addMembers: true,
-    approvePayments: true,
-    viewReports: true,
-    manageUsers: true,
-    cms: true,
-    investorPortal: true,
-  });
+  const founderInvestorPerms = JSON.stringify({ investorPortal: true });
   if (!existingNoman) {
     db.prepare(`
       INSERT INTO users (email, username, phone, password_hash, full_name, role, photo_url, permissions_json, is_active)
-      VALUES (?, ?, ?, ?, ?, 'admin', '', ?, 1)
-    `).run('noman@surjodoy.org', 'noman_founder', '', defaultNomanPass, 'মোঃ নোমান মিয়া', nomanPerms);
+      VALUES (?, ?, ?, ?, ?, 'investor', '', ?, 1)
+    `).run('noman@surjodoy.org', 'noman_founder', '', null, 'মোঃ নোমান মিয়া', founderInvestorPerms);
   } else {
     db.prepare(
-      `UPDATE users SET role = 'admin', permissions_json = ?, email = COALESCE(NULLIF(email, ''), 'noman@surjodoy.org'),
-       password_hash = COALESCE(NULLIF(password_hash, ''), ?) WHERE id = ?`
-    ).run(nomanPerms, defaultNomanPass, existingNoman.id);
+      `UPDATE users SET email = COALESCE(NULLIF(email, ''), 'noman@surjodoy.org') WHERE id = ?`
+    ).run(existingNoman.id);
+  }
+
+  // One-time alignment: keep rommankhan94@gmail.com as admin & hidden superadmin untouched,
+  // and place all 5 founder accounts in active 'investor' role.
+  const alignedFlag = db
+    .prepare("SELECT value_json FROM site_settings WHERE key = 'founder_roles_aligned_v1'")
+    .get() as { value_json: string } | undefined;
+  if (!alignedFlag) {
+    db.prepare(
+      `UPDATE users
+       SET role = 'investor',
+           is_active = 1,
+           permissions_json = ?
+       WHERE LOWER(COALESCE(username, '')) IN ('faysal_founder', 'noman_founder', 'tajul_founder', 'ikbal_founder', 'mikail_founder')
+         AND LOWER(COALESCE(email, '')) NOT IN ('rommankhan94@gmail.com', LOWER(?))
+         AND COALESCE(is_hidden, 0) = 0
+         AND LOWER(COALESCE(role, '')) != 'superadmin'`
+    ).run(founderInvestorPerms, 'burhanuddinrony@gmail.com');
+    db.prepare(
+      "INSERT OR REPLACE INTO site_settings (key, value_json, updated_by) VALUES ('founder_roles_aligned_v1', '1', 'system')"
+    ).run();
   }
 
   const hasRealPdfLoan = db.prepare("SELECT id FROM loans WHERE loan_code = 'SMP-01'").get();
