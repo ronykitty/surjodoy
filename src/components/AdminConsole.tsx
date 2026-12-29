@@ -8407,7 +8407,7 @@ export function AdminConsole({
                 )}
               </div>
 
-              <div id={!printData && !detailInvestor && !isBulkPinPrinting && !credSheetOpen ? 'print-surface' : undefined} className="print-a4 bg-white border border-slate-200 rounded-xl p-8 space-y-6">
+              <div id={!printData && !detailInvestor && !isBulkPinPrinting && !nocTarget && !credSheetOpen ? 'print-surface' : undefined} className="print-a4 bg-white border border-slate-200 rounded-xl p-8 space-y-6">
                 <div className="flex items-start justify-between border-b-2 border-[#0B5D38] pb-4">
                   <div>
                     <img
@@ -9075,7 +9075,7 @@ export function AdminConsole({
 
                 {/* Printable A4 Audit Log Surface */}
                 <div
-                  id={!printData && !detailInvestor && !isBulkPinPrinting && !credSheetOpen ? 'print-surface' : undefined}
+                  id={!printData && !detailInvestor && !isBulkPinPrinting && !nocTarget && !credSheetOpen ? 'print-surface' : undefined}
                   className="print-a4 bg-white border border-slate-200 rounded-xl overflow-hidden"
                 >
                   {/* Print-Only Official Header */}

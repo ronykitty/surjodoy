@@ -1,5 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, MessageCircle, Printer, ShieldCheck, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, Copy, Download, MessageCircle, Printer, ShieldCheck, X } from 'lucide-react';
+import { toPng } from 'html-to-image';
+import { jsPDF } from 'jspdf';
 import { formatBDT, formatBanglaDate, toBanglaDigits } from '../lib/bijoy';
 import { formatWhatsAppUrl, getCallableBdPhone } from '../lib/phone';
 import { InstallmentRecord, LoanRecord, MemberRecord } from '../types';
@@ -27,24 +30,14 @@ function CornerFlourish({ className = '' }: { className?: string }) {
       viewBox="0 0 64 64"
       fill="none"
       aria-hidden="true"
-      className={`w-11 h-11 sm:w-14 sm:h-14 pointer-events-none select-none ${className}`}
+      className={`w-11 h-11 sm:w-13 sm:h-13 pointer-events-none select-none ${className}`}
     >
       <path d="M2 2 L54 2" stroke="#A67C2E" strokeWidth="1.5" />
       <path d="M2 2 L2 54" stroke="#A67C2E" strokeWidth="1.5" />
       <path d="M8 8 L42 8" stroke="#0B5D38" strokeWidth="1" />
       <path d="M8 8 L8 42" stroke="#0B5D38" strokeWidth="1" />
-      <path
-        d="M8 22 C16 22, 22 16, 22 8"
-        stroke="#A67C2E"
-        strokeWidth="1.2"
-        strokeLinecap="round"
-      />
-      <path
-        d="M14 2 C14 10, 10 14, 2 14"
-        stroke="#0B5D38"
-        strokeWidth="1"
-        strokeLinecap="round"
-      />
+      <path d="M8 22 C16 22, 22 16, 22 8" stroke="#A67C2E" strokeWidth="1.2" strokeLinecap="round" />
+      <path d="M14 2 C14 10, 10 14, 2 14" stroke="#0B5D38" strokeWidth="1" strokeLinecap="round" />
       <circle cx="15" cy="15" r="2.2" fill="#A67C2E" />
       <circle cx="2" cy="2" r="2.6" fill="#0B5D38" />
     </svg>
@@ -53,7 +46,7 @@ function CornerFlourish({ className = '' }: { className?: string }) {
 
 function RisingSunDivider() {
   return (
-    <div className="flex items-center justify-center gap-3 my-2" aria-hidden="true">
+    <div className="flex items-center justify-center gap-3 my-1.5" aria-hidden="true">
       <div className="h-px flex-1 max-w-[140px] bg-gradient-to-r from-transparent via-[#A67C2E]/70 to-[#A67C2E]" />
       <svg viewBox="0 0 64 24" className="w-12 h-5 shrink-0" fill="none">
         <path d="M18 19 A14 14 0 0 1 46 19" stroke="#A67C2E" strokeWidth="1.6" fill="#FEF3C7" fillOpacity="0.65" />
@@ -77,15 +70,24 @@ export function LoanClearanceModal({
   onClose,
 }: LoanClearanceModalProps) {
   const [copied, setCopied] = useState(false);
+  const [savingPdf, setSavingPdf] = useState(false);
+  const [statusNote, setStatusNote] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const certRef = useRef<HTMLDivElement | null>(null);
+
+  const isOpen = Boolean(member && loan);
 
   useEffect(() => {
-    if (!member || !loan) return;
+    if (!isOpen) return;
+    document.body.classList.add('noc-print-active');
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [member, loan, onClose]);
+    return () => {
+      document.body.classList.remove('noc-print-active');
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isOpen, onClose]);
 
   const loanInstallments = useMemo(() => {
     if (!loan) return [];
@@ -96,7 +98,7 @@ export function LoanClearanceModal({
       .sort((a, b) => String(a.paid_at).localeCompare(String(b.paid_at)));
   }, [installments, member, loan]);
 
-  if (!member || !loan) return null;
+  if (!member || !loan || typeof document === 'undefined') return null;
 
   const verifyUrl =
     typeof window !== 'undefined'
@@ -140,14 +142,78 @@ export function LoanClearanceModal({
     }
   };
 
-  return (
+  const handleSavePdf = async () => {
+    const node = certRef.current;
+    if (!node) return;
+    setSavingPdf(true);
+    setStatusNote(null);
+    try {
+      if (document.fonts && typeof document.fonts.ready?.then === 'function') {
+        await document.fonts.ready;
+      }
+      const dataUrl = await toPng(node, {
+        cacheBust: true,
+        pixelRatio: 2.2,
+        backgroundColor: '#FCFBF6',
+        skipAutoScale: true,
+      });
+      const pdf = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+        compress: true,
+      });
+      const pageW = pdf.internal.pageSize.getWidth(); // 210mm
+      const pageH = pdf.internal.pageSize.getHeight(); // 297mm
+      const margin = 8;
+      const maxW = pageW - margin * 2;
+      const maxH = pageH - margin * 2;
+
+      const img = new Image();
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error('Image render failed'));
+        img.src = dataUrl;
+      });
+
+      const ratio = img.width / img.height;
+      let drawW = maxW;
+      let drawH = drawW / ratio;
+      if (drawH > maxH) {
+        drawH = maxH;
+        drawW = drawH * ratio;
+      }
+      const offsetX = (pageW - drawW) / 2;
+      const offsetY = (pageH - drawH) / 2;
+
+      pdf.addImage(dataUrl, 'PNG', offsetX, offsetY, drawW, drawH, undefined, 'FAST');
+      pdf.save(`${certNo}.pdf`);
+      setStatusNote({ type: 'ok', text: `১ পৃষ্ঠার A4 PDF (${certNo}.pdf) ডাউনলোড হয়েছে।` });
+      window.setTimeout(() => setStatusNote(null), 4500);
+    } catch {
+      setStatusNote({
+        type: 'err',
+        text: 'সরাসরি PDF তৈরিতে সমস্যা হয়েছে — অনুগ্রহ করে "প্রিন্ট করুন" থেকে Save as PDF নির্বাচন করুন।',
+      });
+    } finally {
+      setSavingPdf(false);
+    }
+  };
+
+  const handlePrint = () => {
+    setStatusNote(null);
+    window.print();
+  };
+
+  return createPortal(
     <div
+      id="noc-print-portal"
       className="fixed inset-0 z-[70] bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-white rounded-2xl max-w-4xl w-full border border-slate-200 shadow-2xl overflow-hidden max-h-[95dvh] flex flex-col">
+      <div className="noc-modal-shell bg-white rounded-2xl max-w-4xl w-full border border-slate-200 shadow-2xl overflow-hidden max-h-[95dvh] flex flex-col">
         {/* Toolbar (hidden on print) */}
         <div className="no-print px-4 sm:px-6 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-900 min-w-0">
@@ -171,7 +237,7 @@ export function LoanClearanceModal({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-950 bg-emerald-100 border border-emerald-300 hover:bg-emerald-200 rounded-lg transition-colors whitespace-nowrap"
               >
                 <MessageCircle className="w-3.5 h-3.5" />
-                WhatsApp এ জানান
+                WhatsApp
               </a>
             ) : (
               <span
@@ -179,16 +245,25 @@ export function LoanClearanceModal({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-400 bg-slate-100 border border-slate-200 rounded-lg whitespace-nowrap cursor-not-allowed"
               >
                 <MessageCircle className="w-3.5 h-3.5" />
-                WhatsApp (নম্বর নেই)
+                নম্বর নেই
               </span>
             )}
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={handleSavePdf}
+              disabled={savingPdf}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-[#0B5D38] bg-white border border-[#0B5D38] hover:bg-emerald-50 rounded-lg transition-colors whitespace-nowrap disabled:opacity-60"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {savingPdf ? 'PDF তৈরি হচ্ছে...' : 'PDF সেভ'}
+            </button>
+            <button
+              type="button"
+              onClick={handlePrint}
               className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg transition-colors whitespace-nowrap"
             >
               <Printer className="w-3.5 h-3.5" />
-              প্রিন্ট / PDF সেভ
+              প্রিন্ট করুন
             </button>
             <button
               type="button"
@@ -201,16 +276,29 @@ export function LoanClearanceModal({
           </div>
         </div>
 
-        {/* Certificate Canvas */}
-        <div className="p-3 sm:p-6 bg-stone-100/90 flex-1 min-h-0 overflow-auto flex justify-center">
+        {statusNote && (
           <div
-            id="print-surface"
-            className="print-certificate w-full max-w-[780px] bg-[#FCFBF6] text-[#1C1917] shadow-lg p-3 sm:p-5"
+            className={`no-print px-4 py-2 border-b text-[11.5px] font-semibold text-center ${
+              statusNote.type === 'ok'
+                ? 'bg-emerald-50 border-emerald-200 text-[#0B5D38]'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            {statusNote.text}
+          </div>
+        )}
+
+        {/* Certificate Canvas (A4 Portrait — global standard for formal NOC documents) */}
+        <div className="noc-canvas-wrap p-3 sm:p-6 bg-stone-100/90 flex-1 min-h-0 overflow-auto flex justify-center">
+          <div
+            ref={certRef}
+            id="noc-cert-sheet"
+            className="print-certificate w-full max-w-[760px] bg-[#FCFBF6] text-[#1C1917] shadow-lg p-3 sm:p-4"
           >
             {/* Outer Emerald Frame */}
-            <div className="relative border-[3px] border-[#0B5D38] p-2 sm:p-2.5 bg-[#FCFBF6]">
+            <div className="relative border-[3px] border-[#0B5D38] p-2 bg-[#FCFBF6]">
               {/* Inner Antique Gold Frame */}
-              <div className="relative border border-[#A67C2E] px-5 py-6 sm:px-9 sm:py-8 bg-gradient-to-b from-[#FFFFFF] via-[#FCFBF6] to-[#F7F4EA]">
+              <div className="relative border border-[#A67C2E] px-5 py-5 sm:px-8 sm:py-6 bg-gradient-to-b from-[#FFFFFF] via-[#FCFBF6] to-[#F7F4EA]">
                 {/* Ornate Corner Flourishes */}
                 <CornerFlourish className="absolute top-1 left-1" />
                 <CornerFlourish className="absolute top-1 right-1 scale-x-[-1]" />
@@ -218,11 +306,11 @@ export function LoanClearanceModal({
                 <CornerFlourish className="absolute bottom-1 right-1 scale-[-1]" />
 
                 {/* 1. Institutional Masthead */}
-                <header className="text-center space-y-1.5 pb-3">
+                <header className="text-center space-y-1 pb-2.5">
                   <img
                     src="/assets/aistudio/logo-stacked-color_0528feb4.svg"
                     alt="সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প"
-                    className="h-16 sm:h-20 mx-auto object-contain"
+                    className="h-14 sm:h-[68px] mx-auto object-contain"
                   />
                   <p className="font-cert-serif text-xs sm:text-[13px] font-medium text-[#7C5A1E] tracking-wide">
                     « নতুন দিনের স্বপ্ন, আপনার পাশে আমরা »
@@ -232,7 +320,7 @@ export function LoanClearanceModal({
                   </p>
 
                   {/* Clean Unboxed Reference Strip */}
-                  <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 pt-2 text-[11px] text-stone-600 border-t border-stone-200/90 mt-2.5">
+                  <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 pt-2 text-[11px] text-stone-600 border-t border-stone-200/90 mt-2">
                     <span>
                       সনদ নং: <strong className="font-mono text-stone-900">{certNo}</strong>
                     </span>
@@ -248,60 +336,60 @@ export function LoanClearanceModal({
                 </header>
 
                 {/* 2. Certificate Title & Rising Sun Ornament */}
-                <div className="text-center py-2">
+                <div className="text-center py-1.5">
                   <RisingSunDivider />
-                  <h2 className="font-cert-serif text-2xl sm:text-[29px] font-bold text-[#0B5D38] leading-snug mt-1">
+                  <h2 className="font-cert-serif text-2xl sm:text-[27px] font-bold text-[#0B5D38] leading-snug mt-0.5">
                     ঋণ পরিশোধ ও অনাপত্তি সনদপত্র
                   </h2>
-                  <p className="text-[11px] sm:text-xs font-medium tracking-[0.14em] uppercase text-[#7C5A1E] mt-1">
+                  <p className="text-[10.5px] sm:text-[11.5px] font-medium tracking-[0.14em] uppercase text-[#7C5A1E] mt-0.5">
                     Loan Clearance &amp; No Objection Certificate (NOC)
                   </p>
                 </div>
 
                 {/* 3. Recipient Identity Sheet */}
-                <section className="mt-4 border-y border-[#A67C2E]/45 bg-[#FFFFFF]/80 py-3.5 px-3 sm:px-4">
-                  <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4">
+                <section className="mt-3.5 border-y border-[#A67C2E]/45 bg-[#FFFFFF]/85 py-3 px-3 sm:px-4">
+                  <div className="flex flex-col sm:flex-row items-center sm:items-start gap-3.5">
                     {member.photo_url && (
                       <div className="shrink-0 p-0.5 border border-[#A67C2E]/60 rounded-lg bg-white">
                         <AvatarImg
                           src={member.photo_url}
                           name={member.name}
-                          sizeClass="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-md"
+                          sizeClass="w-15 h-15 sm:w-[66px] sm:h-[66px] rounded-md"
                         />
                       </div>
                     )}
-                    <dl className="flex-1 w-full grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-[11.5px]">
+                    <dl className="flex-1 w-full grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-[11px]">
                       <div>
-                        <dt className="text-stone-500 text-[10.5px]">গ্রাহকের নাম</dt>
-                        <dd className="font-cert-serif font-bold text-[13.5px] text-stone-900">{member.name}</dd>
+                        <dt className="text-stone-500 text-[10px]">গ্রাহকের নাম</dt>
+                        <dd className="font-cert-serif font-bold text-[13px] text-stone-900">{member.name}</dd>
                       </div>
                       <div>
-                        <dt className="text-stone-500 text-[10.5px]">পিতা / স্বামী</dt>
+                        <dt className="text-stone-500 text-[10px]">পিতা / স্বামী</dt>
                         <dd className="font-medium text-stone-800">{member.father_or_husband || '—'}</dd>
                       </div>
                       <div>
-                        <dt className="text-stone-500 text-[10.5px]">মোবাইল নম্বর</dt>
+                        <dt className="text-stone-500 text-[10px]">মোবাইল নম্বর</dt>
                         <dd className="font-mono tabular-nums font-semibold text-stone-900">
                           {callablePhone ? toBanglaDigits(callablePhone) : 'সংরক্ষিত নেই'}
                         </dd>
                       </div>
                       {member.nid && (
                         <div>
-                          <dt className="text-stone-500 text-[10.5px]">জাতীয় পরিচয়পত্র (NID)</dt>
+                          <dt className="text-stone-500 text-[10px]">জাতীয় পরিচয়পত্র (NID)</dt>
                           <dd className="font-mono tabular-nums text-stone-800">{toBanglaDigits(member.nid)}</dd>
                         </div>
                       )}
                       <div>
-                        <dt className="text-stone-500 text-[10.5px]">পেশা</dt>
+                        <dt className="text-stone-500 text-[10px]">পেশা</dt>
                         <dd className="font-medium text-stone-800">{member.occupation || '—'}</dd>
                       </div>
                       <div>
-                        <dt className="text-stone-500 text-[10.5px]">ঠিকানা</dt>
+                        <dt className="text-stone-500 text-[10px]">ঠিকানা</dt>
                         <dd className="font-medium text-stone-800">{member.address || '—'}</dd>
                       </div>
                       {member.joined_at && (
                         <div>
-                          <dt className="text-stone-500 text-[10.5px]">সদস্যপদ যোগদান</dt>
+                          <dt className="text-stone-500 text-[10px]">সদস্যপদ যোগদান</dt>
                           <dd className="font-medium text-stone-800">{formatBanglaDate(member.joined_at)}</dd>
                         </div>
                       )}
@@ -310,7 +398,7 @@ export function LoanClearanceModal({
                 </section>
 
                 {/* 4. Formal Certification Statement & Warm Commendation */}
-                <section className="font-cert-serif text-[13px] sm:text-[14px] text-stone-800 leading-[1.85] text-justify mt-4 space-y-2.5 max-w-prose mx-auto">
+                <section className="font-cert-serif text-[12.5px] sm:text-[13.5px] text-stone-800 leading-[1.78] text-justify mt-3.5 space-y-2 max-w-prose mx-auto">
                   <p>
                     এই মর্মে আনুষ্ঠানিকভাবে প্রত্যয়ন করা যাচ্ছে যে, সম্মানিত সদস্য{' '}
                     <strong className="text-[#0B5D38]">{member.name}</strong> (সদস্য আইডি:{' '}
@@ -344,52 +432,52 @@ export function LoanClearanceModal({
                 </section>
 
                 {/* 5. Archival Financial Settlement Table */}
-                <section className="mt-4">
-                  <div className="text-[11px] font-bold text-[#0B5D38] tracking-wide mb-1.5 flex items-center justify-between border-b border-[#0B5D38]/25 pb-1">
+                <section className="mt-3.5">
+                  <div className="text-[11px] font-bold text-[#0B5D38] tracking-wide mb-1 flex items-center justify-between border-b border-[#0B5D38]/25 pb-0.5">
                     <span>পরিশোধিত ঋণের পূর্ণাঙ্গ হিসাব বিবরণী</span>
                     <span className="font-mono text-stone-600 font-semibold">{loan.loan_code}</span>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 border border-stone-300/90 bg-white text-[11.5px]">
-                    <div className="px-3 py-2 border-b sm:border-r border-stone-200">
-                      <div className="text-[10px] text-stone-500">ঋণ গ্রহণের তারিখ</div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 border border-stone-300/90 bg-white text-[11px]">
+                    <div className="px-2.5 py-2 border-b sm:border-r border-stone-200">
+                      <div className="text-[9.5px] text-stone-500">ঋণ গ্রহণের তারিখ</div>
                       <div className="font-semibold text-stone-900 mt-0.5">
                         {loan.start_date ? formatBanglaDate(loan.start_date) : '—'}
                       </div>
                     </div>
-                    <div className="px-3 py-2 border-b sm:border-r border-stone-200">
-                      <div className="text-[10px] text-stone-500">কিস্তির ধরন ও সংখ্যা</div>
+                    <div className="px-2.5 py-2 border-b sm:border-r border-stone-200">
+                      <div className="text-[9.5px] text-stone-500">কিস্তির ধরন ও সংখ্যা</div>
                       <div className="font-semibold text-stone-900 mt-0.5 tabular-nums">
                         {FREQUENCY_LABEL_BN[loan.frequency] || 'কিস্তি'} ·{' '}
                         {toBanglaDigits(loan.paid_installments)}/{toBanglaDigits(loan.total_installments)}
                       </div>
                     </div>
-                    <div className="px-3 py-2 border-b sm:border-r border-stone-200">
-                      <div className="text-[10px] text-stone-500">গৃহীত আসল টাকা</div>
+                    <div className="px-2.5 py-2 border-b sm:border-r border-stone-200">
+                      <div className="text-[9.5px] text-stone-500">গৃহীত আসল টাকা</div>
                       <div className="font-num tabular-nums font-bold text-stone-900 mt-0.5">
                         {formatBDT(loan.principal_amount)}
                       </div>
                     </div>
-                    <div className="px-3 py-2 border-b border-stone-200">
-                      <div className="text-[10px] text-stone-500">মোট প্রদেয় (আসল + মুনাফা)</div>
+                    <div className="px-2.5 py-2 border-b border-stone-200">
+                      <div className="text-[9.5px] text-stone-500">মোট প্রদেয় (আসল + মুনাফা)</div>
                       <div className="font-num tabular-nums font-bold text-stone-900 mt-0.5">
                         {formatBDT(loan.total_payable)}
                       </div>
                     </div>
 
-                    <div className="px-3 py-2 sm:border-r border-stone-200 bg-emerald-50/55">
-                      <div className="text-[10px] text-[#0B5D38]">মোট পরিশোধিত অর্থ</div>
+                    <div className="px-2.5 py-2 sm:border-r border-stone-200 bg-emerald-50/55">
+                      <div className="text-[9.5px] text-[#0B5D38]">মোট পরিশোধিত অর্থ</div>
                       <div className="font-num tabular-nums font-bold text-sm text-[#0B5D38] mt-0.5">
                         {formatBDT(loan.paid_amount)}
                       </div>
                     </div>
-                    <div className="px-3 py-2 sm:border-r border-stone-200 bg-emerald-50/55">
-                      <div className="text-[10px] text-[#0B5D38]">বর্তমান বকেয়া / দায়</div>
+                    <div className="px-2.5 py-2 sm:border-r border-stone-200 bg-emerald-50/55">
+                      <div className="text-[9.5px] text-[#0B5D38]">বর্তমান বকেয়া / দায়</div>
                       <div className="font-num tabular-nums font-bold text-sm text-[#0B5D38] mt-0.5">
                         ৳০ (শূন্য)
                       </div>
                     </div>
-                    <div className="px-3 py-2 sm:border-r border-stone-200">
-                      <div className="text-[10px] text-stone-500">
+                    <div className="px-2.5 py-2 sm:border-r border-stone-200">
+                      <div className="text-[9.5px] text-stone-500">
                         {rebate > 0 ? 'বিশেষ ছাড় / রিবেট' : 'শেষ কিস্তির তারিখ'}
                       </div>
                       <div className="font-semibold text-stone-800 mt-0.5 tabular-nums">
@@ -400,15 +488,15 @@ export function LoanClearanceModal({
                           : formatBanglaDate(issueDate)}
                       </div>
                     </div>
-                    <div className="px-3 py-2">
-                      <div className="text-[10px] text-stone-500">ঋণের উদ্দেশ্য / অপারেটর</div>
+                    <div className="px-2.5 py-2">
+                      <div className="text-[9.5px] text-stone-500">ঋণের উদ্দেশ্য / অপারেটর</div>
                       <div className="font-medium text-stone-800 mt-0.5 truncate" title={loan.purpose || operatorLabel || ''}>
                         {loan.purpose || operatorLabel || 'সাধারণ কার্যক্রম'}
                       </div>
                     </div>
                   </div>
                   {(operatorLabel || lastPaidAt) && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-stone-500 mt-1.5 px-0.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-stone-500 mt-1 px-0.5">
                       <span>{operatorLabel ? `দায়িত্বপ্রাপ্ত অপারেটর / জামিনদার: ${operatorLabel}` : ''}</span>
                       <span>
                         {lastPaidAt ? `চূড়ান্ত নিষ্পত্তির তারিখ: ${formatBanglaDate(lastPaidAt)}` : ''}
@@ -418,18 +506,18 @@ export function LoanClearanceModal({
                 </section>
 
                 {/* 6. Motto & Good Wishes Reflection */}
-                <div className="mt-4 py-2.5 px-4 border-y border-[#A67C2E]/40 text-center bg-[#FBF8F0]/70">
-                  <p className="font-cert-serif text-[12px] sm:text-[12.5px] text-[#5C4415] leading-relaxed">
+                <div className="mt-3.5 py-2 px-4 border-y border-[#A67C2E]/40 text-center bg-[#FBF8F0]/70">
+                  <p className="font-cert-serif text-[11.5px] sm:text-[12px] text-[#5C4415] leading-relaxed">
                     “নতুন দিনের স্বপ্ন, আপনার পাশে আমরা — আপনার সততা, কর্মস্পৃহা ও সমৃদ্ধ ভবিষ্যতের জন্য সূর্যোদয়
                     পরিবার সর্বদা শুভকামনা জানায়।”
                   </p>
                 </div>
 
                 {/* 7. Official Verification, Seals & Signature Footer */}
-                <footer className="mt-5 pt-2 flex flex-col sm:flex-row items-center sm:items-end justify-between gap-5">
-                  <div className="flex items-center gap-3">
+                <footer className="mt-4 pt-1 flex flex-col sm:flex-row items-center sm:items-end justify-between gap-4">
+                  <div className="flex items-center gap-2.5">
                     <div className="p-1 bg-white border border-[#A67C2E]/60 rounded-md">
-                      <QrCodeImg value={verifyUrl} size={74} />
+                      <QrCodeImg value={verifyUrl} size={68} />
                     </div>
                     <div className="text-[10px] text-stone-600 leading-snug space-y-0.5">
                       <div className="font-bold text-[#0B5D38]">ডিজিটাল সত্যতা যাচাই</div>
@@ -439,14 +527,14 @@ export function LoanClearanceModal({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2.5">
                     <PaidDueSeal status="paid" label="PAID · পরিশোধিত" angled={false} className="shrink-0" />
                     <SurjodoyAutoSeal size="sm" refCode={loan.loan_code} dateText={formatBanglaDate(issueDate)} />
                   </div>
 
-                  <div className="text-center text-[11px] text-stone-700 shrink-0">
-                    <div className="h-8" aria-hidden="true" />
-                    <div className="w-40 border-t border-stone-600 pt-1.5 font-cert-serif font-bold text-stone-900">
+                  <div className="text-center text-[10.5px] text-stone-700 shrink-0">
+                    <div className="h-7" aria-hidden="true" />
+                    <div className="w-38 border-t border-stone-600 pt-1 font-cert-serif font-bold text-stone-900">
                       প্রকল্প কর্তৃপক্ষ / ব্যবস্থাপক
                     </div>
                     <div className="text-[10px] text-stone-600 mt-0.5">সূর্যোদয় ক্ষুদ্রঋণ প্রকল্প</div>
@@ -458,6 +546,7 @@ export function LoanClearanceModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
