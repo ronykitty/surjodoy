@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
   DB_PATH,
@@ -523,6 +525,92 @@ export function createApiApp(): express.Express {
       timestamp: new Date().toISOString(),
     });
   });
+
+  // Lightweight Cross-Device Sync Status (opaque hashed dataVersion, zero PII/financial leakage)
+  const serverBuildId = (() => {
+    if (process.env.NODE_ENV !== 'production' && !IS_VERCEL) return 'dev';
+    const rawSha = process.env.VERCEL_GIT_COMMIT_SHA || process.env.BUILD_ID || '';
+    if (rawSha) return rawSha.slice(0, 12);
+    try {
+      const versionFile = path.resolve(process.cwd(), 'dist', 'version.json');
+      if (fs.existsSync(versionFile)) {
+        const parsed = JSON.parse(fs.readFileSync(versionFile, 'utf8')) as { buildId?: string };
+        if (parsed?.buildId) return String(parsed.buildId).slice(0, 32);
+      }
+    } catch {
+      // ignore unreadable version.json
+    }
+    return 'dev';
+  })();
+  let syncCache: { expiresAt: number; dataVersion: string } | null = null;
+  const SYNC_CACHE_TTL_MS = 2000;
+
+  app.get(
+    '/api/sync/status',
+    wrap(async (_req, res) => {
+      const now = Date.now();
+      if (syncCache && syncCache.expiresAt > now) {
+        res.json({
+          ok: true,
+          buildId: serverBuildId,
+          dataVersion: syncCache.dataVersion,
+          serverTime: new Date(now).toISOString(),
+        });
+        return;
+      }
+
+      const row = await dbGet<Record<string, unknown>>(`
+        SELECT
+          (SELECT COALESCE(MAX(id), 0) FROM audit_logs) AS a_id,
+          (SELECT COUNT(*) FROM audit_logs) AS a_cnt,
+          (SELECT COALESCE(MAX(id), 0) FROM installments) AS i_id,
+          (SELECT COUNT(*) FROM installments) AS i_cnt,
+          (SELECT COALESCE(SUM(amount), 0) FROM installments) AS i_sum,
+          (SELECT COUNT(*) FROM payment_requests) AS p_cnt,
+          (SELECT COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) FROM payment_requests) AS p_pend,
+          (SELECT COALESCE(SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END), 0) FROM payment_requests) AS p_app,
+          (SELECT COUNT(*) FROM loans) AS l_cnt,
+          (SELECT COALESCE(SUM(paid_amount), 0) FROM loans) AS l_paid,
+          (SELECT COUNT(*) FROM members) AS m_cnt,
+          (SELECT COALESCE(MAX(updated_at), '') FROM site_settings) AS s_upd,
+          (SELECT COUNT(*) FROM investor_transactions) AS it_cnt,
+          (SELECT COALESCE(MAX(id), 0) FROM investor_transactions) AS it_id,
+          (SELECT COUNT(*) FROM other_ledger) AS ol_cnt,
+          (SELECT COALESCE(SUM(amount), 0) FROM other_ledger) AS ol_sum
+      `);
+
+      const sig = row
+        ? [
+            row.a_id,
+            row.a_cnt,
+            row.i_id,
+            row.i_cnt,
+            row.i_sum,
+            row.p_cnt,
+            row.p_pend,
+            row.p_app,
+            row.l_cnt,
+            row.l_paid,
+            row.m_cnt,
+            row.s_upd,
+            row.it_cnt,
+            row.it_id,
+            row.ol_cnt,
+            row.ol_sum,
+          ].join('|')
+        : 'empty';
+
+      const dataVersion = crypto.createHash('sha256').update(sig).digest('hex').slice(0, 16);
+      syncCache = { expiresAt: now + SYNC_CACHE_TTL_MS, dataVersion };
+
+      res.json({
+        ok: true,
+        buildId: serverBuildId,
+        dataVersion,
+        serverTime: new Date(now).toISOString(),
+      });
+    })
+  );
 
   // Auth Status
   app.get('/api/auth/status', (_req, res) => {
@@ -1186,13 +1274,34 @@ export function createApiApp(): express.Express {
         return;
       }
 
+      let sanitizedDirectPaymentLink = '';
+      const rawPaymentLink = String(incoming.contact?.directPaymentLink || '').trim();
+      if (rawPaymentLink) {
+        try {
+          const parsedUrl = new URL(rawPaymentLink);
+          if (parsedUrl.protocol !== 'https:') {
+            res.status(400).json({ error: 'সরাসরি পেমেন্ট লিংক অবশ্যই https:// দিয়ে শুরু হতে হবে।' });
+            return;
+          }
+          sanitizedDirectPaymentLink = parsedUrl.toString();
+        } catch {
+          res.status(400).json({ error: 'সঠিক পেমেন্ট লিংক (https://...) প্রদান করুন।' });
+          return;
+        }
+      }
+
       const merged: SiteContent = {
         ...DEFAULT_SITE_CONTENT,
         ...incoming,
         about: { ...DEFAULT_SITE_CONTENT.about, ...(incoming.about || {}) },
         whatWeDo: { ...DEFAULT_SITE_CONTENT.whatWeDo, ...(incoming.whatWeDo || {}) },
         whereWeWork: { ...DEFAULT_SITE_CONTENT.whereWeWork, ...(incoming.whereWeWork || {}) },
-        contact: { ...DEFAULT_SITE_CONTENT.contact, ...(incoming.contact || {}) },
+        contact: {
+          ...DEFAULT_SITE_CONTENT.contact,
+          ...(incoming.contact || {}),
+          banglaQrNote: String(incoming.contact?.banglaQrNote || '').trim().slice(0, 180),
+          directPaymentLink: sanitizedDirectPaymentLink,
+        },
       };
 
       const existing = await dbGet<{ key: string }>("SELECT key FROM site_settings WHERE key = 'site_content'");

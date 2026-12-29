@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -7,6 +7,7 @@ import {
   Copy,
   CreditCard,
   Download,
+  ExternalLink,
   KeyRound,
   LogOut,
   Phone,
@@ -28,8 +29,10 @@ import {
   SiteContent,
 } from '../types';
 import { CLIENT_DEFAULT_SITE_CONTENT } from '../lib/defaultSiteContent';
+import { isPlaceholderPayNumber, sanitizePaymentUrl } from '../lib/paymentLinks';
 import { AvatarImg } from './AvatarImg';
 import { BanglaQrCard } from './BanglaQrCard';
+import { DATA_CHANGED_EVENT } from './LiveUpdateManager';
 import { LoanClearanceModal } from './LoanClearanceModal';
 import { PaidDueSeal, SurjodoyAutoSeal } from './OfficialSeal';
 import { PrintModal, PrintableReceiptData } from './PrintModal';
@@ -207,6 +210,17 @@ export function MemberPortal({
     }
     loadDashboard(hasCached);
   }, [authToken, memberCacheKey]);
+
+  const loadDashboardRef = useRef(loadDashboard);
+  loadDashboardRef.current = loadDashboard;
+  useEffect(() => {
+    const onDataChanged = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void loadDashboardRef.current(true);
+    };
+    window.addEventListener(DATA_CHANGED_EVENT, onDataChanged);
+    return () => window.removeEventListener(DATA_CHANGED_EVENT, onDataChanged);
+  }, []);
 
   const handlePhotoUpload = async (file: File | undefined) => {
     if (!file) return;
@@ -1139,6 +1153,7 @@ export function MemberPortal({
                     <BanglaQrCard
                       merchantId={siteContent.contact.banglaQrMerchant || 'SURJODOY-BD-1400'}
                       customQrImageUrl={siteContent.contact.banglaQrImageUrl}
+                      note={siteContent.contact.banglaQrNote}
                       amount={Number(payAmount) || undefined}
                       memberNo={member?.member_no}
                       loanCode={payLoan.loan_code}
@@ -1161,6 +1176,7 @@ export function MemberPortal({
                         : payMethod === 'rocket'
                         ? 'রকেট নম্বর'
                         : 'ব্যাংক তথ্য';
+                    const isPlaceholder = payMethod !== 'bank' && isPlaceholderPayNumber(receiverVal);
                     return (
                       <div className="p-3 bg-orange-50 border border-orange-200 rounded-lg text-orange-950 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1181,6 +1197,11 @@ export function MemberPortal({
                             {copiedPayKey === 'number' ? 'কপি হয়েছে' : 'নম্বর কপি'}
                           </button>
                         </div>
+                        {isPlaceholder && (
+                          <div className="text-[11px] text-amber-900 bg-amber-100/80 border border-amber-200 rounded px-2 py-1">
+                            অফিসিয়াল নম্বরটি অ্যাডমিন থেকে এখনো আপডেট করা হয়নি — পেমেন্ট করার আগে অফিসে যোগাযোগ করে নিশ্চিত হন।
+                          </div>
+                        )}
                         {member?.member_no && (
                           <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-orange-200/80">
                             <div className="text-[11px] text-orange-900">
@@ -1201,6 +1222,21 @@ export function MemberPortal({
                           </div>
                         )}
                       </div>
+                    );
+                  })()}
+                  {(() => {
+                    const directUrl = sanitizePaymentUrl(siteContent.contact.directPaymentLink);
+                    if (!directUrl) return null;
+                    return (
+                      <a
+                        href={directUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-[#0B5D38] font-bold text-xs transition-colors"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        সরাসরি পেমেন্ট লিংকে যান (পেমেন্ট শেষে নিচে TrxID দিন)
+                      </a>
                     );
                   })()}
                   <div className="grid grid-cols-2 gap-3">

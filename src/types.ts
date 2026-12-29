@@ -272,6 +272,8 @@ export interface SiteContent {
     bankDetails?: string;
     banglaQrMerchant?: string;
     banglaQrImageUrl?: string;
+    banglaQrNote?: string;
+    directPaymentLink?: string;
   };
 }
 

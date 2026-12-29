@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode, Suspense, lazy, useEffect, useState } from 'react';
 import { OfflineIndicator } from './components/PWAInstallPrompt';
+import { LiveUpdateManager } from './components/LiveUpdateManager';
 import { PublicPortal } from './components/PublicPortal';
 import { AuthUser } from './types';
 
@@ -303,6 +304,7 @@ export default function App() {
 
   return (
     <AppErrorBoundary>
+      <LiveUpdateManager />
       {view === 'admin' ? (
         <Suspense fallback={<RouteLoadingFallback />}>
           <AdminConsole

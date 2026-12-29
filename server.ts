@@ -47,7 +47,8 @@ async function startServer(): Promise<void> {
             baseName === 'index.html' ||
             baseName === 'sw.js' ||
             baseName === 'registerSW.js' ||
-            baseName === 'manifest.webmanifest'
+            baseName === 'manifest.webmanifest' ||
+            baseName === 'version.json'
           ) {
             res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
           } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {

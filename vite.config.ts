@@ -5,11 +5,43 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+export default defineConfig(({command}) => {
+  const rawSha = process.env.VERCEL_GIT_COMMIT_SHA || process.env.BUILD_ID || '';
+  const buildId =
+    command === 'serve'
+      ? 'dev'
+      : rawSha
+        ? rawSha.slice(0, 12)
+        : `build-${Date.now()}`;
+  const versionPayload = JSON.stringify({
+    buildId,
+    builtAt: new Date().toISOString(),
+  });
+
   return {
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+    },
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'emit-version-json',
+        configureServer(server) {
+          server.middlewares.use('/version.json', (_req, res) => {
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+            res.end(versionPayload);
+          });
+        },
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const distDir = path.resolve(__dirname, 'dist');
+          if (fs.existsSync(distDir)) {
+            fs.writeFileSync(path.join(distDir, 'version.json'), versionPayload, 'utf8');
+          }
+        },
+      },
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [

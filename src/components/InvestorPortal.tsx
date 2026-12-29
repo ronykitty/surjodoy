@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, BookOpen, Camera, LogOut, Printer, Save } from 'lucide-react';
 import { formatBDT, formatBanglaDate, toBanglaDigits } from '../lib/bijoy';
 import { compressImageToDataUrl } from '../lib/imageUpload';
 import { AuthUser, InvestorRecord, InvestorTransaction } from '../types';
 import { AvatarImg } from './AvatarImg';
+import { DATA_CHANGED_EVENT } from './LiveUpdateManager';
 import { SurjodoyAutoSeal } from './OfficialSeal';
 
 interface InvestorPortalProps {
@@ -30,33 +31,47 @@ export function InvestorPortal({ authToken, authUser, onLogout, onBackHome }: In
   const [photoUrl, setPhotoUrl] = useState('');
   const [savedMsg, setSavedMsg] = useState('');
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch('/api/investor/dashboard', {
         headers: { Authorization: `Bearer ${authToken}` },
+        cache: 'no-store',
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || 'তথ্য লোড করা যায়নি।');
+        if (!silent) setError(data.error || 'তথ্য লোড করা যায়নি।');
       } else {
         setInvestor(data.investor);
         setTransactions(data.transactions || []);
         setFundSummary(data.fundSummary || null);
-        setEmail(data.investor.email || '');
-        setPhone(data.investor.phone || '');
-        setPhotoUrl(data.investor.photo_url || '');
+        if (!silent) {
+          setEmail(data.investor.email || '');
+          setPhone(data.investor.phone || '');
+          setPhotoUrl(data.investor.photo_url || '');
+        }
       }
     } catch {
-      setError('সার্ভারের সাথে সংযোগ বিচ্ছিন্ন।');
+      if (!silent) setError('সার্ভারের সাথে সংযোগ বিচ্ছিন্ন।');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadData();
   }, [authToken]);
+
+  const loadDataRef = useRef(loadData);
+  loadDataRef.current = loadData;
+  useEffect(() => {
+    const onDataChanged = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void loadDataRef.current(true);
+    };
+    window.addEventListener(DATA_CHANGED_EVENT, onDataChanged);
+    return () => window.removeEventListener(DATA_CHANGED_EVENT, onDataChanged);
+  }, []);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();

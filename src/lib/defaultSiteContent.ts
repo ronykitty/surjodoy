@@ -142,5 +142,7 @@ export const CLIENT_DEFAULT_SITE_CONTENT: SiteContent = {
     bankDetails: 'সোনালী ব্যাংক · বন্দর শাখা · হিসাব: 4401201029384',
     banglaQrMerchant: 'SURJODOY-BD-1400',
     banglaQrImageUrl: '',
+    banglaQrNote: '',
+    directPaymentLink: '',
   },
 };

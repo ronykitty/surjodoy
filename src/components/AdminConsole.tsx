@@ -18,6 +18,7 @@ import {
   Database,
   Download,
   Edit3,
+  ExternalLink,
   Eye,
   EyeOff,
   FileSpreadsheet,
@@ -108,6 +109,7 @@ import {
   formatBanglaMonthYm,
 } from './Charts';
 import { CredentialSheetModal } from './CredentialSheetModal';
+import { DATA_CHANGED_EVENT } from './LiveUpdateManager';
 import { LoanClearanceModal } from './LoanClearanceModal';
 import { PaidDueSeal, SurjodoyAutoSeal } from './OfficialSeal';
 import { PrintModal, PrintableReceiptData } from './PrintModal';
@@ -1359,6 +1361,13 @@ export function AdminConsole({
       setLiveCountdown(45);
       return;
     }
+    const onDataChanged = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      setLiveCountdown(45);
+      refreshAllRef.current(true);
+    };
+    window.addEventListener(DATA_CHANGED_EVENT, onDataChanged);
+
     const tick = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       setLiveCountdown((prev) => {
@@ -1377,6 +1386,7 @@ export function AdminConsole({
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      window.removeEventListener(DATA_CHANGED_EVENT, onDataChanged);
       window.clearInterval(tick);
       document.removeEventListener('visibilitychange', onVisibility);
     };
@@ -3892,7 +3902,7 @@ export function AdminConsole({
                       }`}
                       title={
                         liveAutoRefresh
-                          ? 'অটো-রিফ্রেশ চালু আছে (প্রতি ৪৫ সেকেন্ডে হালনাগাদ হয়) · ক্লিক করে বিরতি দিন'
+                          ? 'লাইভ সিঙ্ক চালু আছে (অন্য ডিভাইসে পরিবর্তন হলে সাথে সাথে হালনাগাদ হয়) · ক্লিক করে বিরতি দিন'
                           : 'অটো-রিফ্রেশ বন্ধ আছে · ক্লিক করে চালু করুন'
                       }
                     >
@@ -3900,7 +3910,7 @@ export function AdminConsole({
                         <>
                           <Activity className="w-3 h-3 text-[#0B5D38]" />
                           <span>
-                            {silentRefreshing ? 'হালনাগাদ হচ্ছে...' : `লাইভ · ${toBanglaDigits(liveCountdown)}সে`}
+                            {silentRefreshing ? 'হালনাগাদ হচ্ছে...' : `লাইভ সিঙ্ক · ${toBanglaDigits(liveCountdown)}সে`}
                           </span>
                         </>
                       ) : (
@@ -10098,6 +10108,44 @@ export function AdminConsole({
                         </button>
                       )}
                     </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      বাংলা QR নোট (ঐচ্ছিক)
+                    </label>
+                    <input
+                      type="text"
+                      value={cmsContent.contact.banglaQrNote || ''}
+                      onChange={(e) =>
+                        setCmsContent({
+                          ...cmsContent,
+                          contact: { ...cmsContent.contact, banglaQrNote: e.target.value },
+                        })
+                      }
+                      placeholder="যেমন: সিটি ব্যাংক / বিকাশ মার্চেন্ট বাংলা QR"
+                      className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1 inline-flex items-center gap-1">
+                      <ExternalLink className="w-3.5 h-3.5 text-[#0B5D38]" />
+                      সরাসরি পেমেন্ট লিংক (ঐচ্ছিক, https://)
+                    </label>
+                    <input
+                      type="url"
+                      value={cmsContent.contact.directPaymentLink || ''}
+                      onChange={(e) =>
+                        setCmsContent({
+                          ...cmsContent,
+                          contact: { ...cmsContent.contact, directPaymentLink: e.target.value },
+                        })
+                      }
+                      placeholder="https://shop.bkash.com/..."
+                      className="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div className="md:col-span-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 text-xs text-emerald-950 leading-relaxed">
+                    <strong>বিনা খরচে অনলাইন পেমেন্ট চালু রাখতে:</strong> আপনার আসল বিকাশ/নগদ/রকেট নম্বর বসান, ব্যাংক বা MFS থেকে পাওয়া অফিসিয়াল <strong>Bangla QR</strong> ছবি আপলোড করুন, অথবা ফ্রি <strong>bKash Payment Link</strong> থাকলে উপরের লিংকের ঘরে দিন। সদস্য পেমেন্ট করে TrxID জমা দিলে এখানে অ্যাডমিন প্যানেলে এসে সাথে সাথে অনুমোদন করা যাবে (কোনো মাসিক চার্জ নেই)।
                   </div>
                 </div>
               </div>

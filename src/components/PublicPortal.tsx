@@ -10,6 +10,7 @@ import {
   Clock,
   Copy,
   CreditCard,
+  ExternalLink,
   FileText,
   KeyRound,
   Lock,
@@ -40,6 +41,7 @@ import {
   PaymentRequestRecord,
   SiteContent,
 } from '../types';
+import { isPlaceholderPayNumber, sanitizePaymentUrl } from '../lib/paymentLinks';
 import { AvatarImg } from './AvatarImg';
 import { BanglaQrCard } from './BanglaQrCard';
 import { PaidDueSeal } from './OfficialSeal';
@@ -2235,23 +2237,49 @@ export function PublicPortal({
                     <BanglaQrCard
                       merchantId={siteContent.contact.banglaQrMerchant || 'SURJODOY-BD-1400'}
                       customQrImageUrl={siteContent.contact.banglaQrImageUrl}
+                      note={siteContent.contact.banglaQrNote}
                       amount={Number(payAmount) || undefined}
                       memberNo={activeLedger?.member.member_no}
                       loanCode={payLoan.loan_code}
                     />
                   ) : (
-                    <div className="p-3 bg-orange-50 border border-orange-200 rounded-lg text-xs text-orange-950">
-                      {payMethod === 'bkash' &&
-                        `বিকাশ মার্চেন্ট / সেন্ড মানি নম্বর: ${siteContent.contact.bkashMerchant} (সূর্যোদয়)`}
-                      {payMethod === 'nagad' &&
-                        `নগদ মার্চেন্ট / সেন্ড মানি নম্বর: ${siteContent.contact.nagadMerchant} (সূর্যোদয়)`}
-                      {payMethod === 'rocket' &&
-                        `রকেট অ্যাকাউন্ট নম্বর: ${siteContent.contact.rocketMerchant || `${siteContent.contact.phone}-5`}`}
-                      {payMethod === 'bank' &&
-                        (siteContent.contact.bankDetails ||
-                          'সোনালী ব্যাংক · হিসাব নং: 4401201029384 (সূর্যোদয় প্রকল্প)')}
+                    <div className="p-3 bg-orange-50 border border-orange-200 rounded-lg text-xs text-orange-950 space-y-1.5">
+                      <div>
+                        {payMethod === 'bkash' &&
+                          `বিকাশ মার্চেন্ট / সেন্ড মানি নম্বর: ${siteContent.contact.bkashMerchant} (সূর্যোদয়)`}
+                        {payMethod === 'nagad' &&
+                          `নগদ মার্চেন্ট / সেন্ড মানি নম্বর: ${siteContent.contact.nagadMerchant} (সূর্যোদয়)`}
+                        {payMethod === 'rocket' &&
+                          `রকেট অ্যাকাউন্ট নম্বর: ${siteContent.contact.rocketMerchant || `${siteContent.contact.phone}-5`}`}
+                        {payMethod === 'bank' &&
+                          (siteContent.contact.bankDetails ||
+                            'সোনালী ব্যাংক · হিসাব নং: 4401201029384 (সূর্যোদয় প্রকল্প)')}
+                      </div>
+                      {((payMethod === 'bkash' && isPlaceholderPayNumber(siteContent.contact.bkashMerchant)) ||
+                        (payMethod === 'nagad' && isPlaceholderPayNumber(siteContent.contact.nagadMerchant)) ||
+                        (payMethod === 'rocket' &&
+                          isPlaceholderPayNumber(siteContent.contact.rocketMerchant || siteContent.contact.phone))) && (
+                        <div className="text-[11px] text-amber-900 bg-amber-100/80 border border-amber-200 rounded px-2 py-1">
+                          অফিসিয়াল নম্বরটি অ্যাডমিন থেকে এখনো আপডেট করা হয়নি — পেমেন্ট করার আগে অফিসে যোগাযোগ করে নিশ্চিত হন।
+                        </div>
+                      )}
                     </div>
                   )}
+                  {(() => {
+                    const directUrl = sanitizePaymentUrl(siteContent.contact.directPaymentLink);
+                    if (!directUrl) return null;
+                    return (
+                      <a
+                        href={directUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-[#064B32] font-bold text-xs transition-colors"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        সরাসরি পেমেন্ট লিংকে যান (পেমেন্ট শেষে নিচে TrxID দিন)
+                      </a>
+                    );
+                  })()}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>

@@ -6,6 +6,7 @@ import { toBanglaDigits } from '../lib/bijoy';
 interface BanglaQrCardProps {
   merchantId?: string;
   customQrImageUrl?: string;
+  note?: string;
   amount?: number;
   memberNo?: string;
   loanCode?: string;
@@ -15,6 +16,7 @@ interface BanglaQrCardProps {
 export function BanglaQrCard({
   merchantId = 'SURJODOY-BD-1400',
   customQrImageUrl = '',
+  note = '',
   amount,
   memberNo,
   loanCode,
@@ -113,8 +115,15 @@ export function BanglaQrCard({
 
         <div className="flex-1 w-full space-y-2 text-xs text-slate-700">
           <p className="leading-relaxed">
-            যেকোনো ব্যাংক অ্যাপ, বিকাশ, নগদ, রকেট বা বাংলা কিউআর সমর্থিত অ্যাপ থেকে স্ক্যান করে পেমেন্ট করুন এবং নিচে TrxID জমা দিন।
+            {customQrImageUrl
+              ? 'যেকোনো ব্যাংক অ্যাপ, বিকাশ, নগদ, রকেট বা বাংলা QR সমর্থিত অ্যাপ থেকে স্ক্যান করুন (একই ফোনে হলে নিচে থেকে ছবি ডাউনলোড করে গ্যালারি থেকে স্ক্যান করুন) এবং নিচে TrxID জমা দিন।'
+              : 'এটি প্রকল্পের রেফারেন্স QR কোড। সরাসরি ব্যাংক/বিকাশ/নগদ অ্যাপ স্ক্যান চালু করতে অ্যাডমিন প্যানেলের "ওয়েবসাইট তথ্য" থেকে অফিসিয়াল Bangla QR ছবি আপলোড করুন।'}
           </p>
+          {note ? (
+            <p className="text-[11px] font-medium text-[#0B5D38] bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+              {note}
+            </p>
+          ) : null}
           <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-mono text-[11px]">
             <span className="truncate">মার্চেন্ট: {merchantId || 'SURJODOY-BD-1400'}</span>
             <button
@@ -133,7 +142,7 @@ export function BanglaQrCard({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
             >
               <Download className="w-3.5 h-3.5" />
-              QR কোড ডাউনলোড
+              QR ছবি ডাউনলোড (গ্যালারি থেকে স্ক্যান)
             </button>
           )}
         </div>
