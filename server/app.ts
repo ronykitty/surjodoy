@@ -50,6 +50,23 @@ function isValidBdPhone(raw: string | null | undefined): boolean {
   return /^01[3-9]\d{8}$/.test(digits) && !isPlaceholderBdPhone(digits);
 }
 
+function resolveLocalDevSecret(): string {
+  const keyFile = path.join(path.dirname(DB_PATH), '.local-vault-secret');
+  try {
+    if (fs.existsSync(keyFile)) {
+      const existing = fs.readFileSync(keyFile, 'utf8').trim();
+      if (/^[a-f0-9]{64}$/i.test(existing)) return existing;
+    }
+    const dir = path.dirname(keyFile);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(keyFile, generated, { mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+
 const SESSION_SECRET =
   process.env.SESSION_SECRET ||
   (process.env.POSTGRES_URL || process.env.DATABASE_URL || process.env.VERCEL_PROJECT_ID
@@ -62,7 +79,7 @@ const SESSION_SECRET =
             ''
         )
         .digest('hex')
-    : crypto.randomBytes(32).toString('hex'));
+    : resolveLocalDevSecret());
 const SUPERADMIN_EMAIL = 'burhanuddinrony@gmail.com';
 
 const PIN_VAULT_SECRET =
@@ -5208,27 +5225,47 @@ export function createApiApp(): express.Express {
         return;
       }
 
+      let matchedUser = inv.user_id
+        ? await dbGet<{ id: number; role: string; is_hidden?: number; email?: string | null }>(
+            'SELECT id, role, is_hidden, email FROM users WHERE id = ?',
+            [inv.user_id]
+          )
+        : undefined;
+      if (!matchedUser && inv.username) {
+        matchedUser = await dbGet<{ id: number; role: string; is_hidden?: number; email?: string | null }>(
+          'SELECT id, role, is_hidden, email FROM users WHERE LOWER(COALESCE(username, \'\')) = LOWER(?) LIMIT 1',
+          [inv.username]
+        );
+      }
+
+      if (
+        matchedUser &&
+        (matchedUser.role !== 'investor' ||
+          Number(matchedUser.is_hidden || 0) === 1 ||
+          matchedUser.email?.toLowerCase() === SUPERADMIN_EMAIL)
+      ) {
+        res.status(409).json({
+          error:
+            'এই অ্যাকাউন্টটি অ্যাডমিন/টিম রোল হিসেবে যুক্ত থাকায় পাসওয়ার্ড শীটে সংরক্ষণ করা হয় না। পাসওয়ার্ড পরিবর্তন করতে "টিম ও অ্যাক্সেস" মেনু ব্যবহার করুন।',
+        });
+        return;
+      }
+
       const newPassword = customPassword?.trim() || `SRJ@${Math.floor(100000 + Math.random() * 899999)}`;
       const hashed = hashPassword(newPassword);
       const encryptedCred = encryptIssuedCredential(newPassword);
       const issuedAt = new Date().toISOString();
       const issuedBy = isSuperActor(req.auth) ? 'প্রকল্প অফিস' : req.auth!.fullName;
 
-      if (inv.user_id) {
-        const linkedUser = await dbGet<{ role: string; is_hidden?: number; email?: string | null }>(
-          'SELECT role, is_hidden, email FROM users WHERE id = ?',
-          [inv.user_id]
-        );
-        const allowVault =
-          linkedUser &&
-          linkedUser.role === 'investor' &&
-          Number(linkedUser.is_hidden || 0) === 0 &&
-          linkedUser.email?.toLowerCase() !== SUPERADMIN_EMAIL;
+      if (matchedUser) {
         await dbRun(
           'UPDATE users SET password_hash = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL, pin_issued_at = ?, pin_issued_by = ?, issued_cred_enc = ? WHERE id = ?',
-          [hashed, issuedAt, issuedBy, allowVault ? encryptedCred : null, inv.user_id]
+          [hashed, issuedAt, issuedBy, encryptedCred, matchedUser.id]
         );
-        invalidateAuthUserCache(inv.user_id);
+        if (!inv.user_id || Number(inv.user_id) !== Number(matchedUser.id)) {
+          await dbRun('UPDATE investors SET user_id = ? WHERE id = ?', [matchedUser.id, inv.id]);
+        }
+        invalidateAuthUserCache(matchedUser.id);
       } else {
         const uid = await dbInsert(
           `INSERT INTO users (username, password_hash, full_name, role, permissions_json, is_active, failed_login_attempts, locked_until, pin_issued_at, pin_issued_by, issued_cred_enc)
@@ -5291,6 +5328,7 @@ export function createApiApp(): express.Express {
       let generatedCount = 0;
       let skippedExistingCount = 0;
       let skippedConflictCount = 0;
+      const skippedNames: string[] = [];
 
       for (const inv of investors) {
         const matchedUser =
@@ -5304,6 +5342,12 @@ export function createApiApp(): express.Express {
             matchedUser.email?.toLowerCase() === SUPERADMIN_EMAIL)
         ) {
           skippedConflictCount += 1;
+          if (
+            Number(matchedUser.is_hidden || 0) === 0 &&
+            matchedUser.email?.toLowerCase() !== SUPERADMIN_EMAIL
+          ) {
+            skippedNames.push(inv.full_name);
+          }
           continue;
         }
         if (mode === 'missing' && matchedUser && matchedUser.password_hash) {
@@ -5329,6 +5373,9 @@ export function createApiApp(): express.Express {
             'UPDATE users SET password_hash = ?, is_active = 1, failed_login_attempts = 0, locked_until = NULL, pin_issued_at = ?, pin_issued_by = ?, issued_cred_enc = ? WHERE id = ?',
             [hashed, issuedAt, issuedBy, encryptedCred, matchedUser.id]
           );
+          if (!inv.user_id || Number(inv.user_id) !== Number(matchedUser.id)) {
+            await dbRun('UPDATE investors SET user_id = ? WHERE id = ?', [matchedUser.id, inv.id]);
+          }
           invalidateAuthUserCache(matchedUser.id);
         } else {
           try {
@@ -5340,6 +5387,7 @@ export function createApiApp(): express.Express {
             await dbRun('UPDATE investors SET user_id = ? WHERE id = ?', [uid, inv.id]);
           } catch {
             skippedConflictCount += 1;
+            skippedNames.push(inv.full_name);
             continue;
           }
         }
@@ -5363,6 +5411,7 @@ export function createApiApp(): express.Express {
         generatedCount,
         skippedExistingCount,
         skippedConflictCount,
+        skippedNames,
       });
     })
   );
@@ -5375,7 +5424,7 @@ export function createApiApp(): express.Express {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
       res.setHeader('Pragma', 'no-cache');
 
-      const [members, investors, users] = await Promise.all([
+      const [members, investors, users, teamRoleMeta] = await Promise.all([
         dbAll<{
           id: number;
           member_no: string;
@@ -5411,12 +5460,26 @@ export function createApiApp(): express.Express {
              AND LOWER(COALESCE(email, '')) != LOWER(?)`,
           [SUPERADMIN_EMAIL]
         ),
+        // Metadata only (never reads password_hash or issued_cred_enc) to identify founders whose role is admin/staff/viewer
+        dbAll<{
+          id: number;
+          username: string | null;
+          role: string;
+          is_hidden: number | null;
+          email: string | null;
+        }>(
+          `SELECT id, username, role, is_hidden, email
+           FROM users
+           WHERE LOWER(COALESCE(role, '')) NOT IN ('member', 'investor')`
+        ),
       ]);
 
       const memberUsersByUsername = new Map<string, (typeof users)[number]>();
       const memberUsersByPhone = new Map<string, (typeof users)[number]>();
       const investorUsersById = new Map<number, (typeof users)[number]>();
       const investorUsersByUsername = new Map<string, (typeof users)[number]>();
+      const teamMetaById = new Map<number, (typeof teamRoleMeta)[number]>();
+      const teamMetaByUsername = new Map<string, (typeof teamRoleMeta)[number]>();
 
       for (const u of users) {
         if (u.role === 'member') {
@@ -5426,6 +5489,10 @@ export function createApiApp(): express.Express {
           investorUsersById.set(Number(u.id), u);
           if (u.username) investorUsersByUsername.set(u.username.toLowerCase(), u);
         }
+      }
+      for (const tm of teamRoleMeta) {
+        teamMetaById.set(Number(tm.id), tm);
+        if (tm.username) teamMetaByUsername.set(tm.username.toLowerCase(), tm);
       }
 
       const nowMs = Date.now();
@@ -5454,6 +5521,19 @@ export function createApiApp(): express.Express {
         const u =
           (inv.user_id ? investorUsersById.get(Number(inv.user_id)) : undefined) ||
           (inv.username ? investorUsersByUsername.get(inv.username.toLowerCase()) : undefined);
+        const teamMeta =
+          !u
+            ? (inv.user_id ? teamMetaById.get(Number(inv.user_id)) : undefined) ||
+              (inv.username ? teamMetaByUsername.get(inv.username.toLowerCase()) : undefined)
+            : undefined;
+        const isManagedInTeam = Boolean(teamMeta);
+        const safeRole = teamMeta
+          ? teamMeta.role === 'superadmin' ||
+            Number(teamMeta.is_hidden || 0) === 1 ||
+            teamMeta.email?.toLowerCase() === SUPERADMIN_EMAIL
+            ? 'admin'
+            : teamMeta.role
+          : null;
         const currentPassword = u?.issued_cred_enc ? decryptIssuedCredential(u.issued_cred_enc) : null;
         return {
           type: 'investor' as const,
@@ -5467,6 +5547,8 @@ export function createApiApp(): express.Express {
           pinIssuedAt: u?.pin_issued_at || null,
           pinIssuedBy: u?.pin_issued_by || null,
           isLocked: false,
+          managedInTeam: isManagedInTeam,
+          accountRole: safeRole,
         };
       });
 

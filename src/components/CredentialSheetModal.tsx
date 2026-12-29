@@ -31,6 +31,8 @@ export interface CredentialSheetRow {
   pinIssuedAt: string | null;
   pinIssuedBy: string | null;
   isLocked: boolean;
+  managedInTeam?: boolean;
+  accountRole?: string | null;
 }
 
 interface CredentialSheetModalProps {
@@ -137,15 +139,16 @@ export function CredentialSheetModal({
 
   const stats = useMemo(() => {
     const visible = activeList.filter((r) => Boolean(r.currentPassword)).length;
-    const missing = activeList.length - visible;
-    return { total: activeList.length, visible, missing };
+    const managed = activeList.filter((r) => Boolean(r.managedInTeam)).length;
+    const missing = activeList.filter((r) => !r.currentPassword && !r.managedInTeam).length;
+    return { total: activeList.length, visible, managed, missing };
   }, [activeList]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return activeList.filter((r) => {
       if (filterMode === 'visible' && !r.currentPassword) return false;
-      if (filterMode === 'missing' && r.currentPassword) return false;
+      if (filterMode === 'missing' && (r.currentPassword || r.managedInTeam)) return false;
       if (!q) return true;
       return (
         r.name.toLowerCase().includes(q) ||
@@ -277,11 +280,25 @@ export function CredentialSheetModal({
           return;
         }
         const gen = Number(data.generatedCount || 0);
-        setStatusMsg(
-          gen > 0
-            ? `সফলভাবে ${toBanglaDigits(gen)} জন বিনিয়োগকারীর পাসওয়ার্ড তৈরি ও শীটে সংরক্ষিত হয়েছে।`
-            : 'সব বিনিয়োগকারীর পাসওয়ার্ড ইতিমধ্যেই শীটে সংরক্ষিত আছে।'
-        );
+        const skippedConflict = Number(data.skippedConflictCount || 0);
+        const skippedNames: string[] = Array.isArray(data.skippedNames) ? data.skippedNames : [];
+        const skippedSuffix =
+          skippedConflict > 0
+            ? ` (${toBanglaDigits(skippedConflict)} জন অ্যাডমিন/টিম অ্যাকাউন্ট হওয়ায় নিরাপদে বাদ রাখা হয়েছে${
+                skippedNames.length > 0 ? `: ${skippedNames.join(', ')}` : ''
+              } — এদের পাসওয়ার্ড "টিম ও অ্যাক্সেস" থেকে বদলাতে হবে।)`
+            : '';
+        if (gen > 0) {
+          setStatusMsg(
+            `সফলভাবে ${toBanglaDigits(gen)} জন বিনিয়োগকারীর পাসওয়ার্ড তৈরি ও শীটে সংরক্ষিত হয়েছে।${skippedSuffix}`
+          );
+        } else if (skippedConflict > 0) {
+          setError(
+            `কোনো নতুন পাসওয়ার্ড তৈরি হয়নি।${skippedSuffix}`
+          );
+        } else {
+          setStatusMsg('সব বিনিয়োগকারীর পাসওয়ার্ড ইতিমধ্যেই শীটে সংরক্ষিত আছে।');
+        }
         await loadSheet();
         onDataChanged?.();
         return;
@@ -354,7 +371,9 @@ export function CredentialSheetModal({
           r.name,
           r.phone,
           r.loginId,
-          r.currentPassword || 'সেট করা হয়নি/নতুন দিন',
+          r.managedInTeam
+            ? 'টিম ও অ্যাক্সেস মেনুতে পরিচালিত (নিরাপত্তার জন্য লুকানো)'
+            : r.currentPassword || 'সেট করা হয়নি/নতুন দিন',
           r.pinIssuedAt ? new Date(r.pinIssuedAt).toLocaleDateString('bn-BD') : '',
           r.pinIssuedBy || '',
         ]
@@ -559,7 +578,13 @@ export function CredentialSheetModal({
                   <strong>এক ক্লিকে সবার {tab === 'members' ? '৬ সংখ্যার পিন' : 'পাসওয়ার্ড'}:</strong>{' '}
                   {stats.missing > 0
                     ? `${toBanglaDigits(stats.missing)} জনকে নতুন করে এই শীটে যুক্ত করতে পারবেন।`
-                    : 'সবার বর্তমান তথ্য এই শীটে সংরক্ষিত আছে।'}
+                    : 'সব বিনিয়োগকারী/গ্রাহকের বর্তমান তথ্য এই শীটে সংরক্ষিত আছে।'}
+                  {stats.managed > 0 && (
+                    <span className="text-sky-800">
+                      {' '}
+                      ({toBanglaDigits(stats.managed)} জন টিম/অ্যাডমিন রোলে থাকায় &quot;টিম ও অ্যাক্সেস&quot; থেকে পরিচালিত)
+                    </span>
+                  )}
                 </span>
               )}
             </div>
@@ -768,7 +793,19 @@ export function CredentialSheetModal({
                         {r.phone && <div className="text-[11px] text-slate-500">{r.phone}</div>}
                       </td>
                       <td className="px-4 py-2.5">
-                        {r.currentPassword ? (
+                        {r.managedInTeam ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-sky-50 text-sky-800 border border-sky-200">
+                            <ShieldCheck className="w-3 h-3" />
+                            {r.accountRole === 'admin'
+                              ? 'অ্যাডমিন অ্যাকাউন্ট'
+                              : r.accountRole === 'staff'
+                              ? 'স্টাফ অ্যাকাউন্ট'
+                              : r.accountRole === 'viewer'
+                              ? 'ভিউয়ার অ্যাকাউন্ট'
+                              : 'টিম অ্যাকাউন্ট'}{' '}
+                            (সুরক্ষিত)
+                          </span>
+                        ) : r.currentPassword ? (
                           <div className="inline-flex items-center gap-1.5">
                             <span className="font-mono text-sm font-bold px-2 py-0.5 bg-emerald-50 border border-emerald-200 rounded text-[#0B5D38] select-all tracking-wider">
                               {isVisible ? r.currentPassword : '••••••'}
@@ -793,7 +830,9 @@ export function CredentialSheetModal({
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-[11px] text-slate-500">
-                        {r.pinIssuedAt ? (
+                        {r.managedInTeam ? (
+                          <span className="text-sky-700">টিম মেনুতে পরিচালিত</span>
+                        ) : r.pinIssuedAt ? (
                           <>
                             <div>{new Date(r.pinIssuedAt).toLocaleDateString('bn-BD')}</div>
                             {r.pinIssuedBy && <div className="text-[10px]">{r.pinIssuedBy}</div>}
@@ -804,50 +843,58 @@ export function CredentialSheetModal({
                       </td>
                       <td className="no-print px-4 py-2.5 text-right">
                         <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
-                          {r.type === 'member' && r.isLocked && (
-                            <button
-                              type="button"
-                              disabled={isUnlocking}
-                              onClick={() => handleUnlockMember(r)}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-red-50 border border-red-300 text-red-700 hover:bg-red-100 rounded-lg disabled:opacity-60"
-                            >
-                              <Unlock className="w-3 h-3" />
-                              {isUnlocking ? 'খুলছে...' : 'লক খুলুন'}
-                            </button>
-                          )}
-                          {r.currentPassword && (
+                          {r.managedInTeam ? (
+                            <span className="text-[11px] font-medium text-sky-800 bg-sky-50 border border-sky-200 rounded-lg px-2.5 py-1">
+                              &quot;টিম ও অ্যাক্সেস&quot; থেকে বদলান
+                            </span>
+                          ) : (
                             <>
+                              {r.type === 'member' && r.isLocked && (
+                                <button
+                                  type="button"
+                                  disabled={isUnlocking}
+                                  onClick={() => handleUnlockMember(r)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-red-50 border border-red-300 text-red-700 hover:bg-red-100 rounded-lg disabled:opacity-60"
+                                >
+                                  <Unlock className="w-3 h-3" />
+                                  {isUnlocking ? 'খুলছে...' : 'লক খুলুন'}
+                                </button>
+                              )}
+                              {r.currentPassword && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopy(r)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 rounded-lg"
+                                  >
+                                    {copiedKey === k ? <Check className="w-3 h-3 text-[#0B5D38]" /> : <Copy className="w-3 h-3" />}
+                                    {copiedKey === k ? 'কপি হয়েছে' : 'কপি'}
+                                  </button>
+                                  <a
+                                    href={buildWaLink(
+                                      r.phone,
+                                      `আসসালামু আলাইকুম ${r.name}।\nসূর্যোদয় ক্ষুদ্রঋণ প্রকল্পে আপনার লগইন তথ্য:\nআইডি: ${r.loginId}\n${r.type === 'member' ? '৬ সংখ্যার পিন' : 'পাসওয়ার্ড'}: ${r.currentPassword}\nলগইন: https://surjodoy.vercel.app`
+                                    )}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-emerald-50 border border-emerald-300 text-[#0B5D38] hover:bg-emerald-100 rounded-lg"
+                                  >
+                                    <MessageCircle className="w-3 h-3" />
+                                    WhatsApp
+                                  </a>
+                                </>
+                              )}
                               <button
                                 type="button"
-                                onClick={() => handleCopy(r)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 rounded-lg"
+                                disabled={isResetting}
+                                onClick={() => handleResetSingle(r)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-[#0B5D38] hover:bg-[#074227] text-white rounded-lg disabled:opacity-60"
                               >
-                                {copiedKey === k ? <Check className="w-3 h-3 text-[#0B5D38]" /> : <Copy className="w-3 h-3" />}
-                                {copiedKey === k ? 'কপি হয়েছে' : 'কপি'}
+                                <KeyRound className="w-3 h-3" />
+                                {isResetting ? 'তৈরি হচ্ছে...' : r.currentPassword ? 'বদলান' : 'নতুন দিন'}
                               </button>
-                              <a
-                                href={buildWaLink(
-                                  r.phone,
-                                  `আসসালামু আলাইকুম ${r.name}।\nসূর্যোদয় ক্ষুদ্রঋণ প্রকল্পে আপনার লগইন তথ্য:\nআইডি: ${r.loginId}\n${r.type === 'member' ? '৬ সংখ্যার পিন' : 'পাসওয়ার্ড'}: ${r.currentPassword}\nলগইন: https://surjodoy.vercel.app`
-                                )}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold bg-emerald-50 border border-emerald-300 text-[#0B5D38] hover:bg-emerald-100 rounded-lg"
-                              >
-                                <MessageCircle className="w-3 h-3" />
-                                WhatsApp
-                              </a>
                             </>
                           )}
-                          <button
-                            type="button"
-                            disabled={isResetting}
-                            onClick={() => handleResetSingle(r)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-[#0B5D38] hover:bg-[#074227] text-white rounded-lg disabled:opacity-60"
-                          >
-                            <KeyRound className="w-3 h-3" />
-                            {isResetting ? 'তৈরি হচ্ছে...' : r.currentPassword ? 'বদলান' : 'নতুন দিন'}
-                          </button>
                         </div>
                       </td>
                     </tr>
