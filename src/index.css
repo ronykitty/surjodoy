@@ -312,16 +312,37 @@
 
   body.noc-print-active #noc-cert-sheet {
     position: static !important;
-    width: 194mm !important;
-    max-width: 194mm !important;
+    width: 198mm !important;
+    max-width: 198mm !important;
+    height: 284mm !important;
+    min-height: 284mm !important;
+    max-height: 284mm !important;
     margin: 0 auto !important;
     padding: 0 !important;
     box-shadow: none !important;
     background: #fcfbf6 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
     page-break-after: avoid !important;
     break-after: avoid !important;
+  }
+
+  body.noc-print-active #noc-cert-sheet > .noc-outer-frame {
+    flex: 1 1 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    height: 100% !important;
+  }
+
+  body.noc-print-active #noc-cert-sheet .noc-inner-frame {
+    flex: 1 1 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
+    height: 100% !important;
   }
 
   #print-surface table thead {
@@ -340,5 +361,5 @@
 
 @page {
   size: A4 portrait;
-  margin: 8mm;
+  margin: 5mm;
 }
