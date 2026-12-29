@@ -325,6 +325,8 @@ export default function App() {
             authUser={authUser}
             onLogout={handleLogout}
             onBackHome={() => navigateTo('public', '/')}
+            onOpenDashboardView={() => navigateTo('admin', '/admin')}
+            onUserUpdated={handleUserUpdated}
           />
           <OfflineIndicator />
         </Suspense>

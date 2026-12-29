@@ -807,7 +807,8 @@ export function AdminConsole({
   const qrHandledRef = useRef(false);
 
   const isStaffAccess =
-    authUser && ['superadmin', 'admin', 'staff', 'viewer'].includes(authUser.role);
+    authUser && ['superadmin', 'admin', 'staff', 'viewer', 'investor'].includes(authUser.role);
+  const isInvestorRole = authUser?.role === 'investor';
   const isSuperadmin = authUser?.role === 'superadmin';
   const isAdminAccess = authUser?.role === 'superadmin' || authUser?.role === 'admin';
   const canMutate = authUser && ['superadmin', 'admin', 'staff'].includes(authUser.role);
@@ -1220,16 +1221,6 @@ export function AdminConsole({
             setDetailInvestor((prev) => (prev ? invData.find((x) => Number(x.id) === Number(prev.id)) || prev : null));
           }
         }),
-        fetch(`/api/admin/audit-logs?limit=${auditLoadedLimit}`, fetchOpts).then(async (audRes) => {
-          if (myEpoch !== authEpochRef.current) return;
-          if (audRes.ok) {
-            const audData: AuditLogRecord[] = await audRes.json();
-            if (myEpoch !== authEpochRef.current) return;
-            setAuditLogs(Array.isArray(audData) ? audData : []);
-          } else {
-            setAuditLogs([]);
-          }
-        }),
         fetch('/api/admin/other-ledger', fetchOpts).then(async (ledRes) => {
           if (myEpoch !== authEpochRef.current) return;
           if (ledRes.ok) {
@@ -1251,11 +1242,29 @@ export function AdminConsole({
           if (myEpoch !== authEpochRef.current) return;
           if (distRes.ok) setProfitDistributions(await distRes.json());
         }),
-        fetch('/api/admin/visitor-analytics', fetchOpts).then(async (vaRes) => {
-          if (myEpoch !== authEpochRef.current) return;
-          if (vaRes.ok) setVisitorAnalytics(await vaRes.json());
-        }),
       ];
+
+      if (!isInvestorRole) {
+        tasks.push(
+          fetch(`/api/admin/audit-logs?limit=${auditLoadedLimit}`, fetchOpts).then(async (audRes) => {
+            if (myEpoch !== authEpochRef.current) return;
+            if (audRes.ok) {
+              const audData: AuditLogRecord[] = await audRes.json();
+              if (myEpoch !== authEpochRef.current) return;
+              setAuditLogs(Array.isArray(audData) ? audData : []);
+            } else {
+              setAuditLogs([]);
+            }
+          }),
+          fetch('/api/admin/visitor-analytics', fetchOpts).then(async (vaRes) => {
+            if (myEpoch !== authEpochRef.current) return;
+            if (vaRes.ok) setVisitorAnalytics(await vaRes.json());
+          })
+        );
+      } else {
+        setAuditLogs([]);
+        setVisitorAnalytics(null);
+      }
 
       if (isAdminAccess) {
         tasks.push(
@@ -3430,6 +3439,16 @@ export function AdminConsole({
 
   const pendingPayments = (overview?.pendingRequests || []).filter((p) => p.status === 'pending');
 
+  const hasOwnInvestorProfile = Boolean(
+    authUser &&
+      (isInvestorRole ||
+        investors.some(
+          (x) =>
+            (x.user_id && Number(x.user_id) === Number(authUser.id)) ||
+            (authUser.username && x.username && x.username.toLowerCase() === authUser.username.toLowerCase())
+        ))
+  );
+
   const navItems: Array<{
     id: AdminTab;
     label: string;
@@ -3437,6 +3456,7 @@ export function AdminConsole({
     group: 'daily' | 'accounts' | 'system';
     superOnly?: boolean;
     adminOnly?: boolean;
+    hideForInvestor?: boolean;
   }> = [
     { id: 'overview', label: 'ড্যাশবোর্ড', icon: LayoutDashboard, group: 'daily' },
     { id: 'members', label: 'গ্রাহক ও কিস্তি', icon: Users, group: 'daily' },
@@ -3445,9 +3465,9 @@ export function AdminConsole({
     { id: 'investors', label: 'উদ্যোক্তা ও পুঁজি', icon: Wallet, group: 'accounts' },
     { id: 'ledger', label: 'আয়-ব্যয় ও সঞ্চয়', icon: Database, group: 'accounts' },
     { id: 'reports', label: 'রিপোর্ট ও প্রিন্ট', icon: FileText, group: 'accounts' },
-    { id: 'import', label: 'বিজয় / PDF ইম্পোর্ট', icon: FileSpreadsheet, group: 'system' },
-    { id: 'visitors', label: 'ভিজিটর ও লগইন', icon: Eye, group: 'system' },
-    { id: 'audit', label: 'কার্যবিবরণী লগ', icon: Activity, group: 'system' },
+    { id: 'import', label: 'বিজয় / PDF ইম্পোর্ট', icon: FileSpreadsheet, group: 'system', hideForInvestor: true },
+    { id: 'visitors', label: 'ভিজিটর ও লগইন', icon: Eye, group: 'system', hideForInvestor: true },
+    { id: 'audit', label: 'কার্যবিবরণী লগ', icon: Activity, group: 'system', hideForInvestor: true },
     { id: 'cms', label: 'সাইট কন্টেন্ট (CMS)', icon: Globe, group: 'system', adminOnly: true },
     { id: 'roles', label: 'টিম ও অ্যাক্সেস', icon: ShieldCheck, group: 'system', adminOnly: true },
     { id: 'sql', label: 'ডাটাবেজ ও সিস্টেম', icon: Terminal, group: 'system', superOnly: true },
@@ -3517,7 +3537,10 @@ export function AdminConsole({
         <nav className="flex-1 p-3 space-y-4 overflow-y-auto">
           {(() => {
             const visibleItems = navItems.filter(
-              (item) => (!item.superOnly || isSuperadmin) && (!item.adminOnly || isAdminAccess)
+              (item) =>
+                (!item.superOnly || isSuperadmin) &&
+                (!item.adminOnly || isAdminAccess) &&
+                (!item.hideForInvestor || !isInvestorRole)
             );
             const dailyItems = visibleItems.filter((i) => i.group === 'daily');
             const accountItems = visibleItems.filter((i) => i.group === 'accounts');
@@ -3634,10 +3657,22 @@ export function AdminConsole({
                   ? 'অ্যাডমিন'
                   : authUser.role === 'staff'
                   ? 'স্টাফ'
+                  : authUser.role === 'investor'
+                  ? 'উদ্যোক্তা (ভিউ-অনলি)'
                   : 'ভিউয়ার'}
               </div>
             </div>
           </div>
+          {hasOwnInvestorProfile && (
+            <button
+              type="button"
+              onClick={onOpenInvestorPortal}
+              className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg"
+            >
+              <Wallet className="w-3.5 h-3.5" />
+              আমার বিনিয়োগ প্রোফাইল
+            </button>
+          )}
           {!authUser?.isPreview && (
             <button
               type="button"
@@ -3718,6 +3753,17 @@ export function AdminConsole({
               রিপোর্ট
             </button>
             <PWAInstallButton compact />
+            {hasOwnInvestorProfile && (
+              <button
+                type="button"
+                onClick={onOpenInvestorPortal}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#0B5D38] bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Wallet className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">আমার বিনিয়োগ প্রোফাইল</span>
+                <span className="sm:hidden">প্রোফাইল</span>
+              </button>
+            )}
             {isSuperadmin && !authUser?.isPreview && (
               <button
                 type="button"
@@ -3766,12 +3812,32 @@ export function AdminConsole({
               </button>
             </div>
           )}
-          {authUser?.role === 'viewer' && (
-            <div className="no-print bg-sky-50 border border-sky-200 rounded-xl px-4 py-3 flex items-center gap-2.5 text-xs text-sky-950">
-              <Eye className="w-4 h-4 text-sky-700 shrink-0" />
-              <span>
-                <strong>ভিউ-অনলি মোড সক্রিয়:</strong> আপনি সব হিসাব, সদস্য তালিকা, কিস্তি, বিনিয়োগ ও রিপোর্ট দেখতে পারবেন; তবে কোনো তথ্য যোগ, পরিবর্তন বা মুছতে পারবেন না।
-              </span>
+          {(authUser?.role === 'viewer' || isInvestorRole) && (
+            <div className="no-print bg-sky-50 border border-sky-200 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 text-xs text-sky-950">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Eye className="w-4 h-4 text-sky-700 shrink-0" />
+                <span>
+                  {isInvestorRole ? (
+                    <>
+                      <strong>উদ্যোক্তা ভিউ-অনলি মোড সক্রিয়:</strong> আপনি প্রকল্পের সব হিসাব, সদস্য, কিস্তি, বিনিয়োগ ও রিপোর্ট দেখতে পারবেন; তবে প্রকল্পের কোনো তথ্য পরিবর্তন বা মুছতে পারবেন না।
+                    </>
+                  ) : (
+                    <>
+                      <strong>ভিউ-অনলি মোড সক্রিয়:</strong> আপনি সব হিসাব, সদস্য তালিকা, কিস্তি, বিনিয়োগ ও রিপোর্ট দেখতে পারবেন; তবে কোনো তথ্য যোগ, পরিবর্তন বা মুছতে পারবেন না।
+                    </>
+                  )}
+                </span>
+              </div>
+              {isInvestorRole && (
+                <button
+                  type="button"
+                  onClick={onOpenInvestorPortal}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0B5D38] hover:bg-[#074227] text-white rounded-lg font-semibold whitespace-nowrap shrink-0"
+                >
+                  <Wallet className="w-3.5 h-3.5" />
+                  আমার প্রোফাইল ও তথ্য আপডেট
+                </button>
+              )}
             </div>
           )}
           {dataLoadError && (
@@ -7553,26 +7619,60 @@ export function AdminConsole({
                       </div>
                     </div>
 
-                    {overview && (() => {
+                    {(() => {
+                      const currentCombinedTotal =
+                        Number(inv.invested_amount || 0) + Number(inv.total_profit_earned || 0);
                       const totalShareSum = investors.reduce((s, x) => s + Number(x.share_percent || 0), 0);
-                      const ratio = totalShareSum > 0 ? Number(inv.share_percent || 0) / totalShareSum : 1 / Math.max(1, investors.length);
-                      const fullProjectedPool = Math.max(
-                        0,
-                        Math.round(
-                          (overview.summary.totalProfit || 0) +
-                            (overview.summary.otherIncomeTotal || 0) -
-                            (overview.summary.otherExpenseTotal || 0)
-                        )
-                      );
-                      const projectedShare = Math.round(fullProjectedPool * ratio);
+                      const ratio =
+                        totalShareSum > 0
+                          ? Number(inv.share_percent || 0) / totalShareSum
+                          : 1 / Math.max(1, investors.length);
+                      const fullProjectedPool = overview
+                        ? Math.max(
+                            0,
+                            Math.round(
+                              (overview.summary.totalProfit || 0) +
+                                (overview.summary.otherIncomeTotal || 0) -
+                                (overview.summary.otherExpenseTotal || 0)
+                            )
+                          )
+                        : null;
+                      const projectedShare =
+                        fullProjectedPool !== null ? Math.round(fullProjectedPool * ratio) : null;
+                      const projectedCombinedTotal =
+                        projectedShare !== null
+                          ? Number(inv.invested_amount || 0) + projectedShare
+                          : null;
                       return (
-                        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-emerald-50/70 border border-emerald-200/80 rounded-lg text-[11px]">
-                          <span className="text-emerald-900 font-medium">
-                            সকল চলমান ঋণ আদায় শেষে সম্ভাব্য মোট প্রফিট ({toBanglaDigits(inv.share_percent)}%):
-                          </span>
-                          <strong className="font-num tabular-nums text-[#0B5D38] text-xs">
-                            ~{formatBDT(projectedShare)}
-                          </strong>
+                        <div className="rounded-xl border border-emerald-200/90 bg-gradient-to-br from-emerald-50/80 via-white to-teal-50/40 p-3 space-y-1.5 text-[11px]">
+                          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-emerald-100">
+                            <span className="text-slate-700 font-medium">
+                              বর্তমান মোট (পুঁজি + অর্জিত মুনাফা):
+                            </span>
+                            <strong className="font-num tabular-nums text-slate-900 text-xs">
+                              {formatBDT(currentCombinedTotal)}
+                            </strong>
+                          </div>
+                          {projectedShare !== null && projectedCombinedTotal !== null && (
+                            <>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-emerald-900">
+                                  সম্ভাব্য মোট প্রফিট ({toBanglaDigits(inv.share_percent)}% · শুধু মুনাফা):
+                                </span>
+                                <strong className="font-num tabular-nums text-[#0B5D38] text-xs">
+                                  ~{formatBDT(projectedShare)}
+                                </strong>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-emerald-200/80">
+                                <span className="text-emerald-950 font-bold">
+                                  সব ঋণ আদায় শেষে সম্ভাব্য সর্বমোট (পুঁজি + প্রফিট):
+                                </span>
+                                <strong className="font-num tabular-nums text-[#0B5D38] text-sm">
+                                  ~{formatBDT(projectedCombinedTotal)}
+                                </strong>
+                              </div>
+                            </>
+                          )}
                         </div>
                       );
                     })()}
@@ -7590,6 +7690,17 @@ export function AdminConsole({
                         <Eye className="w-3.5 h-3.5" />
                         প্রোফাইল ও হিস্ট্রি
                       </button>
+                      {((isInvestorRole && Number(inv.user_id) === Number(authUser.id)) ||
+                        (!isAdminAccess && authUser.username && inv.username.toLowerCase() === authUser.username.toLowerCase())) && (
+                        <button
+                          type="button"
+                          onClick={onOpenInvestorPortal}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#0B5D38] hover:bg-[#074227] rounded-lg whitespace-nowrap shrink-0"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          নিজের তথ্য আপডেট করুন
+                        </button>
+                      )}
                       {['superadmin', 'admin'].includes(authUser.role) && (
                         <>
                           <button
@@ -13797,6 +13908,23 @@ export function AdminConsole({
                       <Printer className="w-3.5 h-3.5" />
                       বিবরণী প্রিন্ট
                     </button>
+                    {!isAdminAccess &&
+                      authUser &&
+                      (Number(detailInvestor.user_id) === Number(authUser.id) ||
+                        (authUser.username &&
+                          detailInvestor.username.toLowerCase() === authUser.username.toLowerCase())) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDetailInvestor(null);
+                            onOpenInvestorPortal();
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-[#0B5D38] bg-emerald-50 border border-emerald-300 rounded-lg hover:bg-emerald-100"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          নিজের প্রোফাইল আপডেট
+                        </button>
+                      )}
                     {isAdminAccess && (
                       <>
                         <button
@@ -13942,6 +14070,62 @@ export function AdminConsole({
                     </div>
                   </div>
                 </div>
+
+                {(() => {
+                  const currentCombined =
+                    Number(detailInvestor.invested_amount || 0) + Number(detailInvestor.total_profit_earned || 0);
+                  const totalShareSum = investors.reduce((s, x) => s + Number(x.share_percent || 0), 0);
+                  const ratio =
+                    totalShareSum > 0
+                      ? Number(detailInvestor.share_percent || 0) / totalShareSum
+                      : 1 / Math.max(1, investors.length);
+                  const fullProjectedPool = overview
+                    ? Math.max(
+                        0,
+                        Math.round(
+                          (overview.summary.totalProfit || 0) +
+                            (overview.summary.otherIncomeTotal || 0) -
+                            (overview.summary.otherExpenseTotal || 0)
+                        )
+                      )
+                    : null;
+                  const projectedProfit =
+                    fullProjectedPool !== null ? Math.round(fullProjectedPool * ratio) : null;
+                  const projectedCombined =
+                    projectedProfit !== null ? Number(detailInvestor.invested_amount || 0) + projectedProfit : null;
+                  return (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 bg-gradient-to-r from-emerald-50/90 via-white to-teal-50/60 border border-emerald-200 rounded-xl">
+                      <div>
+                        <div className="text-[11px] text-slate-600 font-medium">
+                          বর্তমান মোট (পুঁজি + অর্জিত মুনাফা)
+                        </div>
+                        <div className="text-base font-bold font-num tabular-nums text-slate-900 mt-0.5">
+                          {formatBDT(currentCombined)}
+                        </div>
+                      </div>
+                      {projectedProfit !== null && (
+                        <div>
+                          <div className="text-[11px] text-emerald-800 font-medium">
+                            সম্ভাব্য মোট প্রফিট (শুধু মুনাফা · {toBanglaDigits(detailInvestor.share_percent)}%)
+                          </div>
+                          <div className="text-base font-bold font-num tabular-nums text-[#0B5D38] mt-0.5">
+                            ~{formatBDT(projectedProfit)}
+                          </div>
+                        </div>
+                      )}
+                      {projectedCombined !== null && (
+                        <div className="sm:border-l sm:border-emerald-200 sm:pl-3">
+                          <div className="text-[11px] text-emerald-950 font-bold">
+                            সব ঋণ শেষে সম্ভাব্য সর্বমোট (পুঁজি + প্রফিট)
+                          </div>
+                          <div className="text-lg font-extrabold font-num tabular-nums text-[#0B5D38] mt-0.5">
+                            ~{formatBDT(projectedCombined)}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">

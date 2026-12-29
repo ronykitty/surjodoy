@@ -1667,15 +1667,11 @@ export function createApiApp(): express.Express {
         current.id,
       ]);
 
-      if (current.role === 'investor') {
-        await dbRun('UPDATE investors SET email = ?, phone = ?, photo_url = ?, full_name = ? WHERE user_id = ?', [
-          nextEmail || '',
-          nextPhone || '',
-          nextPhoto || '',
-          nextName,
-          current.id,
-        ]);
-      }
+      // Always keep linked investor contact details in sync (never touches capital/share/profit)
+      await dbRun(
+        'UPDATE investors SET email = ?, phone = ?, photo_url = ?, full_name = ? WHERE user_id = ?',
+        [nextEmail || '', nextPhone || '', nextPhoto || '', nextName, current.id]
+      );
 
       if (current.role === 'member') {
         const memberPhoneVal = phone !== undefined ? nextPhone || '' : null;
@@ -1759,15 +1755,25 @@ export function createApiApp(): express.Express {
       const rawFund = await dbGet<Record<string, string | number>>(
         `SELECT
           (SELECT COALESCE(SUM(invested_amount), 0) FROM investors) as "totalPoolCapital",
+          (SELECT COALESCE(SUM(share_percent), 0) FROM investors) as "totalShareSum",
+          (SELECT COUNT(*) FROM investors) as "investorCount",
+          (SELECT COUNT(*) FROM members) as "totalMembers",
+          (SELECT COUNT(*) FROM loans WHERE status != 'closed') as "activeLoansCount",
+          (SELECT COUNT(*) FROM loans WHERE status = 'closed') as "closedLoansCount",
           (SELECT COALESCE(SUM(principal_amount), 0) FROM loans) as "totalDisbursed",
-          (SELECT COALESCE(SUM(paid_amount), 0) FROM loans) as "totalCollected"`
+          (SELECT COALESCE(SUM(paid_amount), 0) FROM loans) as "totalCollected",
+          (SELECT COALESCE(SUM(total_payable - principal_amount), 0) FROM loans) as "totalLoanProfit",
+          (SELECT COALESCE(SUM(total_payable - principal_amount), 0) FROM loans WHERE status = 'closed') as "closedLoansProfit",
+          (SELECT COALESCE(SUM(total_payable - principal_amount), 0) FROM loans WHERE status != 'closed') as "activeLoansProfit",
+          (SELECT COALESCE(SUM(amount), 0) FROM other_ledger WHERE entry_type = 'income') as "otherIncomeTotal",
+          (SELECT COALESCE(SUM(amount), 0) FROM other_ledger WHERE entry_type = 'expense') as "otherExpenseTotal"`
       );
 
       const loansRaw = await dbAll<Record<string, unknown>>(
         'SELECT id, principal_amount, status, operator_name, guarantor_name FROM loans'
       );
       const OPERATOR_TOKENS: Record<string, string[]> = {
-        faysal_founder: ['ফয়সাল', 'ফয়সাল', 'faysal'],
+        faysal_founder: ['ফয়সাল', 'ফয়সাল', 'faysal'],
         noman_founder: ['নোমান', 'noman'],
         tajul_founder: ['তাজুল', 'tajul'],
         ikbal_founder: ['ইকবাল', 'ikbal'],
@@ -1784,15 +1790,39 @@ export function createApiApp(): express.Express {
       const operatedActiveCount = operated.length - operatedCompletedCount;
       const operatedPrincipalTotal = operated.reduce((s, l) => s + Number(l.principal_amount || 0), 0);
 
+      const normInv = normalizeInvestorRow(investor);
+      const totalLoanProfit = Number(rawFund?.totalLoanProfit || 0);
+      const closedLoansProfit = Number(rawFund?.closedLoansProfit || 0);
+      const activeLoansProfit = Number(rawFund?.activeLoansProfit || 0);
+      const otherIncomeTotal = Number(rawFund?.otherIncomeTotal || 0);
+      const otherExpenseTotal = Number(rawFund?.otherExpenseTotal || 0);
+      const totalShareSum = Number(rawFund?.totalShareSum || 0);
+      const investorCount = Math.max(1, Number(rawFund?.investorCount || 1));
+      const shareRatio = totalShareSum > 0 ? Number(normInv.share_percent || 0) / totalShareSum : 1 / investorCount;
+      const projectedFullPool = Math.max(0, Math.round(totalLoanProfit + otherIncomeTotal - otherExpenseTotal));
+      const projectedShareProfit = Math.round(projectedFullPool * shareRatio);
+
       const fundSummary = {
         totalPoolCapital: Number(rawFund?.totalPoolCapital || 0),
         totalDisbursed: Number(rawFund?.totalDisbursed || 0),
         totalCollected: Number(rawFund?.totalCollected || 0),
+        totalLoanProfit,
+        closedLoansProfit,
+        activeLoansProfit,
+        otherIncomeTotal,
+        otherExpenseTotal,
+        totalShareSum,
+        investorCount,
+        projectedFullPool,
+        projectedShareProfit,
+        activeLoansCount: Number(rawFund?.activeLoansCount || 0),
+        closedLoansCount: Number(rawFund?.closedLoansCount || 0),
+        totalMembers: Number(rawFund?.totalMembers || 0),
       };
 
       res.json({
         investor: {
-          ...normalizeInvestorRow(investor),
+          ...normInv,
           operatedLoansCount: operated.length,
           operatedCompletedCount,
           operatedActiveCount,
@@ -1993,7 +2023,7 @@ export function createApiApp(): express.Express {
   // Admin Overview & Chart Analytics
   app.get(
     '/api/admin/overview',
-    requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
+    requireAuth(['superadmin', 'admin', 'staff', 'viewer', 'investor']),
     wrap(async (_req, res) => {
       const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date());
       const sevenDaysAgoIso = addDays(todayIso, -7);
@@ -2557,7 +2587,7 @@ export function createApiApp(): express.Express {
   // Admin: Searchable / Month Drill-Down Installment Receipts
   app.get(
     '/api/admin/installments',
-    requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
+    requireAuth(['superadmin', 'admin', 'staff', 'viewer', 'investor']),
     wrap(async (req, res) => {
       const month = String(req.query.month || '').trim();
       const collector = String(req.query.collector || '').trim();
@@ -2635,7 +2665,7 @@ export function createApiApp(): express.Express {
   // Admin: Other Income, Other Expense, Founder Savings Matrix & Charge Rules
   app.get(
     '/api/admin/other-ledger',
-    requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
+    requireAuth(['superadmin', 'admin', 'staff', 'viewer', 'investor']),
     wrap(async (_req, res) => {
       const [incomeRaw, expenseRaw, founderSavRaw] = await Promise.all([
         dbAll<Record<string, unknown>>(
@@ -2967,7 +2997,7 @@ export function createApiApp(): express.Express {
   // Admin: List Members with Loans
   app.get(
     '/api/admin/members',
-    requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
+    requireAuth(['superadmin', 'admin', 'staff', 'viewer', 'investor']),
     wrap(async (_req, res) => {
       const [members, loans, installments, memberUsers] = await Promise.all([
         dbAll<Record<string, unknown>>('SELECT * FROM members ORDER BY id ASC'),
@@ -4765,7 +4795,7 @@ export function createApiApp(): express.Express {
   // Admin: Flexible Month Closing Lock (গ্রামাঞ্চলের মানবিক কারণে যেকোনো সময় লক/আনলক করা যায়)
   app.get(
     '/api/admin/month-locks',
-    requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
+    requireAuth(['superadmin', 'admin', 'staff', 'viewer', 'investor']),
     wrap(async (_req, res) => {
       const rows = await dbAll<Record<string, unknown>>('SELECT * FROM month_locks ORDER BY ym DESC');
       res.json(
@@ -4849,7 +4879,7 @@ export function createApiApp(): express.Express {
   // Admin: Profit Distribution Calculator & History
   app.get(
     '/api/admin/profit-distributions',
-    requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
+    requireAuth(['superadmin', 'admin', 'staff', 'viewer', 'investor']),
     wrap(async (_req, res) => {
       const rows = await dbAll<Record<string, unknown>>('SELECT * FROM profit_distributions ORDER BY id DESC');
       res.json(
@@ -4989,7 +5019,7 @@ export function createApiApp(): express.Express {
   // Admin: Investors List & Create & Credential Reset
   app.get(
     '/api/admin/investors',
-    requireAuth(['superadmin', 'admin', 'staff', 'viewer']),
+    requireAuth(['superadmin', 'admin', 'staff', 'viewer', 'investor']),
     wrap(async (_req, res) => {
       const [investors, txs, users, loansRaw] = await Promise.all([
         dbAll<Record<string, unknown>>('SELECT * FROM investors ORDER BY invested_amount DESC'),
