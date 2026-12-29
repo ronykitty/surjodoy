@@ -955,6 +955,21 @@ export function AdminConsole({
     };
   }, [members, runningMonth]);
 
+  const memberTabCounts = useMemo(() => {
+    let repeatCount = 0;
+    let overdueCount = 0;
+    let completedCount = 0;
+    let totalClosedLoans = 0;
+    for (const m of members) {
+      const mLoans = m.loans || [];
+      if (mLoans.length >= 2) repeatCount += 1;
+      if (mLoans.some(isLoanOverdueByDate)) overdueCount += 1;
+      if (m.status === 'completed') completedCount += 1;
+      totalClosedLoans += mLoans.filter((l) => l.status === 'closed').length;
+    }
+    return { repeatCount, overdueCount, completedCount, totalClosedLoans };
+  }, [members]);
+
   // Highlight ONLY dashboard values that actually change during live/manual refresh
   const prevDashMetricsRef = useRef<Record<string, number> | null>(null);
   const prevDashPeriodRef = useRef(dashPeriod);
@@ -6496,9 +6511,9 @@ export function AdminConsole({
                       { id: 'active', label: `চলমান (${toBanglaDigits(runningMonthStats.totalRunningMembers)})` },
                       { id: 'paid_month', label: `মাসে জমা (${toBanglaDigits(runningMonthStats.paidMemberIds.size)})` },
                       { id: 'unpaid_month', label: `জমা হয়নি (${toBanglaDigits(runningMonthStats.unpaidMemberIds.size)})` },
-                      { id: 'repeat', label: 'পুনরায় ঋণ (২+)' },
-                      { id: 'overdue', label: 'বকেয়া' },
-                      { id: 'completed', label: 'পরিশোধিত' },
+                      { id: 'repeat', label: `পুনরায় ঋণ (২+) (${toBanglaDigits(memberTabCounts.repeatCount)})` },
+                      { id: 'overdue', label: `বকেয়া (${toBanglaDigits(memberTabCounts.overdueCount)})` },
+                      { id: 'completed', label: `পরিশোধিত (${toBanglaDigits(memberTabCounts.completedCount)})` },
                       ...(pinStats.lockedCount > 0 || memberFilter === 'pin_locked'
                         ? [{ id: 'pin_locked' as const, label: `লক (${toBanglaDigits(pinStats.lockedCount)})` }]
                         : []),
@@ -6519,6 +6534,48 @@ export function AdminConsole({
                     </button>
                   ))}
                 </div>
+                {(memberFilter === 'completed' || memberFilter === 'repeat') && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-emerald-200 bg-emerald-50/70 text-xs text-emerald-950">
+                    {memberFilter === 'completed' ? (
+                      <>
+                        <span>
+                          মোট সম্পূর্ণ পরিশোধিত (ক্লিয়ার) গ্রাহক:{' '}
+                          <strong className="font-num tabular-nums text-[#0B5D38]">
+                            {toBanglaDigits(memberTabCounts.completedCount)} জন
+                          </strong>{' '}
+                          · মোট বন্ধ (PAID) ঋণ হিসাব:{' '}
+                          <strong className="font-num tabular-nums text-[#0B5D38]">
+                            {toBanglaDigits(memberTabCounts.totalClosedLoans)}টি
+                          </strong>
+                        </span>
+                        {memberTabCounts.repeatCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMemberFilter('repeat');
+                              setMemberPage(1);
+                            }}
+                            className="font-semibold text-amber-800 hover:underline whitespace-nowrap"
+                          >
+                            পুনরায় ঋণ নেওয়া (২+) {toBanglaDigits(memberTabCounts.repeatCount)} জন দেখুন →
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <span>
+                          পুনরায় ঋণ (২ বা ততোধিক ঋণ) নেওয়া গ্রাহক:{' '}
+                          <strong className="font-num tabular-nums text-[#0B5D38]">
+                            {toBanglaDigits(memberTabCounts.repeatCount)} জন
+                          </strong>
+                        </span>
+                        <span className="text-[11px] text-emerald-800">
+                          নামের পাশে « ২+ » ব্যাজ দিয়ে মোট ঋণের সংখ্যা দেখানো হয়েছে
+                        </span>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -6570,6 +6627,11 @@ export function AdminConsole({
                             <span className={`px-1.5 py-0.5 text-[10px] font-semibold border rounded ${userType.toneClass}`}>
                               {userType.label}
                             </span>
+                            {loansList.length >= 2 && (
+                              <span className="px-1.5 py-0.5 text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300 rounded whitespace-nowrap">
+                                ২+ · {toBanglaDigits(loansList.length)}টি ঋণ
+                              </span>
+                            )}
                             {m.pinLockedUntil && (
                               <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200 rounded">
                                 <Lock className="w-2.5 h-2.5" /> লক
@@ -6761,6 +6823,11 @@ export function AdminConsole({
                                     <span className={`px-1.5 py-0.5 text-[10px] font-semibold border rounded ${userType.toneClass}`}>
                                       {userType.label}
                                     </span>
+                                    {loansList.length >= 2 && (
+                                      <span className="px-1.5 py-0.5 text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300 rounded whitespace-nowrap">
+                                        ২+ · {toBanglaDigits(loansList.length)}টি ঋণ
+                                      </span>
+                                    )}
                                     {m.pinLockedUntil && (
                                       <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200 rounded">
                                         <Lock className="w-2.5 h-2.5" /> লক
@@ -8635,17 +8702,64 @@ export function AdminConsole({
                   </div>
                 )}
 
-                {(reportFilter === 'all' || reportFilter === 'active' || reportFilter === 'due' || reportFilter === 'closed') && (
+                {(reportFilter === 'all' || reportFilter === 'active' || reportFilter === 'due' || reportFilter === 'closed') && (() => {
+                  const reportLoanRows = members
+                    .filter((m) => {
+                      const l = m.loans?.[0];
+                      const st = l?.status || m.status;
+                      const dueAmt = l ? Math.max(0, l.total_payable - l.paid_amount) : 0;
+                      const matchesTab =
+                        reportFilter === 'active'
+                          ? st !== 'closed' && m.status !== 'completed'
+                          : reportFilter === 'due'
+                          ? dueAmt > 0
+                          : reportFilter === 'closed'
+                          ? st === 'closed' || m.status === 'completed' || dueAmt === 0
+                          : true;
+                      if (!matchesTab) return false;
+                      const rawQ = reportSearch.trim();
+                      const q = normalizeBanglaSearchText(rawQ);
+                      if (!q) return true;
+                      return (
+                        normalizeBanglaSearchText(m.name).includes(q) ||
+                        normalizeBanglaSearchText(m.member_no).includes(q) ||
+                        m.phone.includes(rawQ) ||
+                        normalizeBanglaSearchText(m.address || '').includes(q) ||
+                        normalizeBanglaSearchText(l?.loan_code || '').includes(q)
+                      );
+                    })
+                    .sort((a, b) => {
+                      if (reportFilter !== 'due') return 0;
+                      const dueA = a.loans?.[0] ? Math.max(0, a.loans[0].total_payable - a.loans[0].paid_amount) : 0;
+                      const dueB = b.loans?.[0] ? Math.max(0, b.loans[0].total_payable - b.loans[0].paid_amount) : 0;
+                      return dueB - dueA;
+                    });
+                  const repeatInRows = reportLoanRows.filter((m) => (m.loans || []).length >= 2).length;
+                  return (
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900 mb-2">
-                      {reportFilter === 'active'
-                        ? 'চলমান ঋণের তালিকা'
-                        : reportFilter === 'due'
-                        ? 'বকেয়া / ডিউ পাওনাদার ওয়াচলিস্ট (বড় অঙ্ক থেকে ক্রমান্বয়ে)'
-                        : reportFilter === 'closed'
-                        ? 'সম্পূর্ণ পরিশোধিত (PAID) ঋণের তালিকা'
-                        : `গ্রাহক ভিত্তিক ঋণ ও কিস্তি তালিকা (${toBanglaDigits(members.length)} জন)`}
-                    </h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <h3 className="text-sm font-bold text-slate-900">
+                        {reportFilter === 'active'
+                          ? `চলমান ঋণের তালিকা (${toBanglaDigits(reportLoanRows.length)} জন)`
+                          : reportFilter === 'due'
+                          ? `বকেয়া / ডিউ পাওনাদার ওয়াচলিস্ট (${toBanglaDigits(reportLoanRows.length)} জন · বড় অঙ্ক থেকে ক্রমান্বয়ে)`
+                          : reportFilter === 'closed'
+                          ? `সম্পূর্ণ পরিশোধিত (PAID) ঋণের তালিকা (${toBanglaDigits(reportLoanRows.length)} জন)`
+                          : `গ্রাহক ভিত্তিক ঋণ ও কিস্তি তালিকা (${toBanglaDigits(reportLoanRows.length)} জন)`}
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        {reportFilter === 'closed' && (
+                          <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 font-semibold text-[#0B5D38]">
+                            মোট বন্ধ ঋণ হিসাব: {toBanglaDigits(memberTabCounts.totalClosedLoans)}টি
+                          </span>
+                        )}
+                        {repeatInRows > 0 && (
+                          <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 font-semibold text-amber-800">
+                            পুনরায় ঋণ (২+): {toBanglaDigits(repeatInRows)} জন
+                          </span>
+                        )}
+                      </div>
+                    </div>
                     <table className="w-full text-xs border-collapse border border-slate-200">
                       <thead className="bg-slate-100">
                         <tr>
@@ -8660,38 +8774,7 @@ export function AdminConsole({
                         </tr>
                       </thead>
                       <tbody>
-                        {members
-                          .filter((m) => {
-                            const l = m.loans?.[0];
-                            const st = l?.status || m.status;
-                            const dueAmt = l ? Math.max(0, l.total_payable - l.paid_amount) : 0;
-                            const matchesTab =
-                              reportFilter === 'active'
-                                ? st !== 'closed' && m.status !== 'completed'
-                                : reportFilter === 'due'
-                                ? dueAmt > 0
-                                : reportFilter === 'closed'
-                                ? st === 'closed' || m.status === 'completed' || dueAmt === 0
-                                : true;
-                            if (!matchesTab) return false;
-                            const rawQ = reportSearch.trim();
-                            const q = normalizeBanglaSearchText(rawQ);
-                            if (!q) return true;
-                            return (
-                              normalizeBanglaSearchText(m.name).includes(q) ||
-                              normalizeBanglaSearchText(m.member_no).includes(q) ||
-                              m.phone.includes(rawQ) ||
-                              normalizeBanglaSearchText(m.address || '').includes(q) ||
-                              normalizeBanglaSearchText(l?.loan_code || '').includes(q)
-                            );
-                          })
-                          .sort((a, b) => {
-                            if (reportFilter !== 'due') return 0;
-                            const dueA = a.loans?.[0] ? Math.max(0, a.loans[0].total_payable - a.loans[0].paid_amount) : 0;
-                            const dueB = b.loans?.[0] ? Math.max(0, b.loans[0].total_payable - b.loans[0].paid_amount) : 0;
-                            return dueB - dueA;
-                          })
-                          .map((m) => {
+                        {reportLoanRows.map((m) => {
                             const l = m.loans?.[0];
                             const due = l ? Math.max(0, l.total_payable - l.paid_amount) : 0;
                             const sealStatus: 'paid' | 'due' | 'partial' =
@@ -8709,6 +8792,11 @@ export function AdminConsole({
                                   >
                                     {m.name}
                                   </button>{' '}
+                                  {(m.loans || []).length >= 2 && (
+                                    <span className="inline-block mr-1 px-1.5 py-0.5 text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300 rounded whitespace-nowrap">
+                                      ২+ ({toBanglaDigits((m.loans || []).length)}টি ঋণ)
+                                    </span>
+                                  )}
                                   <span className="text-slate-500">
                                     ({getCallableBdPhone(m.phone) ? toBanglaDigits(getCallableBdPhone(m.phone)) : 'নম্বর নেই'})
                                   </span>
@@ -8752,7 +8840,8 @@ export function AdminConsole({
                       </tbody>
                     </table>
                   </div>
-                )}
+                  );
+                })()}
 
                 {/* Official Footer & Surjodoy Auto Seal */}
                 <div className="pt-6 mt-4 border-t border-slate-200 flex items-end justify-between gap-4">

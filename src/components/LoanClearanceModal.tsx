@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Download, MessageCircle, Printer, ShieldCheck, X } from 'lucide-react';
-import { toPng } from 'html-to-image';
+import { toJpeg } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import { formatBDT, formatBanglaDate, toBanglaDigits } from '../lib/bijoy';
 import { formatWhatsAppUrl, getCallableBdPhone } from '../lib/phone';
@@ -104,7 +104,11 @@ export function LoanClearanceModal({
     typeof window !== 'undefined'
       ? `${window.location.origin}/?track=${encodeURIComponent(member.member_no)}`
       : `/?track=${encodeURIComponent(member.member_no)}`;
-  const certNo = `NOC-${loan.loan_code}-${member.member_no}`.replace(/[^a-zA-Z0-9-]/g, '');
+  const certNo = (
+    loan.loan_code && loan.loan_code !== member.member_no
+      ? `NOC-${loan.loan_code}-${member.member_no}`
+      : `NOC-${member.member_no}`
+  ).replace(/[^a-zA-Z0-9-]/g, '');
   const issueDate = new Date().toISOString().slice(0, 10);
   const callablePhone = getCallableBdPhone(member.phone);
   const rebate = Number(loan.rebate_amount || 0);
@@ -147,16 +151,79 @@ export function LoanClearanceModal({
     if (!node) return;
     setSavingPdf(true);
     setStatusNote(null);
+
+    const A4_W_PX = 794;
+    const A4_H_PX = 1123;
+    const host = document.createElement('div');
+    host.setAttribute('aria-hidden', 'true');
+    host.style.position = 'fixed';
+    host.style.top = '0';
+    host.style.left = '0';
+    host.style.width = `${A4_W_PX}px`;
+    host.style.minHeight = `${A4_H_PX}px`;
+    host.style.zIndex = '-9999';
+    host.style.pointerEvents = 'none';
+    host.style.background = '#FCFBF6';
+    host.style.overflow = 'visible';
+
     try {
-      if (document.fonts && typeof document.fonts.ready?.then === 'function') {
-        await document.fonts.ready;
-      }
-      const dataUrl = await toPng(node, {
-        cacheBust: true,
-        pixelRatio: 2.2,
+      const clone = node.cloneNode(true) as HTMLDivElement;
+      clone.removeAttribute('id');
+      clone.style.width = `${A4_W_PX}px`;
+      clone.style.maxWidth = `${A4_W_PX}px`;
+      clone.style.minHeight = `${A4_H_PX}px`;
+      clone.style.height = 'auto';
+      clone.style.margin = '0';
+      clone.style.padding = '18px';
+      clone.style.boxSizing = 'border-box';
+      clone.style.boxShadow = 'none';
+      clone.style.transform = 'none';
+      clone.style.backgroundColor = '#FCFBF6';
+
+      host.appendChild(clone);
+      document.body.appendChild(host);
+
+      // Ensure fonts & cloned images are ready without triggering network cache-busting delays
+      const imgs = Array.from(clone.querySelectorAll('img'));
+      await Promise.race([
+        Promise.all(
+          imgs.map((img) =>
+            img.complete
+              ? Promise.resolve()
+              : typeof img.decode === 'function'
+                ? img.decode().catch(() => {})
+                : new Promise<void>((res) => {
+                    img.addEventListener('load', () => res(), { once: true });
+                    img.addEventListener('error', () => res(), { once: true });
+                  })
+          )
+        ),
+        new Promise<void>((res) => window.setTimeout(res, 350)),
+      ]);
+      await new Promise<void>((res) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => res()))
+      );
+
+      const measuredH = Math.ceil(clone.scrollHeight || clone.getBoundingClientRect().height || A4_H_PX);
+      const captureH = Math.max(A4_H_PX, measuredH);
+      clone.style.height = `${captureH}px`;
+
+      const dataUrl = await toJpeg(clone, {
+        cacheBust: false,
+        quality: 0.92,
+        pixelRatio: 1.65,
         backgroundColor: '#FCFBF6',
+        width: A4_W_PX,
+        height: captureH,
         skipAutoScale: true,
+        style: {
+          margin: '0',
+          transform: 'none',
+          top: '0',
+          left: '0',
+        },
       });
+
       const pdf = new jsPDF({
         orientation: 'portrait',
         unit: 'mm',
@@ -165,37 +232,30 @@ export function LoanClearanceModal({
       });
       const pageW = pdf.internal.pageSize.getWidth(); // 210mm
       const pageH = pdf.internal.pageSize.getHeight(); // 297mm
-      const margin = 5;
-      const maxW = pageW - margin * 2;
-      const maxH = pageH - margin * 2;
 
-      const img = new Image();
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve();
-        img.onerror = () => reject(new Error('Image render failed'));
-        img.src = dataUrl;
-      });
-
-      const ratio = img.width / img.height;
-      let drawW = maxW;
+      const ratio = A4_W_PX / captureH;
+      let drawW = pageW;
       let drawH = drawW / ratio;
-      if (drawH > maxH) {
-        drawH = maxH;
+      if (drawH > pageH) {
+        drawH = pageH;
         drawW = drawH * ratio;
       }
       const offsetX = (pageW - drawW) / 2;
       const offsetY = (pageH - drawH) / 2;
 
-      pdf.addImage(dataUrl, 'PNG', offsetX, offsetY, drawW, drawH, undefined, 'FAST');
+      pdf.addImage(dataUrl, 'JPEG', offsetX, offsetY, drawW, drawH, undefined, 'FAST');
       pdf.save(`${certNo}.pdf`);
-      setStatusNote({ type: 'ok', text: `১ পৃষ্ঠার A4 PDF (${certNo}.pdf) ডাউনলোড হয়েছে।` });
-      window.setTimeout(() => setStatusNote(null), 4500);
+      setStatusNote({ type: 'ok', text: `১ পৃষ্ঠার পূর্ণাঙ্গ A4 PDF (${certNo}.pdf) ডাউনলোড হয়েছে।` });
+      window.setTimeout(() => setStatusNote(null), 4000);
     } catch {
       setStatusNote({
         type: 'err',
         text: 'সরাসরি PDF তৈরিতে সমস্যা হয়েছে — অনুগ্রহ করে "প্রিন্ট করুন" থেকে Save as PDF নির্বাচন করুন।',
       });
     } finally {
+      if (host.parentNode) {
+        host.parentNode.removeChild(host);
+      }
       setSavingPdf(false);
     }
   };
